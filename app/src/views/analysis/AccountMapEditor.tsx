@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Plus, X } from 'lucide-react';
+import { RiAddLine, RiCloseLine } from '@remixicon/react';
 import { Button } from '../../components/ui/button.js';
 import { Input } from '../../components/ui/input.js';
 import { Textarea } from '../../components/ui/textarea.js';
@@ -90,7 +90,7 @@ export function AccountMapEditor({ value, disabled, onChange }: {
                 <Button variant="outline" type="button" disabled={disabled}
                   aria-label={`删除第 ${index + 1} 行`}
                   onClick={() => onChange(serialize(rows.filter((_, at) => at !== index)))}>
-                  <X size={15} strokeWidth={1.5} aria-hidden />
+                  <RiCloseLine size={15} aria-hidden />
                 </Button>
               </td>
             </tr>
@@ -102,7 +102,7 @@ export function AccountMapEditor({ value, disabled, onChange }: {
       </table>
       <Button variant="outline" type="button" disabled={disabled}
         onClick={() => onChange(serialize([...rows, { account_code: '', management_account: '' }]))}>
-        <Plus size={15} strokeWidth={1.5} aria-hidden />加一行
+        <RiAddLine size={15} aria-hidden />加一行
       </Button>
       <Technical><details className="analysis-details">
         <DisclosureSummary>高级：直接改 JSON</DisclosureSummary>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { CircleCheck, CircleHelp, CircleSlash, ClipboardList, RefreshCw, TriangleAlert } from 'lucide-react';
+import { RiAlertLine, RiCheckboxCircleLine, RiFileList3Line, RiProhibitedLine, RiQuestionLine, RiRefreshLine } from '@remixicon/react';
 import { bridge, type Answer, type ReadinessDataset, type ReadinessReport } from '../../bridge.js';
 import { Button } from '../../components/ui/button.js';
 import { HelpLink } from '../guide/GuideHub.js';
@@ -77,7 +77,7 @@ function FreshnessCell({ row }: { row: ReadinessDataset }) {
   const words = undecided ? '无法判断' : (FRESHNESS_TEXT as Record<string, string>)[state] ?? state;
   const why = reasonText(row.freshness?.reasons);
   const warning = state === 'source_stale' || state === 'period_mismatch';
-  const Icon = warning ? TriangleAlert : state === 'current' ? CircleCheck : CircleHelp;
+  const Icon = warning ? RiAlertLine : state === 'current' ? RiCheckboxCircleLine : RiQuestionLine;
   return <span className={`analysis-readiness-freshness analysis-readiness-freshness--${warning ? 'warning' : state === 'current' ? 'current' : 'unknown'}`}>
     <Icon size={14} strokeWidth={1.5} aria-hidden />
     <span>{state !== 'current' && why ? `${words}（${why}）` : words}</span>
@@ -181,10 +181,10 @@ export function ReadinessPanel({ taskId, refreshKey, readiness }: { taskId: stri
   return (
     <section className="analysis-readiness">
       <div className="analysis-section-heading">
-        <span className="fnd-with-help"><h4><ClipboardList size={15} strokeWidth={1.5} aria-hidden /> 这批资料能算什么</h4>
+        <span className="fnd-with-help"><h4><RiFileList3Line size={15} aria-hidden /> 这批资料能算什么</h4>
           <HelpLink article="data-checklist" label="导入前的资料准备清单" /></span>
         <Button variant="outline" type="button" disabled={working} onClick={() => void load(true)}>
-          <RefreshCw size={15} strokeWidth={1.5} aria-hidden />重新检查
+          <RiRefreshLine size={15} aria-hidden />重新检查
         </Button>
       </div>
 
@@ -195,13 +195,13 @@ export function ReadinessPanel({ taskId, refreshKey, readiness }: { taskId: stri
           <ul className="analysis-readiness-capabilities">
             {ready.map((name) => (
               <li key={name} className="analysis-readiness-ready">
-                <CircleCheck size={15} strokeWidth={1.5} aria-hidden />
+                <RiCheckboxCircleLine size={15} aria-hidden />
                 {label(CAPABILITY_LABELS, name)}
               </li>
             ))}
             {blocked.map((row, index) => (
               <li key={`${row.capability}-${row.dataset_id ?? index}`} className="analysis-readiness-blocked">
-                <CircleSlash size={15} strokeWidth={1.5} aria-hidden />
+                <RiProhibitedLine size={15} aria-hidden />
                 {label(CAPABILITY_LABELS, row.capability)}
                 <span className="analysis-note">
                   {named(row.dataset_id)}{label(REASON_LABELS, row.reason)}

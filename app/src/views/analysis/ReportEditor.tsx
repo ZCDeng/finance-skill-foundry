@@ -10,33 +10,7 @@ import {
 } from "@tiptap/extension-table";
 import TextAlign from "@tiptap/extension-text-align";
 import { Extension, Node, mergeAttributes } from "@tiptap/core";
-import {
-  Bold,
-  ChartNoAxesCombined,
-  Code,
-  Columns2,
-  Download,
-  FileSpreadsheet,
-  FileText,
-  Heading1,
-  Heading2,
-  Highlighter,
-  ImagePlus,
-  Italic,
-  Link as LinkIcon,
-  List,
-  ListOrdered,
-  ListTree,
-  Redo2,
-  Rows3,
-  Scissors,
-  Sparkles,
-  Trash2,
-  SplitSquareHorizontal,
-  Table2,
-  Undo2,
-  Upload,
-} from "lucide-react";
+import { RiArrowGoBackLine, RiArrowGoForwardLine, RiBarChartGroupedLine, RiBold, RiCodeLine, RiDeleteBinLine, RiDownload2Line, RiFileExcel2Line, RiFileTextLine, RiH1, RiH2, RiImageAddLine, RiItalic, RiLayoutColumnLine, RiLayoutRowLine, RiLink, RiListOrdered, RiListUnordered, RiMarkPenLine, RiNodeTree, RiScissorsLine, RiSparklingLine, RiSplitCellsHorizontal, RiTable2, RiUpload2Line } from '@remixicon/react';
 import type { AnalysisRun, Answer } from "../../bridge.js";
 import { bridge } from "../../bridge.js";
 import { WaitLoop } from "../../components/WaitLoop.js";
@@ -1079,7 +1053,7 @@ export function ReportEditor({
                 setOutlineOpen((open) => !open);
               }}
             >
-              <ListTree size={14} strokeWidth={1.5} aria-hidden />
+              <RiNodeTree size={14} aria-hidden />
               目录
             </Button>
             <Tabs value={mode} onValueChange={(value) => changeMode(value as ReportMode)}>
@@ -1106,7 +1080,7 @@ export function ReportEditor({
                 disabled={busy || importing}
                 onClick={() => void importReport()}
               >
-                <Upload size={14} aria-hidden />
+                <RiUpload2Line size={14} aria-hidden />
                 导入
               </Button>
               {mode !== "print" && (
@@ -1117,7 +1091,7 @@ export function ReportEditor({
                   disabled={busy || sourceMode || isEmptyDocument}
                   onClick={openReflowPreview}
                 >
-                  <Sparkles size={14} aria-hidden />
+                  <RiSparklingLine size={14} aria-hidden />
                   整理段落
                 </Button>
               )}
@@ -1130,7 +1104,7 @@ export function ReportEditor({
                     aria-label="导出"
                     disabled={busy || !title.trim() || !body.trim()}
                   >
-                    <Download size={14} aria-hidden />
+                    <RiDownload2Line size={14} aria-hidden />
                     导出·{exportMode === "audit" ? "审计版" : "管理版"}
                   </Button>
                 </DropdownMenuTrigger>
@@ -1347,14 +1321,14 @@ export function ReportEditor({
                   disabled={!editor?.can().undo()}
                   onClick={() => editor?.chain().focus().undo().run()}
                 >
-                  <Undo2 size={15} />
+                  <RiArrowGoBackLine size={15} />
                 </IconButton>
                 <IconButton
                   label="重做"
                   disabled={!editor?.can().redo()}
                   onClick={() => editor?.chain().focus().redo().run()}
                 >
-                  <Redo2 size={15} />
+                  <RiArrowGoForwardLine size={15} />
                 </IconButton>
                 <IconButton
                   label="一级标题"
@@ -1363,7 +1337,7 @@ export function ReportEditor({
                     editor?.chain().focus().toggleHeading({ level: 1 }).run()
                   }
                 >
-                  <Heading1 size={15} />
+                  <RiH1 size={15} />
                 </IconButton>
                 <IconButton
                   label="二级标题"
@@ -1372,21 +1346,21 @@ export function ReportEditor({
                     editor?.chain().focus().toggleHeading({ level: 2 }).run()
                   }
                 >
-                  <Heading2 size={15} />
+                  <RiH2 size={15} />
                 </IconButton>
                 <IconButton
                   label="加粗"
                   active={editor?.isActive("bold")}
                   onClick={() => editor?.chain().focus().toggleBold().run()}
                 >
-                  <Bold size={15} />
+                  <RiBold size={15} />
                 </IconButton>
                 <IconButton
                   label="斜体"
                   active={editor?.isActive("italic")}
                   onClick={() => editor?.chain().focus().toggleItalic().run()}
                 >
-                  <Italic size={15} />
+                  <RiItalic size={15} />
                 </IconButton>
                 <IconButton
                   label="下划线"
@@ -1395,14 +1369,14 @@ export function ReportEditor({
                     editor?.chain().focus().toggleMark("underline").run()
                   }
                 >
-                  <Highlighter size={15} />
+                  <RiMarkPenLine size={15} />
                 </IconButton>
                 <IconButton
                   label="行内代码"
                   active={editor?.isActive("code")}
                   onClick={() => editor?.chain().focus().toggleCode().run()}
                 >
-                  <Code size={15} />
+                  <RiCodeLine size={15} />
                 </IconButton>
                 <IconButton
                   label="无序列表"
@@ -1411,7 +1385,7 @@ export function ReportEditor({
                     editor?.chain().focus().toggleBulletList().run()
                   }
                 >
-                  <List size={15} />
+                  <RiListUnordered size={15} />
                 </IconButton>
                 <IconButton
                   label="有序列表"
@@ -1420,14 +1394,14 @@ export function ReportEditor({
                     editor?.chain().focus().toggleOrderedList().run()
                   }
                 >
-                  <ListOrdered size={15} />
+                  <RiListOrdered size={15} />
                 </IconButton>
                 <IconButton
                   label="链接"
                   active={linkOpen}
                   onClick={() => setLinkOpen((value) => !value)}
                 >
-                  <LinkIcon size={15} />
+                  <RiLink size={15} />
                 </IconButton>
                 <IconButton
                   label="插入表格"
@@ -1439,7 +1413,7 @@ export function ReportEditor({
                       .run()
                   }
                 >
-                  <Table2 size={15} />
+                  <RiTable2 size={15} />
                 </IconButton>
                 {editor?.isActive("table") && (
                   <>
@@ -1448,21 +1422,21 @@ export function ReportEditor({
                       disabled={circleBusy || busy || !draftId || !contextId}
                       onClick={() => void circleSelect()}
                     >
-                      <Scissors size={15} />
+                      <RiScissorsLine size={15} />
                     </IconButton>
                     <IconButton
                       label="合并单元格"
                       disabled={!editor?.can().mergeCells()}
                       onClick={() => editor?.chain().focus().mergeCells().run()}
                     >
-                      <Columns2 size={15} />
+                      <RiLayoutColumnLine size={15} />
                     </IconButton>
                     <IconButton
                       label="拆分单元格"
                       disabled={!editor?.can().splitCell()}
                       onClick={() => editor?.chain().focus().splitCell().run()}
                     >
-                      <SplitSquareHorizontal size={15} />
+                      <RiSplitCellsHorizontal size={15} />
                     </IconButton>
                     <IconButton
                       label="新增行"
@@ -1471,14 +1445,14 @@ export function ReportEditor({
                         editor?.chain().focus().addRowAfter().run()
                       }
                     >
-                      <Rows3 size={15} />
+                      <RiLayoutRowLine size={15} />
                     </IconButton>
                     <IconButton
                       label="删除行"
                       disabled={!editor?.can().deleteRow()}
                       onClick={() => editor?.chain().focus().deleteRow().run()}
                     >
-                      <Trash2 size={15} />
+                      <RiDeleteBinLine size={15} />
                     </IconButton>
                     <IconButton
                       label="新增列"
@@ -1487,7 +1461,7 @@ export function ReportEditor({
                         editor?.chain().focus().addColumnAfter().run()
                       }
                     >
-                      <Columns2 size={15} />
+                      <RiLayoutColumnLine size={15} />
                     </IconButton>
                     <IconButton
                       label="删除列"
@@ -1496,7 +1470,7 @@ export function ReportEditor({
                         editor?.chain().focus().deleteColumn().run()
                       }
                     >
-                      <Trash2 size={15} />
+                      <RiDeleteBinLine size={15} />
                     </IconButton>
                   </>
                 )}
@@ -1510,27 +1484,27 @@ export function ReportEditor({
                       .run()
                   }
                 >
-                  <Scissors size={15} />
+                  <RiScissorsLine size={15} />
                 </IconButton>
                 <IconButton
                   label="附注"
                   active={noteOpen}
                   onClick={() => setNoteOpen((value) => !value)}
                 >
-                  <FileText size={15} />
+                  <RiFileTextLine size={15} />
                 </IconButton>
                 <IconButton
                   label="插入图表"
                   disabled={sourceMode || Boolean(visualEditor)}
                   onClick={() => setVisualEditor({ taskId })}
                 >
-                  <ChartNoAxesCombined size={15} />
+                  <RiBarChartGroupedLine size={15} />
                 </IconButton>
                 <IconButton
                   label="图片"
                   onClick={() => imageInput.current?.click()}
                 >
-                  <ImagePlus size={15} />
+                  <RiImageAddLine size={15} />
                 </IconButton>
                 <input
                   ref={imageInput}
@@ -1547,7 +1521,7 @@ export function ReportEditor({
                   aria-pressed={sourceMode}
                   onClick={sourceMode ? cancelSourceEditor : openSourceEditor}
                 >
-                  <FileText size={14} aria-hidden />
+                  <RiFileTextLine size={14} aria-hidden />
                   Markdown 源码
                 </Button>
               </div>
@@ -1960,7 +1934,7 @@ function ImportPreview({
               disabled={importing}
               onClick={onSheetRange}
             >
-              <FileSpreadsheet size={14} aria-hidden />
+              <RiFileExcel2Line size={14} aria-hidden />
               重新读取区域
             </Button>
           </div>

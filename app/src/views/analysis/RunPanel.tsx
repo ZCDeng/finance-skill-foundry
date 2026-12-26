@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { TriangleAlert, X } from 'lucide-react';
+import { RiAlertLine, RiCloseLine } from '@remixicon/react';
 import { when, type AnalysisDraft, type AnalysisRevision, type AnalysisRun, type DatasetSnapshot, type FinanceDrilldown, type ResultContractWarning } from '../../bridge.js';
 import { readCopy, writeCopy } from './workingCopy.js';
 import { assumptionSummary, parameterSummary, RunStatus, STATUS, Table } from './presentation.js';
@@ -122,7 +122,7 @@ export function RunPanel({ analysis, analyses, runs, drafts = [], datasets, supe
         <p className="analysis-note">保留当前计算方式。下次使用时，重新选择资料和业务参数。</p></details>}
     </article>}
     {run && evidence && <div className="analysis-evidence-anchor"><aside id={`analysis-evidence-${analysis.task_id}`} role="dialog" aria-modal="false" className="analysis-evidence" aria-label="本次计算依据" onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); closeEvidence(); } }}>
-      <div className="analysis-section-heading"><h3>本次计算依据</h3><Button variant="outline" ref={closeButton} type="button" onClick={closeEvidence} aria-label="关闭计算依据"><X size={16} aria-hidden /></Button></div>
+      <div className="analysis-section-heading"><h3>本次计算依据</h3><Button variant="outline" ref={closeButton} type="button" onClick={closeEvidence} aria-label="关闭计算依据"><RiCloseLine size={16} aria-hidden /></Button></div>
       <div className="analysis-evidence-body fnd-scroll-fade">
       <p className="analysis-note">按实际保存的资料版本和这次计算的记录核对。</p>
       <div className="analysis-evidence-sources">{Object.entries(run.input_hashes ?? {}).map(([id, hash]) => {
@@ -218,7 +218,7 @@ function NotRunYet({ runs, onPick }: { runs: AnalysisRun[]; onPick(run: Analysis
  */
 function ContractWarnings({ warnings }: { warnings: ResultContractWarning[] }) {
   return <details className="analysis-details">
-    <DisclosureSummary><TriangleAlert size={15} strokeWidth={1.5} aria-hidden /> {`结果行有 ${warnings.length} 处不合约定`}</DisclosureSummary>
+    <DisclosureSummary><RiAlertLine size={15} aria-hidden /> {`结果行有 ${warnings.length} 处不合约定`}</DisclosureSummary>
     {warnings.map((warning, index) => <p key={`${warning.code}:${index}`}>{warning.message}</p>)}
   </details>;
 }

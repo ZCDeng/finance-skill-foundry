@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { CircleAlert, CircleCheck, CircleDashed, CircleMinus } from 'lucide-react';
+import { RiCheckboxBlankCircleLine, RiCheckboxCircleLine, RiErrorWarningLine, RiIndeterminateCircleLine } from '@remixicon/react';
 import type { AnalysisRun } from '../../bridge.js';
 import { Figure } from '../../components/Figure.js';
 import { DisclosureSummary } from '../../components/Disclosure.js';
@@ -45,8 +45,8 @@ const POSITION_COLUMNS: { key: string; label: string }[] = [
   { key: 'risk_score', label: '风险雷达' },
 ];
 
-const LEVEL_ICONS: Record<Level, typeof CircleAlert> = {
-  red: CircleAlert, orange: CircleAlert, yellow: CircleMinus, green: CircleCheck, unknown: CircleDashed,
+const LEVEL_ICONS: Record<Level, typeof RiErrorWarningLine> = {
+  red: RiErrorWarningLine, orange: RiErrorWarningLine, yellow: RiIndeterminateCircleLine, green: RiCheckboxCircleLine, unknown: RiCheckboxBlankCircleLine,
 };
 
 export function LevelMark({ level, label }: { level: Level | null; label: string | null }) {

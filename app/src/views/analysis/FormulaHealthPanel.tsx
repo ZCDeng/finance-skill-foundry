@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Info, TriangleAlert } from 'lucide-react';
+import { RiAlertLine, RiInformationLine } from '@remixicon/react';
 import { bridge, type Answer, type DatasetSnapshot, type WorkbookHealth, type WorkbookHealthIssue, type WorkbookHealthSample } from '../../bridge.js';
 import { Button } from '../../components/ui/button.js';
 import { AskLink, HelpLink } from '../guide/GuideHub.js';
@@ -131,7 +131,7 @@ function Hint({ issue, onOpen }: { issue: WorkbookHealthIssue; onOpen(sample: Wo
     <li className={`analysis-formula-health-item${warning ? ' analysis-formula-health-item--warning' : ''}`}>
       <div className="analysis-formula-health-head">
         <span className="analysis-formula-health-severity">
-          {warning ? <TriangleAlert size={13} strokeWidth={1.5} aria-hidden /> : <Info size={13} strokeWidth={1.5} aria-hidden />}
+          {warning ? <RiAlertLine size={13} aria-hidden /> : <RiInformationLine size={13} aria-hidden />}
           {warning ? '需留意' : '提示'}
         </span>
         <span>{known.title}</span>

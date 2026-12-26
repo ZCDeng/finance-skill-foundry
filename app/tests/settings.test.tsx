@@ -12,7 +12,7 @@ afterEach(() => { cleanup(); delete (globalThis as { foundry?: unknown }).foundr
 
 /** A bridge that keeps preferences the way main does: a patch over what is saved. */
 function install(saved: Partial<Preferences> = {}) {
-  let preferences: Preferences = { technical: false, brief_open: true, start: 'overview', samples_read: [], skipped_steps: {}, people: [], current_person: '', tried: [], tips_open: true, ...saved };
+  let preferences: Preferences = { technical: false, brief_open: true, start: 'overview', accent: 'blue', samples_read: [], skipped_steps: {}, people: [], current_person: '', tried: [], tips_open: true, ...saved };
   const api = {
     preferencesGet: vi.fn(async () => ({ ok: true, value: preferences })),
     preferencesSet: vi.fn(async (patch: Partial<Preferences>) => { preferences = { ...preferences, ...patch }; return { ok: true, value: preferences }; }),
@@ -154,4 +154,19 @@ it('keeps a person being added on screen, with what was typed, when it could not
   await act(async () => { fireEvent.click(within(still).getByRole('button', { name: '添加' })); });
   await waitFor(() => expect(screen.queryByRole('form', { name: '添加使用者' })).toBeNull());
   expect(screen.getByText('经理 · 署名「财务部 张三」 · 当前使用者')).toBeTruthy();
+});
+
+it('switches accent presets including FA Gold and custom hex, persisting through preferences', async () => {
+  const api = install({ accent: 'blue' });
+  render(<PreferencesProvider><Settings onWorkspace={() => {}} /></PreferencesProvider>);
+  const gold = await screen.findByRole('radio', { name: 'FA 琥珀金' });
+  await act(async () => { fireEvent.click(gold); });
+  expect(api.preferencesSet).toHaveBeenLastCalledWith({ accent: 'fa-gold' });
+  expect(document.documentElement.dataset.accentName).toBe('fa-gold');
+  expect(document.documentElement.style.getPropertyValue('--color-accent-500')).toBe('#8a6729');
+  const custom = screen.getByLabelText('自定义强调色');
+  await act(async () => { fireEvent.change(custom, { target: { value: '#14b8a6' } }); });
+  expect(api.preferencesSet).toHaveBeenLastCalledWith({ accent: '#14b8a6' });
+  expect(document.documentElement.dataset.accentName).toBe('#14b8a6');
+  expect(document.documentElement.style.getPropertyValue('--color-accent-500')).toBe('#14b8a6');
 });

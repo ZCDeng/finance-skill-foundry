@@ -1,13 +1,6 @@
 import { useState } from 'react';
 import { Reader } from '../components/Reader.js';
-import {
-  ArrowLeft,
-  Eye,
-  FileSpreadsheet,
-  FileText,
-  HardDriveDownload,
-  MessageSquareQuote,
-} from 'lucide-react';
+import { RiArrowLeftLine, RiChatQuoteLine, RiDownloadLine, RiEyeLine, RiFileExcel2Line, RiFileTextLine } from '@remixicon/react';
 
 import { Button } from '../components/ui/button.js';
 import {
@@ -119,7 +112,7 @@ export function TaskDetail({
     <div className="fnd-stack" style={{ gap: 28 }}>
       <div>
         <button type="button" className="fnd-head__tab" onClick={onBack}>
-          <ArrowLeft size={13} strokeWidth={1.5} aria-hidden />
+          <RiArrowLeftLine size={13} aria-hidden />
           {' 任务'}
         </button>
         <h2 className="fnd-lede" style={{ marginTop: 12 }}>
@@ -163,19 +156,19 @@ export function TaskDetail({
                       type="button"
                       onClick={() => onExport(row.window_id)}
                       disabled={busy === row.window_id}>
-                      <FileSpreadsheet size={13} strokeWidth={1.5} aria-hidden />
+                      <RiFileExcel2Line size={13} aria-hidden />
                       {busy === row.window_id ? ' 正在导出…' : ' 导出 Excel'}
                     </Button>
                   </div>
                   <h3 style={{ marginTop: 14 }}>
-                    <HardDriveDownload size={12} strokeWidth={1.5} aria-hidden />
+                    <RiDownloadLine size={12} aria-hidden />
                     {' 输入归档'}
                   </h3>
                   <div style={{ marginTop: 10 }}>
                     <Inputs window={row} />
                   </div>
                   <h3 style={{ marginTop: 20 }}>
-                    <FileText size={12} strokeWidth={1.5} aria-hidden />
+                    <RiFileTextLine size={12} aria-hidden />
                     {' 交付物版本'}
                   </h3>
                   <div className="fnd-tablewrap" style={{ marginTop: 10 }}>
@@ -232,7 +225,7 @@ export function TaskDetail({
                                   disabled={previewing === version.sha256}
                                   aria-label={`预览第 ${version.seq} 版交付物`}
                                 >
-                                  <Eye size={12} strokeWidth={1.5} aria-hidden />
+                                  <RiEyeLine size={12} aria-hidden />
                                   {previewing === version.sha256 ? ' 装进预览…' : ' 预览'}
                                 </button>
                               ) : null}
@@ -259,7 +252,7 @@ export function TaskDetail({
 
       <section>
         <h3>
-          <MessageSquareQuote size={12} strokeWidth={1.5} aria-hidden />
+          <RiChatQuoteLine size={12} aria-hidden />
           {' 会话'}
         </h3>
         {detail.sessions.length === 0 ? (

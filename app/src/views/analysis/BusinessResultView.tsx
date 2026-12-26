@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { RiArrowDownSLine } from '@remixicon/react';
 import type { AnalysisRun, ScriptConclusion } from '../../bridge.js';
 import { Button } from '../../components/ui/button.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../../components/ui/popover.js';
@@ -151,7 +151,7 @@ function SourceRefs({ text, metric }: { text: unknown; metric: string }) {
       <button type="button" className="fnd-linkish analysis-source-refs" title={full}>
         <span className="analysis-source-refs__first">{parts[0] ?? full}</span>
         {parts.length > 1 ? <span className="analysis-source-refs__count">等 {parts.length} 条</span> : null}
-        <ChevronDown size={14} strokeWidth={1.5} aria-hidden="true" />
+        <RiArrowDownSLine size={14} aria-hidden="true" />
       </button>
     </PopoverTrigger>
     <PopoverContent className="analysis-source-refs__panel" aria-label={`${metric}的来源单元格引用`}>

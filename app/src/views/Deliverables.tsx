@@ -1,5 +1,5 @@
 import { Fragment, useMemo, useState } from 'react';
-import { ArrowLeft, BarChart3, Eye, FilePen, FileSpreadsheet, FileText, ExternalLink, LayoutDashboard, Percent, Search } from 'lucide-react';
+import { RiArrowLeftLine, RiBarChartBoxLine, RiDashboardHorizontalLine, RiExternalLinkLine, RiEyeLine, RiFileEditLine, RiFileExcel2Line, RiFileTextLine, RiPercentLine, RiSearchLine } from '@remixicon/react';
 
 import { DisclosureSummary } from '../components/Disclosure.js';
 import { NativeSelect } from '../components/ui/native-select.js';
@@ -229,7 +229,7 @@ export function Deliverables({
       <div className="fnd-stack" style={{ gap: 20 }}>
         <div>
           <button type="button" className="fnd-head__tab" onClick={onBack}>
-            <ArrowLeft size={13} strokeWidth={1.5} aria-hidden />
+            <RiArrowLeftLine size={13} aria-hidden />
             {' 返回成果库'}
           </button>
         </div>
@@ -278,7 +278,7 @@ export function Deliverables({
               type="button"
               onClick={() => onExport(open.task, open.row.window_id)}
               disabled={busy === open.row.window_id}>
-              <FileSpreadsheet size={13} strokeWidth={1.5} aria-hidden />
+              <RiFileExcel2Line size={13} aria-hidden />
               {busy === open.row.window_id ? ' 正在导出…' : ' 导出 Excel'}
             </Button>
           </div>
@@ -303,14 +303,14 @@ export function Deliverables({
                   type="button"
                   onClick={() => onPreview(open.task, open.row)}
                   disabled={previewing === open.row.sha256}>
-                  <Eye size={14} strokeWidth={1.5} aria-hidden />
+                  <RiEyeLine size={14} aria-hidden />
                   {previewing === open.row.sha256 ? ' 正在装进预览…' : ' 在这里预览'}
                 </Button>
               ) : null}
               <Button variant="outline" type="button" onClick={onOpenWorkbook}>
-                <FileSpreadsheet size={14} strokeWidth={1.5} aria-hidden />
+                <RiFileExcel2Line size={14} aria-hidden />
                 {' 在表格软件里打开'}
-                <ExternalLink size={12} strokeWidth={1.5} aria-hidden />
+                <RiExternalLinkLine size={12} aria-hidden />
               </Button>
             </div>
           </div>
@@ -357,7 +357,7 @@ function passes(line: Line, filters: Filters): boolean {
   return true;
 }
 
-/** Search reads the task's name, its period (as written and as shown) and each line's own title. */
+/** RiSearchLine reads the task's name, its period (as written and as shown) and each line's own title. */
 function lineText(line: Line): string {
   return line.kind === 'revision' ? line.title : line.kind === 'chart' ? line.chart.label
     : line.kind === 'workbook' ? `${line.output.filename} ${line.output.dataset}` : line.kind === 'collection' ? `收缴率 ${line.run.as_of}`
@@ -466,7 +466,7 @@ function DeliverablesList({
           <p className="fnd-muted fnd-library__lead">每个任务的当前版排在最前；选一行，在右边看它的检查、来源和导出件。</p>
         </div>
         <label className="fnd-library__search">
-          <Search size={14} strokeWidth={1.5} aria-hidden />
+          <RiSearchLine size={14} aria-hidden />
           <Input type="search" aria-label="搜索任务、标题或期间" placeholder="搜索任务、标题或期间" value={filters.query}
             onChange={(event) => set({ query: event.target.value })} />
         </label>
@@ -558,7 +558,7 @@ function DeliverablesList({
                         <td>
                           {/* The name starts with what it shows and carries the task, so a screen reader hears which version. */}
                           <button type="button" className="fnd-linkish" onClick={() => onOpen(task, line.row)}>
-                            {isWorkbook(line.row) ? <FileSpreadsheet size={13} strokeWidth={1.5} aria-hidden /> : <FileText size={13} strokeWidth={1.5} aria-hidden />}
+                            {isWorkbook(line.row) ? <RiFileExcel2Line size={13} aria-hidden /> : <RiFileTextLine size={13} aria-hidden />}
                             {`${isWorkbook(line.row) ? '表格' : KIND_LABEL[line.row.kind]} 第 ${line.row.seq} 版`}
                             <span className="sr-only">{`（打开 ${task.title} 的${KIND_LABEL[line.row.kind]} 第 ${line.row.seq} 版）`}</span>
                           </button>
@@ -595,14 +595,14 @@ function LibraryRow({ task, line, nested, current, selected, onSelect, onOpenExp
 }) {
   if (line.kind === 'old') return null;
   const [icon, name, state] = line.kind === 'revision'
-    ? [<FilePen size={13} strokeWidth={1.5} aria-hidden />, `${line.title} · 修订 ${line.revision}`, draftStateText(line.state)]
+    ? [<RiFileEditLine size={13} aria-hidden />, `${line.title} · 修订 ${line.revision}`, draftStateText(line.state)]
     : line.kind === 'chart'
-      ? [<BarChart3 size={13} strokeWidth={1.5} aria-hidden />, `归档图 · ${line.chart.label || '未命名'}`, '已归档']
+      ? [<RiBarChartBoxLine size={13} aria-hidden />, `归档图 · ${line.chart.label || '未命名'}`, '已归档']
       : line.kind === 'workbook'
-        ? [<FileSpreadsheet size={13} strokeWidth={1.5} aria-hidden />, `写回 Excel · ${line.output.dataset}`, `写入 ${line.output.applied} 格`]
+        ? [<RiFileExcel2Line size={13} aria-hidden />, `写回 Excel · ${line.output.dataset}`, `写入 ${line.output.applied} 格`]
         : line.kind === 'dashboard'
-          ? [<LayoutDashboard size={13} strokeWidth={1.5} aria-hidden />, `看板快照 · ${SNAPSHOT_FORMAT_WORDS[line.snapshot.format]}`, `${line.snapshot.cards.length} 张已认可的卡`]
-          : [<Percent size={13} strokeWidth={1.5} aria-hidden />, `收缴率计算 · 截至 ${line.run.as_of}`, CALIBER_SHORT[line.run.caliber.status]];
+          ? [<RiDashboardHorizontalLine size={13} aria-hidden />, `看板快照 · ${SNAPSHOT_FORMAT_WORDS[line.snapshot.format]}`, `${line.snapshot.cards.length} 张已认可的卡`]
+          : [<RiPercentLine size={13} aria-hidden />, `收缴率计算 · 截至 ${line.run.as_of}`, CALIBER_SHORT[line.run.caliber.status]];
   return (
     <tr className={nested ? 'fnd-library__row fnd-library__row--older' : 'fnd-library__row'} data-selected={selected || undefined}>
       <td>

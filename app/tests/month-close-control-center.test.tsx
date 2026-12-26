@@ -214,8 +214,10 @@ it('reads top down: headline, 下一步, open cards, settled lines, conclusion, 
   order.slice(1).forEach((element, index) => {
     expect(order[index].compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
-  // 无法判断 is not a help mark.
-  expect(conclusion.querySelector('.analysis-close-conclusion-head svg')!.classList.contains('lucide-circle-dashed')).toBe(true);
+  // 无法判断 is not a help mark (neutral blank circle icon, not question mark).
+  const conclusionIcon = conclusion.querySelector('.analysis-close-conclusion-head svg')!;
+  expect(conclusionIcon.getAttribute('aria-hidden')).toBe('true');
+  expect(conclusionIcon.classList.contains('remixicon')).toBe(true);
 });
 
 it('sends the manager to where a blocking item is fixed', async () => {

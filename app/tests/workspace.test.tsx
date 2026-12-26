@@ -97,7 +97,6 @@ describe('one task workspace', () => {
       expect(icon.tagName.toLowerCase(), item.textContent!).toBe('svg');
       expect(icon.getAttribute('aria-hidden')).toBe('true');
       expect(icon.getAttribute('width')).toBe('15');
-      expect(icon.getAttribute('stroke-width'), item.textContent!).toBe('1.5');
     }
   });
 

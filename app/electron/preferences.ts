@@ -15,6 +15,8 @@ import * as path from 'node:path';
  */
 export type Preferences = {
   technical: boolean; brief_open: boolean; start: 'overview' | 'workspace';
+  /** BoardUI accent preset (`'blue'`, `'fa-gold'`, Tailwind hue) or custom 6-digit hex (`'#rrggbb'`). */
+  accent: AccentPreference;
   /** The kinds of example task whose note the manager has read (知道了); theirs fold to a 示例 tag. */
   samples_read: SampleKind[];
   /**
@@ -43,16 +45,20 @@ export type Feature = 'source' | 'scenario' | 'goal' | 'billing' | 'present' | '
 export type Person = { id: string; name: string; role: PersonRole; signature: string };
 /** 经理, 财务分析, 复核人: what the person does, shown beside the name. It grants nothing. */
 export type PersonRole = 'manager' | 'analyst' | 'reviewer';
+export const ACCENT_PRESETS = ['blue', 'fa-gold', 'indigo', 'emerald', 'teal', 'violet', 'rose', 'amber', 'orange', 'sky', 'cyan', 'purple', 'pink'] as const;
+export type AccentPreset = (typeof ACCENT_PRESETS)[number];
+export type AccentPreference = AccentPreset | `#${string}`;
 type SampleKind = 'practice' | 'reference' | 'next_month' | 'legacy';
 export type SkippableStep = 'close' | 'results' | 'operations' | 'report';
 
 export const DEFAULT_PREFERENCES: Preferences = {
-  technical: false, brief_open: true, start: 'overview', samples_read: [], skipped_steps: {}, people: [], current_person: '',
+  technical: false, brief_open: true, start: 'overview', accent: 'blue', samples_read: [], skipped_steps: {}, people: [], current_person: '',
   tried: [], tips_open: true,
 };
 
 const FILE = 'preferences.json';
 const STARTS = ['overview', 'workspace'] as const;
+const ACCENT_HEX = /^#[0-9a-f]{6}$/;
 const SAMPLES: readonly SampleKind[] = ['practice', 'reference', 'next_month', 'legacy'];
 export const SKIPPABLE_STEPS: readonly SkippableStep[] = ['close', 'results', 'operations', 'report'];
 export const FEATURES: readonly Feature[] = ['source', 'scenario', 'goal', 'billing', 'present', 'snapshot', 'recompute'];
@@ -61,6 +67,13 @@ const ROLES: readonly PersonRole[] = ['manager', 'analyst', 'reviewer'];
 export const MAX_PEOPLE = 20;
 /** A name as a record keeps it: the backend takes up to 80 characters for whoever accepted or reviewed a difference. */
 const NAME = /^[^\u0000-\u001f\u007f]{1,80}$/;
+
+function accentOf(value: unknown): AccentPreference | null {
+  if (typeof value !== 'string') return null;
+  if ((ACCENT_PRESETS as readonly unknown[]).includes(value)) return value as AccentPreset;
+  if (ACCENT_HEX.test(value)) return value as `#${string}`;
+  return null;
+}
 
 /** A map of task to marked steps, each list without repeats and never empty; anything else is not one. */
 function skippedOf(value: unknown): Record<string, SkippableStep[]> | null {
@@ -90,6 +103,7 @@ function clean(raw: unknown, base: Preferences): Preferences {
     technical: typeof value.technical === 'boolean' ? value.technical : base.technical,
     brief_open: typeof value.brief_open === 'boolean' ? value.brief_open : base.brief_open,
     start: (STARTS as readonly unknown[]).includes(value.start) ? value.start as Preferences['start'] : base.start,
+    accent: accentOf(value.accent) ?? base.accent,
     samples_read: Array.isArray(value.samples_read) && value.samples_read.every((kind) => (SAMPLES as readonly unknown[]).includes(kind))
       ? [...new Set(value.samples_read as SampleKind[])] : base.samples_read,
     skipped_steps: skippedOf(value.skipped_steps) ?? base.skipped_steps,

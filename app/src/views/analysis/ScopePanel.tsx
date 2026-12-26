@@ -1,5 +1,5 @@
 import { useId, useState } from 'react';
-import { Crosshair, Save } from 'lucide-react';
+import { RiCrosshair2Line, RiSave3Line } from '@remixicon/react';
 import { AccountingPeriodInput, SearchableSelect, TextField, type SelectOption } from '../../components/FinancialControls.js';
 import { Button } from '../../components/ui/button.js';
 import { HelpLink } from '../guide/GuideHub.js';
@@ -133,7 +133,7 @@ export function ScopePanel({ scope: state, datasetCount, disabled, onSaved }: {
   const blocked = disabled || state.loading || state.saving;
   const more = MORE_FIELDS.map((field) => state.scope[field] ? `${SCOPE_LABELS[field]} ${state.scope[field]}` : '').filter(Boolean).join(' · ');
   return <section className="analysis-scope-card" aria-label="分析范围">
-    <div><span className="fnd-with-help"><h3><SectionIcon icon={Crosshair} segment="close" />分析范围</h3><HelpLink article="scope" label="分析范围与期间" /></span>
+    <div><span className="fnd-with-help"><h3><SectionIcon icon={RiCrosshair2Line} segment="close" />分析范围</h3><HelpLink article="scope" label="分析范围与期间" /></span>
       <p className="analysis-note">资料里读到的值列在字段下方，点一下即可采用；确认后保存，之后的计算和文稿都按这个范围。当前{state.current ? '已保存' : '未保存'} · 资料 {datasetCount} 份。</p></div>
     {state.loading ? <p role="status" className="analysis-note">正在读取已保存范围…</p> : null}
     <PeriodPending scope={state} />
@@ -148,6 +148,6 @@ export function ScopePanel({ scope: state, datasetCount, disabled, onSaved }: {
     {state.error ? <p role="alert" className="analysis-message analysis-message--error">{state.error}</p> : null}
     {state.message ? <p role="status" className="analysis-message">{state.message}</p> : null}
     <div className="analysis-actions analysis-actions--end"><Button type="button" disabled={blocked || state.conflicts.length > 0} onClick={() => void state.save().then((record) => { if (record) onSaved?.(); })}>
-      <Save size={14} aria-hidden />保存范围</Button></div>
+      <RiSave3Line size={14} aria-hidden />保存范围</Button></div>
   </section>;
 }

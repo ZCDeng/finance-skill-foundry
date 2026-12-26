@@ -39,6 +39,7 @@ export class Pane {
    * like a different product.
    */
   private css: string | null = null;
+  private cssKey: string | null = null;
 
   constructor(private readonly hooks: PaneHooks = {}) {}
 
@@ -49,7 +50,12 @@ export class Pane {
   /** Draw this stylesheet over the page, now and after every later load. */
   skin(css: string): void {
     this.css = css;
-    if (this.view) void this.view.webContents.insertCSS(css);
+    const view = this.view;
+    if (!view) return;
+    const prev = this.cssKey;
+    this.cssKey = null;
+    if (prev) void view.webContents.removeInsertedCSS(prev).catch(() => undefined);
+    void view.webContents.insertCSS(css).then((key) => { this.cssKey = key; }).catch(() => undefined);
   }
 
   /** Put the page in the window, once, and load it. */
@@ -68,7 +74,10 @@ export class Pane {
     view.setBounds(HIDDEN);
     view.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
     view.webContents.on('did-finish-load', () => {
-      if (this.css) void view.webContents.insertCSS(this.css);
+      this.cssKey = null;
+      if (this.css) {
+        void view.webContents.insertCSS(this.css).then((key) => { this.cssKey = key; }).catch(() => undefined);
+      }
       // Like the stylesheet, a page's globals go with the document a reload replaces.
       const script = this.hooks.script?.();
       if (script) void view.webContents.executeJavaScript(script, true).catch(() => undefined);

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowRight, Check, Download, LayoutDashboard, Pin, Presentation, RefreshCw, X } from 'lucide-react';
+import { RiArrowRightLine, RiCheckLine, RiCloseLine, RiDashboardHorizontalLine, RiDownload2Line, RiPushpinLine, RiRefreshLine, RiSlideshow3Line } from '@remixicon/react';
 import { bridge, when, type Answer, type AnalysisRevision, type AnalysisRun, type DatasetSnapshot } from '../../bridge.js';
 import { useMarkTried, useSigner } from '../../components/Preferences.js';
 import { Button } from '../../components/ui/button.js';
@@ -290,7 +290,7 @@ export function DashboardView({ task, state, runs, analyses, datasets, supersede
   const charts = board.filter((card) => card.kind !== 'figure');
   return <div className="dashboard" ref={root}>
     {tour ? <TourHint at={tourAt} onStep={setTourAt} onEnd={tour.onEnd} /> : null}
-    <div className="analysis-section-heading"><h3><SectionIcon icon={LayoutDashboard} segment="report" />看板</h3></div>
+    <div className="analysis-section-heading"><h3><SectionIcon icon={RiDashboardHorizontalLine} segment="report" />看板</h3></div>
     <p className="analysis-note">每张卡都读自这个任务已经算好的结果，看过没问题就点「认可」。</p>
     {error && <p role="alert" className="analysis-message analysis-message--error">{error}</p>}
     {said && <p role="status" className="analysis-message">{said}</p>}
@@ -306,11 +306,11 @@ export function DashboardView({ task, state, runs, analyses, datasets, supersede
         {(!readOnly || shown.length > 0) && <div className="dashboard__tools">
           <Button type="button" variant="outline" disabled={busy || !shown.length} title={shown.length ? undefined : '先认可要汇报的卡'}
             data-spotlight={step === 'export' && !(!readOnly && canExport) ? '' : undefined}
-            onClick={() => { setPresenting(true); tried('present'); }}><Presentation size={14} strokeWidth={1.5} aria-hidden />汇报模式</Button>
+            onClick={() => { setPresenting(true); tried('present'); }}><RiSlideshow3Line size={14} aria-hidden />汇报模式</Button>
           {!readOnly && waiting.length > 0 && <Button type="button" variant="outline" disabled={busy} onClick={() => setConfirmAll(true)}>
-            <Check size={14} strokeWidth={1.5} aria-hidden />{`全部认可（${waiting.length} 张）`}</Button>}
+            <RiCheckLine size={14} aria-hidden />{`全部认可（${waiting.length} 张）`}</Button>}
           {!readOnly && movable.length > 0 && <Button type="button" variant="outline" disabled={busy} onClick={moveAll}>
-            <RefreshCw size={14} strokeWidth={1.5} aria-hidden />{`换成新结果（${movable.length} 张）`}</Button>}
+            <RiRefreshLine size={14} aria-hidden />{`换成新结果（${movable.length} 张）`}</Button>}
           {!readOnly && canExport && <ExportMenu accepted={accepted} left={board.length - accepted} busy={busy} onExport={exportAs} spotlight={step === 'export'} />}
         </div>}
       </div>
@@ -358,7 +358,7 @@ function TourHint({ at, onStep, onEnd }: { at: number; onStep(at: number): void;
   return <aside className="dashboard-tour" aria-label="60 秒看看它能做什么">
     <div className="dashboard-tour__head">
       <p className="dashboard-tour__count">{`${at + 1} / ${TOUR.length}`}</p>
-      <Button type="button" size="sm" variant="ghost" aria-label="关掉，不再提示" onClick={onEnd}><X size={14} strokeWidth={1.5} aria-hidden /></Button>
+      <Button type="button" size="sm" variant="ghost" aria-label="关掉，不再提示" onClick={onEnd}><RiCloseLine size={14} aria-hidden /></Button>
     </div>
     <h4 className="dashboard-tour__title">{hint.title}</h4>
     <p className="dashboard-tour__text">{hint.text}</p>
@@ -386,7 +386,7 @@ function ExportMenu({ accepted, left, busy, onExport, spotlight = false }: {
   return <DropdownMenu>
     <DropdownMenuTrigger asChild>
       <Button type="button" variant="outline" disabled={busy || !accepted} title={accepted ? undefined : '先认可要导出的卡'} data-spotlight={spotlight ? '' : undefined}>
-        <Download size={14} strokeWidth={1.5} aria-hidden />导出一页纸</Button>
+        <RiDownload2Line size={14} aria-hidden />导出一页纸</Button>
     </DropdownMenuTrigger>
     <DropdownMenuContent align="end" collisionPadding={16}>
       <DropdownMenuLabel>{`放进已认可的 ${accepted} 张卡`}</DropdownMenuLabel>
@@ -544,7 +544,7 @@ function CarryOffers({ state, busy, setBusy, setError }: {
             <Button type="button" variant="link" disabled={busy} onClick={() => repair(offer)}>让助手修复计算</Button>
           </> : null}</div>
         <Button type="button" variant="outline" disabled={busy || !offer.ready} onClick={() => bring(offer)}>
-          {offer.ready ? `带过来并重算（${offer.ready} 张）` : '带过来'}<ArrowRight size={14} strokeWidth={1.5} aria-hidden /></Button>
+          {offer.ready ? `带过来并重算（${offer.ready} 张）` : '带过来'}<RiArrowRightLine size={14} aria-hidden /></Button>
       </li>; })}
     </ul>
   </section>;
@@ -580,7 +580,7 @@ function TemplateChooser({ runs, cards, readOnly, busy, onAdd, compact = false }
       <div><strong>{template.title}</strong><p className="analysis-note">{template.summary}</p>
         {!all ? <p className="analysis-note">{template.needs}</p> : !fresh ? <p className="analysis-note">这套的卡都已经在看板上。</p> : null}</div>
       {!readOnly && <Button type="button" variant="outline" disabled={busy || !fresh} onClick={() => onAdd(template)}>
-        {fresh ? `添加 ${fresh} 张卡` : '添加'}<ArrowRight size={14} strokeWidth={1.5} aria-hidden /></Button>}
+        {fresh ? `添加 ${fresh} 张卡` : '添加'}<RiArrowRightLine size={14} aria-hidden /></Button>}
     </li>)}
   </ul>;
   if (compact) return list;
@@ -664,17 +664,17 @@ function Actions({ card, run, actions, newer }: { card: DashboardCard; run?: Ana
   const remove = (label: string) => act(label, (now) => now.filter((item) => item.id !== card.id));
   return <div className="dashboard-card__actions">
     {!readOnly && card.state === 'explore' && <>
-      <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => set('pinned', `已钉住「${card.title}」，等你认可。`)}><Pin size={14} strokeWidth={1.5} aria-hidden />钉住</Button>
-      <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => remove(`已不要「${card.title}」。`)}><X size={14} strokeWidth={1.5} aria-hidden />不要</Button>
+      <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => set('pinned', `已钉住「${card.title}」，等你认可。`)}><RiPushpinLine size={14} aria-hidden />钉住</Button>
+      <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => remove(`已不要「${card.title}」。`)}><RiCloseLine size={14} aria-hidden />不要</Button>
     </>}
     {!readOnly && card.state === 'pinned' && !isWhatIf(card.kind) && run && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => set('accepted', `已认可「${card.title}」。`)}>
-      <Check size={14} strokeWidth={1.5} aria-hidden />认可</Button>}
+      <RiCheckLine size={14} aria-hidden />认可</Button>}
     {!readOnly && card.state === 'accepted' && <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => set('pinned', `已取消认可「${card.title}」。`)}>取消认可</Button>}
     {!readOnly && newer && <Button type="button" size="sm" variant="ghost" disabled={busy}
       onClick={() => act(`已把「${card.title}」换成 ${when(newer.created_at)} 的结果，需要重新认可。`, (now) => now.map((item) => (item.id === card.id
         ? { ...item, run_id: newer.id, state: item.state === 'accepted' ? 'pinned' : item.state } : item)))}>
-      <RefreshCw size={14} strokeWidth={1.5} aria-hidden />换成新结果</Button>}
+      <RiRefreshLine size={14} aria-hidden />换成新结果</Button>}
     {!readOnly && card.state !== 'explore' && <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => remove(`已从看板移除「${card.title}」。`)}>移除</Button>}
-    {run && onOpenResult && <Button type="button" size="sm" variant="ghost" onClick={() => onOpenResult(run)}>打开结果<ArrowRight size={14} strokeWidth={1.5} aria-hidden /></Button>}
+    {run && onOpenResult && <Button type="button" size="sm" variant="ghost" onClick={() => onOpenResult(run)}>打开结果<RiArrowRightLine size={14} aria-hidden /></Button>}
   </div>;
 }

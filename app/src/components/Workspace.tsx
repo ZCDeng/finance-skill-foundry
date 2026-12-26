@@ -1,5 +1,24 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
-import { Archive, BookOpen, Check, Columns2, Ellipsis, FileClock, FolderOpen, MessageSquare, PanelLeftClose, PanelLeftOpen, Pencil, Plus, RotateCcw, Search, Sheet, Trash2, X, XCircle } from 'lucide-react';
+import {
+  RiAddLine,
+  RiArchiveLine,
+  RiArrowGoBackLine,
+  RiBookOpenLine,
+  RiCheckLine,
+  RiCloseCircleLine,
+  RiCloseLine,
+  RiDeleteBinLine,
+  RiFolderOpenLine,
+  RiHistoryLine,
+  RiLayoutColumnLine,
+  RiMessage3Line,
+  RiMoreLine,
+  RiPencilLine,
+  RiSearchLine,
+  RiSideBarFill,
+  RiSideBarLine,
+  RiTable2,
+} from '@remixicon/react';
 import type { TaskLifecycleFilter, TaskRow } from '../bridge.js';
 import './workspace.css';
 import { Button } from './ui/button.js';
@@ -92,7 +111,6 @@ export function Workspace({ active, focusConversationRequest = 0, task, tasks, l
   const [confirm, setConfirm] = useState<Confirm | null>(null);
   const [confirmBusy, setConfirmBusy] = useState(false);
   const [confirmError, setConfirmError] = useState('');
-  // The notice speaks about the list the task left; opening another task or another list ends it.
   useEffect(() => { if (task) setNotice(null); }, [task?.id]);
   useEffect(() => setNotice(null), [lifecycleView]);
   const renamedTask = useRef(task?.id);
@@ -172,7 +190,6 @@ export function Workspace({ active, focusConversationRequest = 0, task, tasks, l
   const openMethods = () => { setFocus(narrow ? 'results' : 'split'); onMethods(); };
   const pick = (id: string) => { onPick(id); if (!wide) closeSidebar(); setToolsOpen(false); };
   const lifecycleStatus = task?.lifecycle_status ?? 'active';
-  /** After a task leaves the list on screen, the list is where the operator lands. */
   const backToList = (text: string, undo?: Notice['undo']) => {
     setNotice({ text, undo });
     setSidebar(true);
@@ -238,7 +255,6 @@ export function Workspace({ active, focusConversationRequest = 0, task, tasks, l
     catch (error) { if (renamedTask.current === id) setTitleError(error instanceof Error ? error.message : '保存名称失败，请重试。'); }
     finally { if (renamedTask.current === id) setSavingTitle(false); }
   };
-  // The period is found both as written (2026-08) and as shown (2026 年 8 月, 2026年8月, 1-8月).
   const shownTasks = [...tasks].reverse().filter((row) => searchKey(`${row.title} ${row.period ?? ''} ${formatPeriod(row.period)}`).includes(searchKey(query)));
 
   return (
@@ -248,9 +264,9 @@ export function Workspace({ active, focusConversationRequest = 0, task, tasks, l
       <aside ref={sidebarPanel} className="workspace-sidebar" hidden={!sidebar} role={overlay ? 'dialog' : undefined} aria-modal={overlay ? true : undefined} aria-label="财务任务">
         <div className="workspace-sidebar-header">
           <h2>任务</h2>
-          {overlay ? <Button size="icon" variant="ghost" aria-label="收起任务列表" onClick={closeSidebar}><X size={18} aria-hidden /></Button> : null}
+          {overlay ? <Button size="icon" variant="ghost" aria-label="收起任务列表" onClick={closeSidebar}><RiCloseLine size={18} aria-hidden="true" /></Button> : null}
         </div>
-        <Button className="workspace-new" onClick={() => { onNew(); if (!wide) closeSidebar(); }}><Plus size={16} aria-hidden />新建任务</Button>
+        <Button className="workspace-new" onClick={() => { onNew(); if (!wide) closeSidebar(); }}><RiAddLine size={16} aria-hidden="true" />新建任务</Button>
         <div className="workspace-lifecycle" role="group" aria-label="任务状态">
           {(['active', 'archived', 'trashed'] as const).map((value) =>
             <button key={value} type="button" aria-pressed={lifecycleView === value} onClick={() => onLifecycleView(value)}>{lifecycleLabels[value]}</button>)}
@@ -258,70 +274,67 @@ export function Workspace({ active, focusConversationRequest = 0, task, tasks, l
         {notice ? <div className="workspace-notice" role="status">
           <span>{notice.text}</span>
           {notice.undo ? <Button size="sm" variant="link" disabled={Boolean(lifecycleBusy)} onClick={() => void undo()}>撤销</Button> : null}
-          <Button size="icon" variant="ghost" aria-label="关闭提示" onClick={() => setNotice(null)}><X size={14} aria-hidden /></Button>
+          <Button size="icon" variant="ghost" aria-label="关闭提示" onClick={() => setNotice(null)}><RiCloseLine size={14} aria-hidden="true" /></Button>
         </div> : null}
-        <label className="workspace-search"><Search size={15} aria-hidden /><Input ref={search} type="search" aria-label="搜索任务"
+        <label className="workspace-search"><RiSearchLine size={15} aria-hidden="true" /><Input ref={search} type="search" aria-label="搜索任务"
+          className="h-8 border-0 bg-transparent px-0 shadow-none focus-visible:ring-0"
           value={query} placeholder="搜索任务" onChange={(event) => setQuery(event.target.value)} /></label>
         {emptyable && onEmpty && tasks.length ? <Button className="workspace-empty-list" size="sm" variant={emptyable === 'trashed' ? 'destructive' : 'ghost'}
           onClick={() => { setConfirmError(''); setConfirm({ kind: 'empty', lifecycle: emptyable, count: tasks.length, ids: tasks.map((row) => row.id) }); }}>
-          {emptyable === 'archived' ? <><Trash2 size={14} aria-hidden />全部移入回收站</> : <><XCircle size={14} aria-hidden />清空回收站</>}
+          {emptyable === 'archived' ? <><RiDeleteBinLine size={14} aria-hidden="true" />全部移入回收站</> : <><RiCloseCircleLine size={14} aria-hidden="true" />清空回收站</>}
         </Button> : null}
-        <div className="workspace-tasklist">
+        <div className="workspace-tasklist fnd-scroll-fade">
           {shownTasks.map((row) => <button key={row.id} className="workspace-task" title={row.title} aria-label={row.title} aria-current={task?.id === row.id ? 'true' : undefined}
             onClick={() => pick(row.id)}><span>{row.title}</span><small>{joinParts([row.period ? <PeriodWords value={row.period} /> : null, row.sample ? '示例' : null, lifecycleLabels[row.lifecycle_status ?? 'active']])}</small></button>)}
           {shownTasks.length === 0 ? <p className="fnd-muted">{query ? '没有找到相关任务' : lifecycleView === 'archived' ? '没有已归档的任务' : lifecycleView === 'trashed' ? '回收站是空的' : '从一个问题开始第一项分析'}</p> : null}
         </div>
-        {/* Places to go, kept apart from what can be done to the open task (the header's 这个任务 menu). */}
         <nav className="workspace-sidebar-footer" aria-label="更多工具">
-          <button className="workspace-library" onClick={() => { openMethods(); if (!wide) closeSidebar(); }}><BookOpen size={16} aria-hidden />方法库</button>
-          <button className="workspace-library" onClick={() => { onData(); if (!wide) closeSidebar(); }}><Sheet size={16} aria-hidden />数据台</button>
-          <button className="workspace-library" onClick={() => { onHistory(); if (!wide) closeSidebar(); }}><FileClock size={16} aria-hidden />任务记录与旧版流程</button>
+          <button className="workspace-library" onClick={() => { openMethods(); if (!wide) closeSidebar(); }}><RiBookOpenLine size={16} aria-hidden="true" />方法库</button>
+          <button className="workspace-library" onClick={() => { onData(); if (!wide) closeSidebar(); }}><RiTable2 size={16} aria-hidden="true" />数据台</button>
+          <button className="workspace-library" onClick={() => { onHistory(); if (!wide) closeSidebar(); }}><RiHistoryLine size={16} aria-hidden="true" />任务记录与旧版流程</button>
         </nav>
       </aside>
       <section className="workspace-main" aria-label="任务工作区" inert={overlay ? true : undefined}>
         <header className="workspace-header">
           <Button size="icon" variant="ghost" ref={sidebarToggle} aria-label={sidebar ? '收起任务列表' : '展开任务列表'}
             aria-expanded={sidebar} onClick={() => setSidebar((value) => !value)} title="任务列表">
-            {sidebar ? <PanelLeftClose size={18} aria-hidden /> : <PanelLeftOpen size={18} aria-hidden />}
+            {sidebar ? <RiSideBarFill size={18} aria-hidden="true" /> : <RiSideBarLine size={18} aria-hidden="true" />}
           </Button>
           <div className="workspace-title">{renaming ? <form className="workspace-rename" onSubmit={(event) => { event.preventDefault(); void saveTitle(); }}>
             <Input aria-label="任务名称" autoFocus value={title} maxLength={240} disabled={savingTitle} onChange={(event) => setTitle(event.target.value)}
               onKeyDown={(event) => { if (event.key === 'Enter' && event.nativeEvent.isComposing) event.preventDefault(); if (event.key === 'Escape') { event.preventDefault(); setRenaming(false); } }} />
-            <Button size="icon" variant="ghost" aria-label="保存任务名称" disabled={savingTitle || !title.trim()}><Check size={16} aria-hidden /></Button>
-            <Button size="icon" variant="ghost" type="button" aria-label="取消改名" onClick={() => setRenaming(false)}><X size={16} aria-hidden /></Button>
+            <Button size="icon" variant="ghost" aria-label="保存任务名称" disabled={savingTitle || !title.trim()}><RiCheckLine size={16} aria-hidden="true" /></Button>
+            <Button size="icon" variant="ghost" type="button" aria-label="取消改名" onClick={() => setRenaming(false)}><RiCloseLine size={16} aria-hidden="true" /></Button>
             {titleError ? <span role="alert">{titleError}</span> : null}
           </form> : <h1 title={task?.title}>{task && onRename ? <button className="workspace-title-button" aria-label={`修改任务名称：${task.title}`}
             onClick={() => { setTitle(task.title); setTitleError(''); setRenaming(true); }}>{task.title}</button> : task?.title ?? '开始一项分析'}</h1>}
           {task?.period && !renaming ? <span className="fnd-period">{formatPeriod(task.period)}</span> : null}</div>
           {task ? <div className="workspace-focus" role="group" aria-label="工作区布局">
-            <Button size="icon" variant="ghost" hidden={narrow} aria-label="同时查看" title="同时查看" aria-pressed={effective === 'split'} onClick={() => setFocus(narrow ? 'conversation' : 'split')}><Columns2 size={17} aria-hidden /></Button>
-            <Button size="icon" variant="ghost" aria-label="对话专注" title="对话专注" aria-pressed={effective === 'conversation'} onClick={() => setFocus('conversation')}><MessageSquare size={17} aria-hidden /></Button>
-            <Button size="icon" variant="ghost" aria-label="成果专注" title="成果专注" aria-pressed={effective === 'results'} onClick={() => setFocus('results')}><FolderOpen size={17} aria-hidden /></Button>
+            <Button size="icon" variant="ghost" hidden={narrow} aria-label="同时查看" title="同时查看" aria-pressed={effective === 'split'} onClick={() => setFocus(narrow ? 'conversation' : 'split')}><RiLayoutColumnLine size={17} aria-hidden="true" /></Button>
+            <Button size="icon" variant="ghost" aria-label="对话专注" title="对话专注" aria-pressed={effective === 'conversation'} onClick={() => setFocus('conversation')}><RiMessage3Line size={17} aria-hidden="true" /></Button>
+            <Button size="icon" variant="ghost" aria-label="成果专注" title="成果专注" aria-pressed={effective === 'results'} onClick={() => setFocus('results')}><RiFolderOpenLine size={17} aria-hidden="true" /></Button>
           </div> : null}
-          {/* Only what acts on the open task, named on the menu's first line so it is clear which task it is. */}
           {task ? <DropdownMenu open={toolsOpen} onOpenChange={setToolsOpen}>
             <DropdownMenuTrigger asChild>
               <Button type="button" size="icon" variant="ghost" aria-label="这个任务" title="这个任务的操作">
-                <Ellipsis size={19} aria-hidden />
+                <RiMoreLine size={19} aria-hidden="true" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" aria-label="这个任务的操作">
               <DropdownMenuLabel className="max-w-72 truncate font-normal text-[var(--fnd-muted)]" title={task.title}>{task.title}</DropdownMenuLabel>
               {onRename && lifecycleStatus === 'active' ? <DropdownMenuItem onSelect={() => {
                 setTitle(task.title); setTitleError('');
-                // After the menu has closed, so its focus return does not pull focus off the name field.
                 setTimeout(() => setRenaming(true), 0);
-              }}><Pencil size={15} strokeWidth={1.5} aria-hidden />改名</DropdownMenuItem> : null}
-              {lifecycleStatus === 'active' && onArchive ? <DropdownMenuItem disabled={Boolean(lifecycleBusy)} onSelect={(event) => { event.preventDefault(); void lifecycleAction('archive'); }}><Archive size={15} strokeWidth={1.5} aria-hidden />归档任务</DropdownMenuItem> : null}
-              {lifecycleStatus !== 'active' && onRestore ? <DropdownMenuItem disabled={Boolean(lifecycleBusy)} onSelect={(event) => { event.preventDefault(); void lifecycleAction('restore'); }}><RotateCcw size={15} strokeWidth={1.5} aria-hidden />恢复任务</DropdownMenuItem> : null}
+              }}><RiPencilLine size={15} aria-hidden="true" />改名</DropdownMenuItem> : null}
+              {lifecycleStatus === 'active' && onArchive ? <DropdownMenuItem disabled={Boolean(lifecycleBusy)} onSelect={(event) => { event.preventDefault(); void lifecycleAction('archive'); }}><RiArchiveLine size={15} aria-hidden="true" />归档任务</DropdownMenuItem> : null}
+              {lifecycleStatus !== 'active' && onRestore ? <DropdownMenuItem disabled={Boolean(lifecycleBusy)} onSelect={(event) => { event.preventDefault(); void lifecycleAction('restore'); }}><RiArrowGoBackLine size={15} aria-hidden="true" />恢复任务</DropdownMenuItem> : null}
               {(lifecycleStatus !== 'trashed' && onTrash) || (lifecycleStatus === 'trashed' && onPurge) ? <DropdownMenuSeparator /> : null}
-              {lifecycleStatus !== 'trashed' && onTrash ? <DropdownMenuItem disabled={Boolean(lifecycleBusy)} onSelect={(event) => { event.preventDefault(); void lifecycleAction('trash'); }}><Trash2 size={15} strokeWidth={1.5} aria-hidden />移入回收站</DropdownMenuItem> : null}
+              {lifecycleStatus !== 'trashed' && onTrash ? <DropdownMenuItem disabled={Boolean(lifecycleBusy)} onSelect={(event) => { event.preventDefault(); void lifecycleAction('trash'); }}><RiDeleteBinLine size={15} aria-hidden="true" />移入回收站</DropdownMenuItem> : null}
               {lifecycleStatus === 'trashed' && onPurge ? <DropdownMenuItem variant="destructive" disabled={Boolean(lifecycleBusy)} onSelect={() => {
                 const target = { kind: 'purge' as const, id: task.id, title: task.title };
                 setConfirmError('');
-                // Open after the menu has closed, so the menu's focus return does not land on the dialog.
                 setTimeout(() => setConfirm(target), 0);
-              }}><XCircle size={15} strokeWidth={1.5} aria-hidden />永久删除</DropdownMenuItem> : null}
+              }}><RiCloseCircleLine size={15} aria-hidden="true" />永久删除</DropdownMenuItem> : null}
               {lifecycleError ? <p role="alert" className="max-w-72 px-2 py-1 text-sm break-words">{lifecycleError}</p> : null}
             </DropdownMenuContent>
           </DropdownMenu> : null}
@@ -341,7 +354,7 @@ export function Workspace({ active, focusConversationRequest = 0, task, tasks, l
             onPointerMove={(event) => { if (drag.current) resized(drag.current.width + event.clientX - drag.current.x); }}
             onPointerUp={() => { drag.current = null; setDragging(false); }}
             onLostPointerCapture={() => { drag.current = null; setDragging(false); }} />
-          <section className="workspace-results fnd-hang" ref={canvas} aria-label="分析成果" hidden={Boolean(task) && effective === 'conversation'}>{children}</section>
+          <section className="workspace-results fnd-hang fnd-scroll-fade" ref={canvas} aria-label="分析成果" hidden={Boolean(task) && effective === 'conversation'}>{children}</section>
         </div>
       </section>
       <AlertDialog open={Boolean(confirm)} onOpenChange={(open) => { if (!open && !confirmBusy) setConfirm(null); }}>

@@ -1,10 +1,10 @@
 @layer layout {
-/* One task frame, divided content, no nested cards. Keep product type and semantic colours. */
+/* BoardUI Overview Cockpit: spacious neutral canvas, rounded-3xl cockpit surface, zero nested cards. */
 .fnd-overview { display: flex; flex-direction: column; gap: 24px; }
-.fnd-overview__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding-bottom: 20px; border-bottom: 1px solid var(--fnd-line); }
+.fnd-overview__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; padding-bottom: 16px; border-bottom: 1px solid var(--fnd-line); }
 .fnd-overview__head p { margin: 4px 0 0; }
-.fnd-overview__title { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--fnd-size-title); line-height: 28px; }
-.fnd-overview__title > svg { color: var(--fnd-muted); }
+.fnd-overview__title { display: flex; align-items: center; gap: 12px; margin: 0; font-size: var(--fnd-size-h2); line-height: 32px; font-weight: 600; letter-spacing: -0.015em; }
+.fnd-overview__title > svg { color: var(--fnd-selected); }
 .fnd-overview__current { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
 .fnd-overview__section { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .fnd-overview__h, .fnd-cockpit__h { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--fnd-size-body); line-height: 22px; font-weight: 600; }
@@ -13,26 +13,50 @@
 .fnd-overview__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .fnd-overview__roll { display: inline-flex; align-items: center; gap: 6px; color: var(--fnd-muted); }
 
-/* Task identity fills the header; the six steps are a continuous rail. */
-.fnd-cockpit { min-width: 0; border: 1px solid var(--fnd-line); border-radius: var(--fnd-radius-mark); background: var(--fnd-surface); }
-.fnd-cockpit__head { padding: 20px 24px; }
+/* Primary Cockpit Surface (BoardUI rounded-3xl card with soft shadow and clean internal dividers) */
+.fnd-cockpit {
+  min-width: 0; overflow: hidden;
+  border: 1px solid var(--fnd-line); border-radius: var(--fnd-radius-card);
+  background: var(--fnd-surface); box-shadow: var(--shadow-sm);
+}
+.fnd-cockpit__head { padding: 20px 24px; background: var(--fnd-surface); }
 .fnd-cockpit__name { min-width: 0; }
-.fnd-cockpit__eyebrow { display: flex; align-items: center; gap: 6px; margin: 0; font-size: var(--fnd-size-label); color: var(--fnd-muted); }
-.fnd-cockpit__title { margin: 4px 0 0; font-size: var(--fnd-size-title); line-height: 28px; font-weight: 600; overflow-wrap: anywhere; }
+.fnd-cockpit__title-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px; }
+.fnd-cockpit__badge {
+  display: inline-flex; align-items: center; gap: 6px; padding: 4px 12px;
+  border-radius: var(--fnd-radius-pill); background: var(--color-background-secondary-default);
+  border: 1px solid var(--fnd-line); font-size: var(--fnd-size-label); font-weight: 500; color: var(--fnd-muted);
+}
+.fnd-cockpit__title { margin: 0; font-size: var(--fnd-size-title); line-height: 28px; font-weight: 600; overflow-wrap: anywhere; }
 .fnd-cockpit__title .fnd-muted { font-weight: 400; }
 .fnd-cockpit__status { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; margin: 8px 0 0; font-size: var(--fnd-size-small); }
 .fnd-cockpit__status .fnd-overview__conclusion { justify-self: auto; }
-.fnd-cockpit__switch { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 24px; border-top: 1px solid var(--fnd-line); }
-.fnd-cockpit__pill { max-width: 20em; padding: 4px 8px; border: 1px solid transparent; border-radius: var(--fnd-radius-mark); background: transparent; color: var(--fnd-muted); font: inherit; font-size: var(--fnd-size-small); line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer; }
-.fnd-cockpit__pill:hover { color: var(--fnd-ink); background: var(--fnd-bg); }
-.fnd-cockpit__pill[aria-pressed='true'] { background: var(--fnd-bg); border-color: var(--fnd-line); color: var(--fnd-ink); font-weight: 600; }
+.fnd-cockpit__switch {
+  display: flex; flex-wrap: wrap; gap: 6px; padding: 12px 24px;
+  border-top: 1px solid var(--fnd-line); background: var(--color-background-secondary-default);
+}
+.fnd-cockpit__pill {
+  max-width: 20em; padding: 5px 12px; border: 1px solid transparent; border-radius: var(--fnd-radius-pill);
+  background: transparent; color: var(--fnd-muted); font: inherit; font-size: var(--fnd-size-small);
+  line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+  transition: background-color 150ms ease, color 150ms ease, box-shadow 150ms ease, border-color 150ms ease;
+}
+.fnd-cockpit__pill:hover { color: var(--fnd-ink); background: var(--color-background-secondary-hover); }
+.fnd-cockpit__pill[aria-pressed='true'] {
+  background: var(--fnd-surface); border-color: var(--fnd-line-hover);
+  color: var(--fnd-ink); font-weight: 600; box-shadow: var(--shadow-2xs);
+}
 .fnd-cockpit__pill:focus-visible { outline: 2px solid var(--fnd-focus); outline-offset: 2px; }
 .fnd-cockpit__strip { border-top: 1px solid var(--fnd-line); }
 .fnd-cockpit__steps { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); margin: 0; padding: 0; list-style: none; }
 .fnd-cockpit__steps > li { display: flex; min-width: 0; }
 .fnd-cockpit__steps > li + li { border-left: 1px solid var(--fnd-line); }
-.fnd-cockpit__step { display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 12px 16px; border: 0; border-radius: 0; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background var(--fnd-transition); }
-.fnd-cockpit__step:hover { background: var(--fnd-bg); }
+.fnd-cockpit__step {
+  display: flex; flex-direction: column; gap: 4px; width: 100%; padding: 16px;
+  border: 0; border-radius: 0; background: transparent; color: inherit; font: inherit;
+  text-align: left; cursor: pointer; transition: background-color 150ms ease;
+}
+.fnd-cockpit__step:hover { background: var(--color-background-secondary-default); }
 .fnd-cockpit__step:focus-visible { outline: 2px solid var(--fnd-focus); outline-offset: -3px; }
 .fnd-cockpit__step-head { display: flex; align-items: center; gap: 6px; font-size: var(--fnd-size-small); font-weight: 600; }
 .fnd-cockpit__step-icon { flex: none; color: var(--fnd-muted); }
@@ -40,10 +64,10 @@
 .fnd-cockpit__step[data-state='attention'] .fnd-cockpit__step-icon { color: var(--fnd-level-watch); }
 .fnd-cockpit__step[data-state='todo'] .fnd-cockpit__step-icon { color: var(--fnd-warning); }
 .fnd-cockpit__step-state { font-size: var(--fnd-size-label); color: var(--fnd-muted); }
-.fnd-cockpit__step[data-state='todo'] .fnd-cockpit__step-state { color: var(--fnd-warning); }
+.fnd-cockpit__step[data-state='todo'] .fnd-cockpit__step-state { color: var(--fnd-warning); font-weight: 500; }
 .fnd-cockpit__step-line { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; font-size: var(--fnd-size-label); line-height: 20px; color: var(--fnd-muted); }
 
-/* Figures and to-dos are two sections of the same surface, separated once. */
+/* StatCard KPI Grid + Actionable To-Dos inside the Cockpit surface */
 .fnd-cockpit__body { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); border-top: 1px solid var(--fnd-line); }
 .fnd-cockpit__body:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
 .fnd-cockpit__body:empty { display: none; }
@@ -52,28 +76,37 @@
 .fnd-cockpit__body > :nth-child(2) { border-left: 1px solid var(--fnd-line); }
 .fnd-cockpit__todos { display: flex; flex-direction: column; gap: 8px; min-width: 0; padding: 20px 24px; }
 .fnd-cockpit__body > .fnd-overview__clear { padding: 20px 24px; }
-.fnd-cockpit__figures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 8px 0 0; padding: 0; list-style: none; }
-.fnd-cockpit__figure { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 12px 16px 12px 0; }
+.fnd-cockpit__figures { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); margin: 10px 0 0; padding: 0; list-style: none; }
+.fnd-cockpit__figure { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 16px 16px 16px 0; transition: background-color 150ms ease; }
 .fnd-cockpit__figure:nth-child(even) { padding-left: 20px; border-left: 1px solid var(--fnd-line); }
 .fnd-cockpit__figure:nth-child(n+3) { border-top: 1px solid var(--fnd-line); }
 .fnd-cockpit__figure p { margin: 0; }
-.fnd-cockpit__figure-title { font-size: var(--fnd-size-small); color: var(--fnd-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.fnd-cockpit__figure-value { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; font-size: var(--fnd-size-title); line-height: 28px; font-weight: 600; }
+.fnd-cockpit__figure-title { font-size: var(--fnd-size-small); font-weight: 500; color: var(--fnd-muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.fnd-cockpit__figure-value { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px 8px; font-size: var(--fnd-size-conclusion); line-height: 30px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .fnd-cockpit__figure-foot { display: flex; flex-wrap: wrap; gap: 4px 8px; font-size: var(--fnd-size-label); color: var(--fnd-muted); }
-.fnd-cockpit__figure-foot [data-state='pinned'] { color: var(--fnd-warning); }
+.fnd-cockpit__figure-foot [data-state='pinned'] { color: var(--fnd-warning); font-weight: 500; }
+.fnd-cockpit__figure-foot [data-state='accepted'] { color: var(--fnd-level-ok); font-weight: 500; }
 .fnd-cockpit__empty { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; padding: 16px 0; }
 .fnd-cockpit__empty p { margin: 0; }
 
-/* Brief, feature discovery and secondary lists live on the canvas with section rules. */
+/* Brief, TryCards, Others & Recent */
 .fnd-overview .analysis-brief { padding: 16px 0 0; border: 0; border-top: 1px solid var(--fnd-line); border-radius: 0; background: transparent; }
 .fnd-overview .analysis-brief:not([open]) { padding-block: 12px 0; }
 .fnd-overview .analysis-brief__lines { margin-top: 12px; }
 .fnd-cockpit__tries { padding-top: 16px; border-top: 1px solid var(--fnd-line); }
 .fnd-cockpit__tries > .fnd-overview__note { margin: 8px 0 12px; }
-.fnd-cockpit__try-list { display: grid; margin: 0; padding: 0; list-style: none; border: 1px solid var(--fnd-line); border-radius: var(--fnd-radius-mark); background: var(--fnd-surface); }
-.fnd-cockpit__try { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 12px 16px; }
+.fnd-cockpit__try-list {
+  display: grid; margin: 0; padding: 0; list-style: none; overflow: hidden;
+  border: 1px solid var(--fnd-line); border-radius: var(--fnd-radius-container); background: var(--fnd-surface); box-shadow: var(--shadow-2xs);
+}
+.fnd-cockpit__try { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 16px 20px; transition: background-color 150ms ease; }
+.fnd-cockpit__try:hover { background: var(--color-background-secondary-default); }
 .fnd-cockpit__try + .fnd-cockpit__try { border-top: 1px solid var(--fnd-line); }
-.fnd-cockpit__try-icon { display: inline-flex; flex: none; color: var(--fnd-muted); }
+.fnd-cockpit__try-icon {
+  display: inline-flex; align-items: center; justify-content: center; flex: none;
+  width: 32px; height: 32px; border-radius: var(--fnd-radius-control);
+  background: var(--color-background-secondary-default); color: var(--fnd-selected);
+}
 .fnd-cockpit__try-icon svg { width: 16px; height: 16px; }
 .fnd-cockpit__try-text { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 2px; }
 .fnd-cockpit__try-text p { margin: 0; overflow-wrap: anywhere; }
@@ -94,13 +127,13 @@
 .fnd-overview__todo-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; overflow-wrap: anywhere; font-size: var(--fnd-size-small); }
 .fnd-overview__todo-task { font-size: var(--fnd-size-small); color: var(--fnd-muted); }
 .fnd-overview__todo-task .fnd-overview__task-title { color: var(--fnd-muted); }
-.fnd-overview__clear { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--fnd-level-ok); }
-.fnd-overview__tag { margin-left: 6px; padding: 0 6px; border: 1px solid var(--fnd-line); border-radius: var(--fnd-radius-mark); font-size: var(--fnd-size-label); color: var(--fnd-muted); white-space: nowrap; }
+.fnd-overview__clear { display: flex; align-items: center; gap: 6px; margin: 0; color: var(--fnd-level-ok); font-weight: 500; }
+.fnd-overview__tag { margin-left: 6px; padding: 2px 8px; border: 1px solid var(--fnd-line); border-radius: var(--fnd-radius-pill); background: var(--color-background-secondary-default); font-size: var(--fnd-size-label); color: var(--fnd-muted); white-space: nowrap; }
 
 .fnd-overview__progress { display: grid; margin: 0; padding: 0; list-style: none; }
 .fnd-overview__progress li + li { border-top: 1px solid var(--fnd-line); }
-.fnd-overview__progress-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; width: 100%; padding: 12px 8px; border: 0; border-radius: var(--fnd-radius-mark); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background var(--fnd-transition); }
-.fnd-overview__progress-row:hover { background: var(--fnd-surface-strong); }
+.fnd-overview__progress-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; width: 100%; padding: 12px; border: 0; border-radius: var(--fnd-radius-control); background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; transition: background-color 150ms ease; }
+.fnd-overview__progress-row:hover { background: var(--color-background-secondary-default); }
 .fnd-overview__progress-row:focus-visible { outline: 2px solid var(--fnd-focus); outline-offset: 2px; }
 .fnd-overview__progress-name { min-width: 0; overflow-wrap: anywhere; font-weight: 500; }
 .fnd-overview__dots { display: inline-flex; gap: 4px; align-items: center; }
@@ -115,21 +148,29 @@
 .fnd-overview__recent { display: grid; margin: 0; padding: 0; list-style: none; }
 .fnd-overview__recent li { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 2fr) auto; gap: 12px; padding: 12px 0; border-top: 1px solid var(--fnd-line); align-items: baseline; }
 .fnd-overview__recent li:first-child { border-top: 0; }
-.fnd-overview__recent-what { overflow-wrap: anywhere; }
+.fnd-overview__recent-what { overflow-wrap: anywhere; font-weight: 500; }
 .fnd-overview__when { white-space: nowrap; font-family: var(--fnd-font-figure); font-variant-numeric: tabular-nums; }
 
-/* First use keeps the three choices, but as divided rows rather than icon tiles. */
-.fnd-overview__first { display: flex; flex-direction: column; gap: 12px; }
+/* FirstRun: 3-column BoardUI onboarding cards on desktop, 1-column on compact screens */
+.fnd-overview__first { display: flex; flex-direction: column; gap: 16px; }
 .fnd-overview__first > .fnd-overview__h { font-size: var(--fnd-size-lead); }
-.fnd-overview__ways { display: grid; margin: 0; padding: 0; list-style: none; border: 1px solid var(--fnd-line); border-radius: var(--fnd-radius-mark); background: var(--fnd-surface); }
-.fnd-overview__way { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 8px 16px; padding: 20px 24px; }
-.fnd-overview__way + .fnd-overview__way { border-top: 1px solid var(--fnd-line); }
-.fnd-overview__way > :not(.fnd-overview__way-icon) { grid-column: 2; }
-.fnd-overview__way p { margin: 0; }
-.fnd-overview__way > .fnd-overview__actions { margin-top: 4px; }
-.fnd-overview__way-icon { grid-row: 1; width: 18px; height: 18px; margin-top: 4px; color: var(--fnd-muted); }
-.fnd-overview__way-title { margin: 0; font-size: var(--fnd-size-body); line-height: 24px; font-weight: 600; }
-.fnd-overview__first-look { padding: 16px 20px; border: 1px solid var(--fnd-line); border-radius: var(--fnd-radius-mark); background: var(--fnd-surface); }
+.fnd-overview__ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; margin: 0; padding: 0; list-style: none; }
+.fnd-overview__way {
+  display: flex; flex-direction: column; gap: 12px; padding: 24px;
+  border: 1px solid var(--fnd-line); border-radius: var(--fnd-radius-card); background: var(--fnd-surface); box-shadow: var(--shadow-xs);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+.fnd-overview__way:hover { border-color: var(--fnd-line-hover); box-shadow: var(--shadow-sm); }
+.fnd-overview__way p { margin: 0; flex: 1; }
+.fnd-overview__way > .fnd-overview__actions { margin-top: 6px; }
+.fnd-overview__way-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 36px; height: 36px; border-radius: var(--fnd-radius-control);
+  background: var(--color-background-accent-subtle); color: var(--fnd-selected);
+}
+.fnd-overview__way-icon { width: 18px; height: 18px; }
+.fnd-overview__way-title { margin: 0; font-size: var(--fnd-size-h3); line-height: 24px; font-weight: 600; }
+.fnd-overview__first-look { padding: 20px 24px; border: 1px solid var(--fnd-line); border-radius: var(--fnd-radius-container); background: var(--fnd-surface); box-shadow: var(--shadow-xs); }
 
 @media (max-width: 1100px) {
   .fnd-cockpit__step-line { -webkit-line-clamp: 3; line-clamp: 3; }

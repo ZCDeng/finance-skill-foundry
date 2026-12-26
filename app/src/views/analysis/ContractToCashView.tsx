@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { TriangleAlert } from 'lucide-react';
+import { RiAlertLine } from '@remixicon/react';
 import type { AnalysisRun } from '../../bridge.js';
 import { Button } from '../../components/ui/button.js';
 import { DisclosureSummary } from '../../components/Disclosure.js';
@@ -214,7 +214,7 @@ export function ContractToCashView({ run, actions, technical }: {
         {' · 差异待核（筛查差异，不代表漏收或多收）'}
       </p>
       {unmatched ? <p className="analysis-step-flag" role="alert">
-        <TriangleAlert size={14} strokeWidth={1.5} aria-hidden />
+        <RiAlertLine size={14} aria-hidden />
         <b>未匹配金额</b>
         未对应到标准项目的金额合计 <Figure text={formatAmount(unmatched)} /> {unit}，不在任何项目行和合计里；请先在上方项目对照表补齐对应关系。
       </p> : <p className="analysis-note">未匹配金额：0 {unit}</p>}

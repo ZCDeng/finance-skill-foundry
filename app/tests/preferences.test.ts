@@ -21,19 +21,29 @@ beforeEach(() => { mocks.handlers.clear(); mocks.openPath.mockClear(); });
 describe('设置, kept beside the appearance', () => {
   it('starts with technical details off, and a missing, broken or foreign file reads as the defaults', () => {
     const dir = folder();
-    expect(readPreferences(dir)).toEqual({ technical: false, brief_open: true, start: 'overview', samples_read: [], skipped_steps: {}, people: [], current_person: '', tried: [], tips_open: true });
+    expect(readPreferences(dir)).toEqual({ technical: false, brief_open: true, start: 'overview', accent: 'blue', samples_read: [], skipped_steps: {}, people: [], current_person: '', tried: [], tips_open: true });
     writeFileSync(path.join(dir, 'preferences.json'), '{not json');
     expect(readPreferences(dir)).toEqual(DEFAULT_PREFERENCES);
-    writeFileSync(path.join(dir, 'preferences.json'), JSON.stringify({ technical: 'yes', start: 'tasks', samples_read: ['practice', 'other'], extra: 1 }));
+    writeFileSync(path.join(dir, 'preferences.json'), JSON.stringify({ technical: 'yes', start: 'tasks', accent: 'neon', samples_read: ['practice', 'other'], extra: 1 }));
     expect(readPreferences(dir)).toEqual(DEFAULT_PREFERENCES);
   });
 
   it('writes a patch over what is saved and keeps the rest', () => {
     const dir = folder();
     expect(writePreferences(dir, { technical: true })).toEqual({ ...DEFAULT_PREFERENCES, technical: true });
-    expect(writePreferences(dir, { start: 'workspace', samples_read: ['practice'] }))
-      .toEqual({ technical: true, brief_open: true, start: 'workspace', samples_read: ['practice'], skipped_steps: {}, people: [], current_person: '', tried: [], tips_open: true });
+    expect(writePreferences(dir, { start: 'workspace', accent: 'fa-gold', samples_read: ['practice'] }))
+      .toEqual({ technical: true, brief_open: true, start: 'workspace', accent: 'fa-gold', samples_read: ['practice'], skipped_steps: {}, people: [], current_person: '', tried: [], tips_open: true });
+    expect(writePreferences(dir, { accent: '#1a73e8' }).accent).toBe('#1a73e8');
     expect(JSON.parse(readFileSync(path.join(dir, 'preferences.json'), 'utf8'))).toEqual(readPreferences(dir));
+  });
+
+  it('validates accent presets and custom 6-digit hex values', () => {
+    expect(preferencesPatchOf({ accent: 'blue' })).toEqual({ accent: 'blue' });
+    expect(preferencesPatchOf({ accent: 'fa-gold' })).toEqual({ accent: 'fa-gold' });
+    expect(preferencesPatchOf({ accent: '#8a6729' })).toEqual({ accent: '#8a6729' });
+    for (const bad of ['neon', '#fff', '#8A6729', 'rgb(0,0,0)', 42, null]) {
+      expect(() => preferencesPatchOf({ accent: bad })).toThrow(/bad value for accent/);
+    }
   });
 
   it('refuses a patch with an unknown key or a value of the wrong kind rather than dropping it', () => {

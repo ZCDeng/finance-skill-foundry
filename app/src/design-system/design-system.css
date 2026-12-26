@@ -38,6 +38,10 @@
   .ds__card { padding: 20px 24px; border: 1px solid var(--fnd-line); border-radius: var(--fnd-radius-container); background: var(--fnd-surface); box-shadow: var(--fnd-shadow-sm); display: flex; flex-direction: column; gap: 16px; min-width: 0; }
   .ds__grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; }
   .ds__row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+  .ds__swatches { display: inline-flex; align-items: center; gap: 8px; padding: 6px 12px; border-radius: var(--fnd-radius-pill); border: 1px solid var(--fnd-line); background: var(--fnd-surface); }
+  .ds__accent-dot { width: 18px; height: 18px; border-radius: var(--fnd-radius-pill); border: 2px solid transparent; padding: 0; cursor: pointer; transition: transform 150ms ease, box-shadow 150ms ease; }
+  .ds__accent-dot:hover { transform: scale(1.12); }
+  .ds__accent-dot[data-active='true'] { box-shadow: 0 0 0 2px var(--fnd-surface), 0 0 0 4px var(--fnd-selected); }
   .ds__pair { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 12px; padding: 12px 16px; border: 1px solid var(--fnd-line); border-radius: var(--fnd-radius-control); }
   .ds__pair small { grid-column: 1 / -1; color: var(--fnd-muted); font-size: var(--fnd-size-label); font-family: var(--fnd-font-figure); }
   .ds__ratio { font-family: var(--fnd-font-figure); font-size: var(--fnd-size-small); }

@@ -1,6 +1,6 @@
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
-import { MessageSquare } from 'lucide-react';
+import { RiMessage3Line } from '@remixicon/react';
 
 import '../../src/styles/base.css';
 import '../../src/components/components.css';
@@ -51,7 +51,7 @@ function ControlStatesFixture() {
         </section>
         <section aria-label="actions" className="analysis-actions">
           <Button variant="ghost" type="button" aria-label="ghost action">
-            <MessageSquare size={14} aria-hidden />讨论
+            <RiMessage3Line size={14} aria-hidden />讨论
           </Button>
           <Button variant="link" type="button" aria-label="link action">
             链接动作

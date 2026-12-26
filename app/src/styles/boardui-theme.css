@@ -1,0 +1,646 @@
+/*
+ * BoardUI Design System Tokens (MIT) — adapted for FA Foundry offline desktop.
+ *
+ * All dark/light rules stay inside @layer theme so stylesheet-cascade.test.ts
+ * preserves strict Tailwind v4 layer ordering (theme -> base -> components -> layout -> utilities).
+ * Font stacks point strictly to bundled offline Noto Sans SC & IBM Plex Mono.
+ */
+
+@custom-variant dark (&:where(.dark, .dark *));
+@custom-variant rtl (&:dir(rtl));
+@custom-variant ltr (&:dir(ltr));
+
+@theme {
+  /* BoardUI intentional neutral & blue primitive overrides */
+  --color-slate-200: #ebeff5;
+  --color-neutral-100: #f7f7f7;
+  --color-neutral-200: #ebebeb;
+  --color-neutral-925: #121212;
+  --color-blue-400: #3392ff;
+
+  /* Accent ramp (defaults to BoardUI blue; runtime-overridable via accent.ts) */
+  --color-accent-50: var(--color-blue-50);
+  --color-accent-100: var(--color-blue-100);
+  --color-accent-200: var(--color-blue-200);
+  --color-accent-300: var(--color-blue-300);
+  --color-accent-400: var(--color-blue-400);
+  --color-accent-500: var(--color-blue-500);
+  --color-accent-600: var(--color-blue-600);
+  --color-accent-700: var(--color-blue-700);
+  --color-accent-800: var(--color-blue-800);
+  --color-accent-900: var(--color-blue-900);
+  --color-accent-950: var(--color-blue-950);
+
+  /* Bundled offline typography — never fetch Inter / Google Fonts */
+  --font-sans: 'Noto Sans SC', 'PingFang SC', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', 'Noto Sans SC', 'PingFang SC', ui-monospace, monospace;
+
+  /* BoardUI extra radius steps */
+  --radius-2lg: 10px;
+  --radius-2-5xl: 20px;
+  --radius-notification-card: 10px;
+
+  /* BoardUI elevation ladder */
+  --shadow-2xs: 0 1px 0 0 rgb(0 0 0 / 0.04);
+  --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.05);
+  --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.06), 0 1px 3px 0 rgb(0 0 0 / 0.1);
+  --shadow-md: 0 2px 4px -1px rgb(0 0 0 / 0.06), 0 4px 6px -1px rgb(0 0 0 / 0.1);
+  --shadow-lg: 0 4px 6px -2px rgb(0 0 0 / 0.05), 0 10px 15px -3px rgb(0 0 0 / 0.1);
+  --shadow-xl: 0 10px 10px -5px rgb(0 0 0 / 0.04), 0 20px 25px -5px rgb(0 0 0 / 0.1);
+  --shadow-modal: 0 12px 32px -8px rgb(0 0 0 / 0.16), 0 0 1px 0 rgb(0 0 0 / 0.1);
+  --shadow-sidebar:
+    0 1px 0 0 rgb(0 0 0 / 0.0196),
+    0 1px 12px 0 rgb(0 0 0 / 0.0588),
+    0 0 1px 0 rgb(0 0 0 / 0.2);
+  --shadow-nav-selected:
+    0 0 0 1px var(--color-accent-500),
+    inset 0 1px 0 0 rgb(255 255 255 / 0.251);
+  --shadow-checkbox-selected:
+    inset 0 2px 0 0 rgb(255 255 255 / 0.25),
+    inset 0 0 0 1px var(--color-accent-500);
+  --shadow-card: 0 1px 1px 0 rgb(0 0 0 / 0.05);
+  --shadow-dropdown:
+    0 1px 2px 0 rgb(0 0 0 / 0.06),
+    0 6px 16px -2px rgb(0 0 0 / 0.08);
+  --inset-shadow-2xs: inset 0 1px 0 0 rgb(0 0 0 / 0.05);
+  --inset-shadow-xs: inset 0 1px 1px 0 rgb(0 0 0 / 0.05);
+  --inset-shadow-sm: inset 0 2px 4px 0 rgb(0 0 0 / 0.05);
+
+  /* Motion timings */
+  --button-transition-ms: 150ms;
+  --input-transition-ms: 150ms;
+}
+
+@layer theme {
+  :root {
+    /* Foreground & icons */
+    --color-foreground-full: #ffffff;
+    --color-foreground-icon-primary: #0a0a0a;
+    --color-foreground-icon-hover: #000000;
+    --color-foreground-icon-secondary: #595959;
+    --color-foreground-icon-tertiary: #737373;
+    --color-foreground-icon-sidebar-tab: #737373;
+    --color-foreground-icon-quaternary: #a3a3a3;
+    --color-foreground-icon-error: #c81e1e;
+    --color-foreground-icon-disabled: #d4d4d4;
+    --color-foreground-disabled: #a3a3a3;
+    --color-foreground-disabled-danger: #fca5a5;
+    --color-input-disabled-foreground: #d4d4d4;
+    --color-icon-button-disabled-foreground: #d4d4d4;
+    --color-button-primary-disabled-foreground: #a3a3a3;
+
+    /* Text (calibrated to clear WCAG AA 4.5:1 on primary, secondary, and tertiary grounds) */
+    --color-text-primary: #0a0a0a;
+    --color-text-secondary: #595959;
+    --color-text-tertiary: #666666;
+    --color-text-disabled: #a3a3a3;
+    --color-text-disabled-danger: #fca5a5;
+    --color-text-placeholder: #737373;
+    --color-text-error-primary: #b91c1c;
+    --color-text-error-placeholder: #dc262699;
+    --color-text-destructive: #a3372b;
+    --color-input-disabled-text: #a3a3a3;
+    --color-text-white: #ffffff;
+    --color-accent-text: var(--color-accent-600);
+
+    /* Surfaces */
+    --color-background-full: #ffffff;
+    --color-background-primary-default: #ffffff;
+    --color-background-inner-default: #ffffff;
+    --color-background-primary-hover: #f7f7f7;
+    --color-background-primary-active: #ebebeb;
+    --color-background-primary-disabled: #f7f7f7;
+    --color-input-disabled-background: #f7f7f7;
+    --color-background-secondary-default: #f7f7f7;
+    --color-background-secondary-hover: #ebebeb;
+    --color-background-tertiary-default: #ebebeb;
+    --color-background-tertiary-hover: #d4d4d4;
+    --color-background-tertiary-error: #fee2e2;
+    --color-background-accent-subtle: color-mix(in srgb, var(--color-accent-500) 10%, transparent);
+    --color-background-quaternary-default: #d4d4d4;
+    --color-background-quaternary-hover: #a3a3a3;
+    --color-background-quaternary-error: #fecaca;
+    --color-file-upload-icon-background: #ebebeb;
+    --color-file-upload-icon-foreground: #595959;
+    --color-file-upload-icon-foreground-hover: #0a0a0a;
+
+    /* Borders & separators */
+    --color-border-button-default: #e5e5e5;
+    --color-border-button-hover: #cccccc;
+    --color-border-button-active: #a3a3a3;
+    --color-border-button-white: #ffffff;
+    --color-border-error-default: #c96a5c;
+    --color-border-checkbox-default: #cccccc;
+    --color-border-checkbox-hover: #a3a3a3;
+    --color-border-checkbox-active: #a3a3a3;
+    --color-border-checkbox-white: #ffffff;
+    --color-border-table: #e5e5e5;
+    --color-border-button-group: #e5e5e5;
+    --color-border-sidebar: #e5e5e5;
+    --color-border-divider: #e5e5e5;
+    --color-separator-border: #e5e5e5;
+    --color-separator-border-strong: #d4d4d4;
+    --color-border-focus-ring: var(--color-accent-500);
+
+    /* Control interiors & segmented tracks */
+    --color-control-indicator-background: #ffffff;
+    --color-control-indicator-background-subtle: #f7f7f7;
+    --color-switch-off-chip-start: #ffffff;
+    --color-switch-off-chip-end: #f7f7f7;
+    --color-switch-on-chip-start: color-mix(in oklab, var(--color-accent-500) 63%, var(--color-accent-600));
+    --color-switch-on-chip-end: color-mix(in oklab, var(--color-accent-600) 16%, var(--color-accent-700));
+    --color-stat-card-icon-background: #ffffff;
+    --color-segmented-control-background: #f2f2f2;
+    --color-segmented-control-selected-background: #ffffff;
+    --color-segmented-control-selected: #ffffff;
+    --color-theme-toggle-sidebar-background: #ebebeb;
+    --color-theme-toggle-sidebar-selected-background: #ffffff;
+    --color-button-ghost-background: var(--color-accent-100);
+    --color-button-ghost-hover: var(--color-accent-200);
+    --color-button-ghost-active: var(--color-accent-300);
+    --color-button-ghost-disabled: var(--color-accent-50);
+    --color-button-ghost-foreground: var(--color-accent-700);
+    --color-button-ghost-disabled-foreground: var(--color-accent-300);
+    --color-dropdown-item-hover-background: #f5f5f5;
+    --color-kbd-background: #ebebeb;
+    --color-kbd-subtle-background: #f0f0f0;
+    --color-kbd-foreground: #595959;
+    --color-badge-neutral-background: #ebebeb;
+    --color-badge-new-background: var(--color-accent-100);
+    --color-badge-new-text: var(--color-accent-700);
+    --color-tab-count-selected-background: var(--color-accent-100);
+    --color-pill-tab-blue-selected-background: var(--color-accent-50);
+    --color-pill-tab-blue-hover-background: #f7f7f7;
+    --color-agent-progress-ring: #404040;
+
+    /* Semantic status & notifications */
+    --color-state-success-text: #2f5e35;
+    --color-state-success-base: #dcfce7;
+    --color-notification-information-background: #dbeafe;
+    --color-notification-information-foreground: #1d4ed8;
+    --color-notification-success-background: #dcfce7;
+    --color-notification-success-foreground: #15803d;
+    --color-notification-error-background: #fee2e2;
+    --color-notification-error-foreground: #b91c1c;
+    --color-status-lime-background: #dcfce7;
+    --color-status-lime-text: #166534;
+    --color-status-yellow-background: #fef3c7;
+    --color-status-yellow-text: #92400e;
+    --color-status-rose-background: #fee2e2;
+    --color-status-rose-text: #991b1b;
+    --color-status-cyan-background: #cffafe;
+    --color-status-cyan-text: #155e75;
+    --color-status-orange-background: #ffedd5;
+    --color-status-orange-text: #9a3412;
+    --color-status-blue-background: #dbeafe;
+    --color-status-blue-text: #1e40af;
+    --color-status-purple-background: #f3e8ff;
+    --color-status-purple-text: #6b21a8;
+    --color-status-dot-green-halo: #dcfce7;
+    --color-status-dot-yellow-halo: #fef08a;
+    --color-status-dot-indigo-halo: #e0e7ff;
+    --color-date-range-background: var(--color-accent-100);
+    --color-date-range-edge-background: var(--color-accent-300);
+
+    /* Charts */
+    --color-chart-track: #ebebeb;
+    --color-chart-cursor: #d4d4d4;
+    --color-chart-neutral: #d4d4d4;
+    --color-chart-1: #2dd4bf;
+    --color-chart-1-active: #14b8a6;
+    --color-chart-2: #a3e635;
+    --color-chart-2-active: #84cc16;
+    --color-chart-3: #f472b6;
+    --color-chart-3-active: #ec4899;
+    --color-chart-4: #38bdf8;
+    --color-chart-4-active: #0ea5e9;
+    --color-chart-5: #c084fc;
+    --color-chart-5-active: #a855f7;
+
+    /* Button gradients */
+    --gradient-button-primary-default: linear-gradient(180deg, var(--color-accent-500) 0%, var(--color-accent-600) 100%);
+    --gradient-button-primary-hover: linear-gradient(180deg, var(--color-accent-400) 0%, var(--color-accent-500) 100%);
+    --gradient-button-primary-active: linear-gradient(180deg, var(--color-accent-600) 0%, var(--color-accent-700) 100%);
+    --gradient-button-primary-disabled: linear-gradient(180deg, #ebebeb 0%, #d4d4d4 100%);
+
+    --gradient-button-danger-default: linear-gradient(180deg, #dc2626 0%, #b91c1c 100%);
+    --gradient-button-danger-hover: linear-gradient(180deg, #ef4444 0%, #dc2626 100%);
+    --gradient-button-danger-active: linear-gradient(180deg, #b91c1c 0%, #991b1b 100%);
+    --gradient-button-danger-disabled: linear-gradient(180deg, #fee2e2 0%, #fecaca 100%);
+  }
+
+  /* System dark parity (before JS hydrates .dark) + explicit .dark / [data-theme='dark'] */
+  @media (prefers-color-scheme: dark) {
+    :where(:root):not([data-theme='light']):not(.light) {
+      --color-foreground-full: #404040;
+      --color-foreground-icon-primary: #fafafa;
+      --color-foreground-icon-hover: #ffffff;
+      --color-foreground-icon-secondary: #a3a3a3;
+      --color-foreground-icon-tertiary: #737373;
+      --color-foreground-icon-quaternary: #525252;
+      --color-foreground-icon-error: #f87171;
+      --color-foreground-icon-disabled: #404040;
+      --color-foreground-disabled: #525252;
+      --color-foreground-disabled-danger: #f87171;
+      --color-input-disabled-foreground: #525252;
+      --color-icon-button-disabled-foreground: #737373;
+      --color-button-primary-disabled-foreground: #737373;
+
+      --color-text-primary: #fafafa;
+      --color-text-secondary: #a3a3a3;
+      --color-text-tertiary: #8c8c8c;
+      --color-text-disabled: #525252;
+      --color-text-placeholder: #737373;
+      --color-text-error-primary: #f87171;
+      --color-text-error-placeholder: #fca5a599;
+      --color-text-destructive: #eb9a8c;
+      --color-input-disabled-text: color-mix(in srgb, #737373 55%, transparent);
+      --color-accent-text: var(--color-accent-300);
+
+      --color-background-full: #121212;
+      --color-background-primary-default: #1e1e1e;
+      --color-background-inner-default: #262626;
+      --color-background-primary-hover: #2b2b2b;
+      --color-background-primary-active: #333333;
+      --color-background-primary-disabled: #262626;
+      --color-input-disabled-background: color-mix(in srgb, #262626 45%, transparent);
+      --color-background-secondary-default: #171717;
+      --color-background-secondary-hover: #262626;
+      --color-background-tertiary-default: #262626;
+      --color-background-tertiary-hover: #333333;
+      --color-background-tertiary-error: color-mix(in srgb, #450a0a 65%, transparent);
+      --color-background-accent-subtle: color-mix(in srgb, var(--color-accent-400) 16%, transparent);
+      --color-background-quaternary-default: #333333;
+      --color-background-quaternary-hover: #404040;
+      --color-file-upload-icon-background: #333333;
+      --color-file-upload-icon-foreground: #a3a3a3;
+      --color-file-upload-icon-foreground-hover: #e5e5e5;
+
+      --color-border-button-default: #2e2e2e;
+      --color-border-button-hover: #4a4a4a;
+      --color-border-button-active: #5c5c5c;
+      --color-border-button-white: #27272a;
+      --color-border-error-default: #eb9a8c;
+      --color-border-checkbox-default: #404040;
+      --color-border-checkbox-hover: #666666;
+      --color-border-checkbox-active: #666666;
+      --color-border-table: #262626;
+      --color-border-button-group: #333333;
+      --color-border-sidebar: #2e2e2e;
+      --color-border-divider: #262626;
+      --color-separator-border: #262626;
+      --color-separator-border-strong: #383838;
+
+      --color-switch-off-chip-start: #262626;
+      --color-switch-off-chip-end: #262626;
+      --color-stat-card-icon-background: #262626;
+      --color-segmented-control-background: #121212;
+      --color-segmented-control-selected-background: #262626;
+      --color-segmented-control-selected: #262626;
+      --color-theme-toggle-sidebar-background: #262626;
+      --color-theme-toggle-sidebar-selected-background: #3a3a3a;
+      --color-button-ghost-background: var(--color-accent-900);
+      --color-button-ghost-hover: var(--color-accent-800);
+      --color-button-ghost-active: var(--color-accent-700);
+      --color-button-ghost-disabled: #262626;
+      --color-button-ghost-foreground: var(--color-accent-300);
+      --color-button-ghost-disabled-foreground: #525252;
+      --color-dropdown-item-hover-background: #2b2b2b;
+      --color-kbd-background: #2e2e2e;
+      --color-kbd-subtle-background: #2e2e2e;
+      --color-kbd-foreground: #a3a3a3;
+      --color-badge-neutral-background: #262626;
+      --color-badge-new-background: var(--color-accent-950);
+      --color-badge-new-text: var(--color-accent-300);
+      --color-tab-count-selected-background: color-mix(in srgb, var(--color-accent-800) 60%, transparent);
+      --color-pill-tab-blue-selected-background: color-mix(in srgb, var(--color-accent-950) 65%, transparent);
+      --color-pill-tab-blue-hover-background: #262626;
+      --color-agent-progress-ring: color-mix(in srgb, #ffffff 50%, transparent);
+
+      --color-notification-information-background: color-mix(in srgb, #1e40af 50%, transparent);
+      --color-notification-information-foreground: #93c5fd;
+      --color-notification-success-background: color-mix(in srgb, #166534 50%, transparent);
+      --color-notification-success-foreground: #86efac;
+      --color-notification-error-background: color-mix(in srgb, #991b1b 50%, transparent);
+      --color-notification-error-foreground: #fca5a5;
+      --color-status-lime-background: color-mix(in srgb, #14532d 60%, transparent);
+      --color-status-lime-text: #86efac;
+      --color-status-yellow-background: color-mix(in srgb, #78350f 60%, transparent);
+      --color-status-yellow-text: #fcd34d;
+      --color-status-rose-background: color-mix(in srgb, #7f1d1d 60%, transparent);
+      --color-status-rose-text: #fca5a5;
+      --color-status-cyan-background: color-mix(in srgb, #164e63 60%, transparent);
+      --color-status-cyan-text: #67e8f9;
+      --color-status-orange-background: color-mix(in srgb, #7c2d12 60%, transparent);
+      --color-status-orange-text: #fdba74;
+      --color-status-blue-background: color-mix(in srgb, #1e3a8a 60%, transparent);
+      --color-status-blue-text: #93c5fd;
+      --color-status-purple-background: color-mix(in srgb, #581c87 55%, transparent);
+      --color-status-purple-text: #d8b4fe;
+      --color-status-dot-green-halo: color-mix(in srgb, #166534 45%, transparent);
+      --color-status-dot-yellow-halo: color-mix(in srgb, #854d0e 45%, transparent);
+      --color-status-dot-indigo-halo: color-mix(in srgb, #3730a3 45%, transparent);
+      --color-date-range-background: var(--color-accent-950);
+      --color-date-range-edge-background: var(--color-accent-800);
+
+      --color-chart-track: #262626;
+      --color-chart-cursor: #404040;
+      --color-chart-neutral: #2e2e2e;
+
+      --gradient-button-primary-disabled: linear-gradient(180deg, #333333 0%, #262626 100%);
+      --gradient-button-danger-disabled: linear-gradient(180deg, #7f1d1d 0%, #450a0a 100%);
+
+      --shadow-2xs: 0 1px 0 0 rgb(0 0 0 / 0.16);
+      --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.22);
+      --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.2), 0 1px 3px 0 rgb(0 0 0 / 0.28);
+      --shadow-md: 0 2px 4px -1px rgb(0 0 0 / 0.2), 0 4px 6px -1px rgb(0 0 0 / 0.3);
+      --shadow-lg: 0 4px 6px -2px rgb(0 0 0 / 0.18), 0 10px 15px -3px rgb(0 0 0 / 0.32);
+      --shadow-xl: 0 10px 10px -5px rgb(0 0 0 / 0.16), 0 20px 25px -5px rgb(0 0 0 / 0.36);
+      --shadow-modal: 0 16px 40px -8px rgb(0 0 0 / 0.52), 0 0 1px 0 rgb(255 255 255 / 0.08);
+      --shadow-card: 0 1px 2px 0 rgb(0 0 0 / 0.24);
+      --shadow-dropdown: 0 2px 6px 0 rgb(0 0 0 / 0.32), 0 8px 20px -2px rgb(0 0 0 / 0.42);
+      --shadow-sidebar:
+        0 1px 0 0 rgb(0 0 0 / 0.16),
+        0 1px 12px 0 rgb(0 0 0 / 0.26),
+        0 0 1px 0 rgb(255 255 255 / 0.08);
+    }
+  }
+
+  .dark,
+  :root[data-theme='dark'] {
+    --color-foreground-full: #404040;
+    --color-foreground-icon-primary: #fafafa;
+    --color-foreground-icon-hover: #ffffff;
+    --color-foreground-icon-secondary: #a3a3a3;
+    --color-foreground-icon-tertiary: #737373;
+    --color-foreground-icon-quaternary: #525252;
+    --color-foreground-icon-error: #f87171;
+    --color-foreground-icon-disabled: #404040;
+    --color-foreground-disabled: #525252;
+    --color-foreground-disabled-danger: #f87171;
+    --color-input-disabled-foreground: #525252;
+    --color-icon-button-disabled-foreground: #737373;
+    --color-button-primary-disabled-foreground: #737373;
+
+    --color-text-primary: #fafafa;
+    --color-text-secondary: #a3a3a3;
+    --color-text-tertiary: #8c8c8c;
+    --color-text-disabled: #525252;
+    --color-text-placeholder: #737373;
+    --color-text-error-primary: #f87171;
+    --color-text-error-placeholder: #fca5a599;
+    --color-text-destructive: #eb9a8c;
+    --color-input-disabled-text: color-mix(in srgb, #737373 55%, transparent);
+    --color-accent-text: var(--color-accent-300);
+
+    --color-background-full: #121212;
+    --color-background-primary-default: #1e1e1e;
+    --color-background-inner-default: #262626;
+    --color-background-primary-hover: #2b2b2b;
+    --color-background-primary-active: #333333;
+    --color-background-primary-disabled: #262626;
+    --color-input-disabled-background: color-mix(in srgb, #262626 45%, transparent);
+    --color-background-secondary-default: #171717;
+    --color-background-secondary-hover: #262626;
+    --color-background-tertiary-default: #262626;
+    --color-background-tertiary-hover: #333333;
+    --color-background-tertiary-error: color-mix(in srgb, #450a0a 65%, transparent);
+    --color-background-accent-subtle: color-mix(in srgb, var(--color-accent-400) 16%, transparent);
+    --color-background-quaternary-default: #333333;
+    --color-background-quaternary-hover: #404040;
+    --color-file-upload-icon-background: #333333;
+    --color-file-upload-icon-foreground: #a3a3a3;
+    --color-file-upload-icon-foreground-hover: #e5e5e5;
+
+    --color-border-button-default: #2e2e2e;
+    --color-border-button-hover: #4a4a4a;
+    --color-border-button-active: #5c5c5c;
+    --color-border-button-white: #27272a;
+    --color-border-error-default: #eb9a8c;
+    --color-border-checkbox-default: #404040;
+    --color-border-checkbox-hover: #666666;
+    --color-border-checkbox-active: #666666;
+    --color-border-table: #262626;
+    --color-border-button-group: #333333;
+    --color-border-sidebar: #2e2e2e;
+    --color-border-divider: #262626;
+    --color-separator-border: #262626;
+    --color-separator-border-strong: #383838;
+
+    --color-switch-off-chip-start: #262626;
+    --color-switch-off-chip-end: #262626;
+    --color-stat-card-icon-background: #262626;
+    --color-segmented-control-background: #121212;
+    --color-segmented-control-selected-background: #262626;
+    --color-segmented-control-selected: #262626;
+    --color-theme-toggle-sidebar-background: #262626;
+    --color-theme-toggle-sidebar-selected-background: #3a3a3a;
+    --color-button-ghost-background: var(--color-accent-900);
+    --color-button-ghost-hover: var(--color-accent-800);
+    --color-button-ghost-active: var(--color-accent-700);
+    --color-button-ghost-disabled: #262626;
+    --color-button-ghost-foreground: var(--color-accent-300);
+    --color-button-ghost-disabled-foreground: #525252;
+    --color-dropdown-item-hover-background: #2b2b2b;
+    --color-kbd-background: #2e2e2e;
+    --color-kbd-subtle-background: #2e2e2e;
+    --color-kbd-foreground: #a3a3a3;
+    --color-badge-neutral-background: #262626;
+    --color-badge-new-background: var(--color-accent-950);
+    --color-badge-new-text: var(--color-accent-300);
+    --color-tab-count-selected-background: color-mix(in srgb, var(--color-accent-800) 60%, transparent);
+    --color-pill-tab-blue-selected-background: color-mix(in srgb, var(--color-accent-950) 65%, transparent);
+    --color-pill-tab-blue-hover-background: #262626;
+    --color-agent-progress-ring: color-mix(in srgb, #ffffff 50%, transparent);
+
+    --color-notification-information-background: color-mix(in srgb, #1e40af 50%, transparent);
+    --color-notification-information-foreground: #93c5fd;
+    --color-notification-success-background: color-mix(in srgb, #166534 50%, transparent);
+    --color-notification-success-foreground: #86efac;
+    --color-notification-error-background: color-mix(in srgb, #991b1b 50%, transparent);
+    --color-notification-error-foreground: #fca5a5;
+    --color-status-lime-background: color-mix(in srgb, #14532d 60%, transparent);
+    --color-status-lime-text: #86efac;
+    --color-status-yellow-background: color-mix(in srgb, #78350f 60%, transparent);
+    --color-status-yellow-text: #fcd34d;
+    --color-status-rose-background: color-mix(in srgb, #7f1d1d 60%, transparent);
+    --color-status-rose-text: #fca5a5;
+    --color-status-cyan-background: color-mix(in srgb, #164e63 60%, transparent);
+    --color-status-cyan-text: #67e8f9;
+    --color-status-orange-background: color-mix(in srgb, #7c2d12 60%, transparent);
+    --color-status-orange-text: #fdba74;
+    --color-status-blue-background: color-mix(in srgb, #1e3a8a 60%, transparent);
+    --color-status-blue-text: #93c5fd;
+    --color-status-purple-background: color-mix(in srgb, #581c87 55%, transparent);
+    --color-status-purple-text: #d8b4fe;
+    --color-status-dot-green-halo: color-mix(in srgb, #166534 45%, transparent);
+    --color-status-dot-yellow-halo: color-mix(in srgb, #854d0e 45%, transparent);
+    --color-status-dot-indigo-halo: color-mix(in srgb, #3730a3 45%, transparent);
+    --color-date-range-background: var(--color-accent-950);
+    --color-date-range-edge-background: var(--color-accent-800);
+
+    --color-chart-track: #262626;
+    --color-chart-cursor: #404040;
+    --color-chart-neutral: #2e2e2e;
+
+    --gradient-button-primary-disabled: linear-gradient(180deg, #333333 0%, #262626 100%);
+    --gradient-button-danger-disabled: linear-gradient(180deg, #7f1d1d 0%, #450a0a 100%);
+
+    --shadow-2xs: 0 1px 0 0 rgb(0 0 0 / 0.16);
+    --shadow-xs: 0 1px 2px 0 rgb(0 0 0 / 0.22);
+    --shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.2), 0 1px 3px 0 rgb(0 0 0 / 0.28);
+    --shadow-md: 0 2px 4px -1px rgb(0 0 0 / 0.2), 0 4px 6px -1px rgb(0 0 0 / 0.3);
+    --shadow-lg: 0 4px 6px -2px rgb(0 0 0 / 0.18), 0 10px 15px -3px rgb(0 0 0 / 0.32);
+    --shadow-xl: 0 10px 10px -5px rgb(0 0 0 / 0.16), 0 20px 25px -5px rgb(0 0 0 / 0.36);
+    --shadow-modal: 0 16px 40px -8px rgb(0 0 0 / 0.52), 0 0 1px 0 rgb(255 255 255 / 0.08);
+    --shadow-card: 0 1px 2px 0 rgb(0 0 0 / 0.24);
+    --shadow-dropdown: 0 2px 6px 0 rgb(0 0 0 / 0.32), 0 8px 20px -2px rgb(0 0 0 / 0.42);
+    --shadow-sidebar:
+      0 1px 0 0 rgb(0 0 0 / 0.16),
+      0 1px 12px 0 rgb(0 0 0 / 0.26),
+      0 0 1px 0 rgb(255 255 255 / 0.08);
+  }
+
+  .dark[data-accent] {
+    --color-badge-new-background: color-mix(in srgb, var(--color-accent-950) 50%, transparent);
+  }
+}
+
+@theme inline {
+  --color-foreground-full: var(--color-foreground-full);
+  --color-foreground-icon-primary: var(--color-foreground-icon-primary);
+  --color-foreground-icon-hover: var(--color-foreground-icon-hover);
+  --color-foreground-icon-secondary: var(--color-foreground-icon-secondary);
+  --color-foreground-icon-tertiary: var(--color-foreground-icon-tertiary);
+  --color-foreground-icon-sidebar-tab: var(--color-foreground-icon-sidebar-tab);
+  --color-foreground-icon-quaternary: var(--color-foreground-icon-quaternary);
+  --color-foreground-icon-error: var(--color-foreground-icon-error);
+  --color-foreground-icon-disabled: var(--color-foreground-icon-disabled);
+  --color-foreground-disabled: var(--color-foreground-disabled);
+  --color-foreground-disabled-danger: var(--color-foreground-disabled-danger);
+  --color-input-disabled-foreground: var(--color-input-disabled-foreground);
+  --color-icon-button-disabled-foreground: var(--color-icon-button-disabled-foreground);
+  --color-button-primary-disabled-foreground: var(--color-button-primary-disabled-foreground);
+
+  --color-text-primary: var(--color-text-primary);
+  --color-text-secondary: var(--color-text-secondary);
+  --color-text-tertiary: var(--color-text-tertiary);
+  --color-text-disabled: var(--color-text-disabled);
+  --color-text-disabled-danger: var(--color-text-disabled-danger);
+  --color-text-placeholder: var(--color-text-placeholder);
+  --color-text-error-primary: var(--color-text-error-primary);
+  --color-text-error-placeholder: var(--color-text-error-placeholder);
+  --color-text-destructive: var(--color-text-destructive);
+  --color-input-disabled-text: var(--color-input-disabled-text);
+  --color-text-white: var(--color-text-white);
+  --color-accent-text: var(--color-accent-text);
+
+  --color-background-full: var(--color-background-full);
+  --color-background-primary-default: var(--color-background-primary-default);
+  --color-background-inner-default: var(--color-background-inner-default);
+  --color-background-primary-hover: var(--color-background-primary-hover);
+  --color-background-primary-active: var(--color-background-primary-active);
+  --color-background-primary-disabled: var(--color-background-primary-disabled);
+  --color-input-disabled-background: var(--color-input-disabled-background);
+  --color-background-secondary-default: var(--color-background-secondary-default);
+  --color-background-secondary-hover: var(--color-background-secondary-hover);
+  --color-background-tertiary-default: var(--color-background-tertiary-default);
+  --color-background-tertiary-hover: var(--color-background-tertiary-hover);
+  --color-background-tertiary-error: var(--color-background-tertiary-error);
+  --color-background-accent-subtle: var(--color-background-accent-subtle);
+  --color-background-quaternary-default: var(--color-background-quaternary-default);
+  --color-background-quaternary-hover: var(--color-background-quaternary-hover);
+  --color-background-quaternary-error: var(--color-background-quaternary-error);
+  --color-file-upload-icon-background: var(--color-file-upload-icon-background);
+  --color-file-upload-icon-foreground: var(--color-file-upload-icon-foreground);
+  --color-file-upload-icon-foreground-hover: var(--color-file-upload-icon-foreground-hover);
+
+  --color-border-button-default: var(--color-border-button-default);
+  --color-border-button-hover: var(--color-border-button-hover);
+  --color-border-button-active: var(--color-border-button-active);
+  --color-border-button-white: var(--color-border-button-white);
+  --color-border-error-default: var(--color-border-error-default);
+  --color-border-checkbox-default: var(--color-border-checkbox-default);
+  --color-border-checkbox-hover: var(--color-border-checkbox-hover);
+  --color-border-checkbox-active: var(--color-border-checkbox-active);
+  --color-border-checkbox-white: var(--color-border-checkbox-white);
+  --color-border-table: var(--color-border-table);
+  --color-border-button-group: var(--color-border-button-group);
+  --color-border-sidebar: var(--color-border-sidebar);
+  --color-border-divider: var(--color-border-divider);
+  --color-separator-border: var(--color-separator-border);
+  --color-separator-border-strong: var(--color-separator-border-strong);
+  --color-border-focus-ring: var(--color-border-focus-ring);
+
+  --color-state-success-text: var(--color-state-success-text);
+  --color-state-success-base: var(--color-state-success-base);
+  --color-control-indicator-background: var(--color-control-indicator-background);
+  --color-control-indicator-background-subtle: var(--color-control-indicator-background-subtle);
+  --color-switch-off-chip-start: var(--color-switch-off-chip-start);
+  --color-switch-off-chip-end: var(--color-switch-off-chip-end);
+  --color-switch-on-chip-start: var(--color-switch-on-chip-start);
+  --color-switch-on-chip-end: var(--color-switch-on-chip-end);
+  --color-stat-card-icon-background: var(--color-stat-card-icon-background);
+  --color-segmented-control-background: var(--color-segmented-control-background);
+  --color-segmented-control-selected-background: var(--color-segmented-control-selected-background);
+  --color-segmented-control-selected: var(--color-segmented-control-selected);
+  --color-theme-toggle-sidebar-background: var(--color-theme-toggle-sidebar-background);
+  --color-theme-toggle-sidebar-selected-background: var(--color-theme-toggle-sidebar-selected-background);
+  --color-button-ghost-background: var(--color-button-ghost-background);
+  --color-button-ghost-hover: var(--color-button-ghost-hover);
+  --color-button-ghost-active: var(--color-button-ghost-active);
+  --color-button-ghost-disabled: var(--color-button-ghost-disabled);
+  --color-button-ghost-foreground: var(--color-button-ghost-foreground);
+  --color-button-ghost-disabled-foreground: var(--color-button-ghost-disabled-foreground);
+  --color-dropdown-item-hover-background: var(--color-dropdown-item-hover-background);
+  --color-kbd-background: var(--color-kbd-background);
+  --color-kbd-subtle-background: var(--color-kbd-subtle-background);
+  --color-kbd-foreground: var(--color-kbd-foreground);
+  --color-badge-neutral-background: var(--color-badge-neutral-background);
+  --color-badge-new-background: var(--color-badge-new-background);
+  --color-badge-new-text: var(--color-badge-new-text);
+  --color-tab-count-selected-background: var(--color-tab-count-selected-background);
+  --color-pill-tab-blue-selected-background: var(--color-pill-tab-blue-selected-background);
+  --color-pill-tab-blue-hover-background: var(--color-pill-tab-blue-hover-background);
+  --color-agent-progress-ring: var(--color-agent-progress-ring);
+
+  --color-notification-information-background: var(--color-notification-information-background);
+  --color-notification-information-foreground: var(--color-notification-information-foreground);
+  --color-notification-success-background: var(--color-notification-success-background);
+  --color-notification-success-foreground: var(--color-notification-success-foreground);
+  --color-notification-error-background: var(--color-notification-error-background);
+  --color-notification-error-foreground: var(--color-notification-error-foreground);
+  --color-status-lime-background: var(--color-status-lime-background);
+  --color-status-lime-text: var(--color-status-lime-text);
+  --color-status-yellow-background: var(--color-status-yellow-background);
+  --color-status-yellow-text: var(--color-status-yellow-text);
+  --color-status-rose-background: var(--color-status-rose-background);
+  --color-status-rose-text: var(--color-status-rose-text);
+  --color-status-cyan-background: var(--color-status-cyan-background);
+  --color-status-cyan-text: var(--color-status-cyan-text);
+  --color-status-orange-background: var(--color-status-orange-background);
+  --color-status-orange-text: var(--color-status-orange-text);
+  --color-status-blue-background: var(--color-status-blue-background);
+  --color-status-blue-text: var(--color-status-blue-text);
+  --color-status-purple-background: var(--color-status-purple-background);
+  --color-status-purple-text: var(--color-status-purple-text);
+  --color-status-dot-green-halo: var(--color-status-dot-green-halo);
+  --color-status-dot-yellow-halo: var(--color-status-dot-yellow-halo);
+  --color-status-dot-indigo-halo: var(--color-status-dot-indigo-halo);
+  --color-date-range-background: var(--color-date-range-background);
+  --color-date-range-edge-background: var(--color-date-range-edge-background);
+
+  --color-chart-track: var(--color-chart-track);
+  --color-chart-cursor: var(--color-chart-cursor);
+  --color-chart-neutral: var(--color-chart-neutral);
+  --color-chart-1: var(--color-chart-1);
+  --color-chart-1-active: var(--color-chart-1-active);
+  --color-chart-2: var(--color-chart-2);
+  --color-chart-2-active: var(--color-chart-2-active);
+  --color-chart-3: var(--color-chart-3);
+  --color-chart-3-active: var(--color-chart-3-active);
+  --color-chart-4: var(--color-chart-4);
+  --color-chart-4-active: var(--color-chart-4-active);
+  --color-chart-5: var(--color-chart-5);
+  --color-chart-5-active: var(--color-chart-5-active);
+}

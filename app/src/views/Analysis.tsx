@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { ArrowUp, FilePlus2, FolderOpen, MessageSquare, RefreshCw, TriangleAlert, Wallet, Wrench } from 'lucide-react';
+import { RiAlertLine, RiArrowUpLine, RiFileAddLine, RiFolderOpenLine, RiMessage3Line, RiRefreshLine, RiToolsLine, RiWallet3Line } from '@remixicon/react';
 import { bridge, timeWait, when, type Answer, type AnalysisDraft, type AnalysisRevision, type AnalysisRun, type AnalysisState, type DatasetSnapshot, type FinanceDrilldown,
   type TaskRow } from '../bridge.js';
 import './analysis.css';
@@ -532,10 +532,10 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
       <div className="analysis-composer-actions">
         <Button variant="outline" type="button" disabled={busy} onClick={() => {
           if (task) void perform(addFiles); else void create(true);
-        }}><FilePlus2 size={15} aria-hidden />添加资料</Button>
+        }}><RiFileAddLine size={15} aria-hidden />添加资料</Button>
         <span className="analysis-formats">CSV · XLSX · JSON · Markdown · TXT</span>
         <Button type="submit" disabled={busy || (!task && !question.trim())}>
-          {busy ? '正在处理…' : task ? '继续分析' : '开始分析'}<ArrowUp size={15} aria-hidden /></Button>
+          {busy ? '正在处理…' : task ? '继续分析' : '开始分析'}<RiArrowUpLine size={15} aria-hidden /></Button>
       </div>
     </form>}
     {!task && <div className="analysis-examples" aria-label="分析示例">{EXAMPLES.map((example) =>
@@ -555,7 +555,7 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
           setMaterialsRefresh((count) => count + 1);
           void perform((taskId) => refresh(taskId, { scope: true }));
         }}>
-          <RefreshCw size={13} aria-hidden />刷新</Button></>} />
+          <RiRefreshLine size={13} aria-hidden />刷新</Button></>} />
       <DashboardPinContext.Provider value={pinBoard}>
       <section role="tabpanel" id={`analysis-panel-${step}`} aria-labelledby={step === 'methods' ? undefined : `analysis-tab-${step}`}
         aria-label={step === 'methods' ? '方法库' : undefined} className="analysis-content">
@@ -566,8 +566,8 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
         {loading && (view ? <p role="status" className="analysis-note">正在读取任务资料与成果…</p>
           : <Loading label="正在读取任务资料与成果…">{place === 'results' ? <SkeletonCards /> : <SkeletonRows />}</Loading>)}
         {view && place === 'materials' && <>
-          <div className="analysis-section-heading"><span className="fnd-with-help"><h3><SectionIcon icon={FolderOpen} segment="close" />任务资料</h3><HelpLink article="data-safety" label="资料快照与原文件" /></span>{embedded && view.datasets.length > 0
-            ? <Button variant="outline" type="button" disabled={busy} onClick={() => void perform(addFiles)}><FilePlus2 size={15} aria-hidden />添加资料</Button> : null}</div>
+          <div className="analysis-section-heading"><span className="fnd-with-help"><h3><SectionIcon icon={RiFolderOpenLine} segment="close" />任务资料</h3><HelpLink article="data-safety" label="资料快照与原文件" /></span>{embedded && view.datasets.length > 0
+            ? <Button variant="outline" type="button" disabled={busy} onClick={() => void perform(addFiles)}><RiFileAddLine size={15} aria-hidden />添加资料</Button> : null}</div>
           {!view.datasets.length && <AnalysisEmpty title="把手头的资料加进来" body="添加文件，或先和助手说清范围。"
             onAddFiles={embedded ? () => void perform(addFiles) : undefined}
             onChat={() => void chat(question.trim() || undefined)} />}
@@ -581,7 +581,7 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
             })} onClosePreview={() => setDataset(null)} onRefresh={() => refresh(task.id)} />
           <WorkbookOverview taskId={task.id} datasets={view.datasets} />
           <section className="analysis-more-actions" aria-labelledby="analysis-more-actions">
-            <div><h3 id="analysis-more-actions"><SectionIcon icon={Wrench} segment="close" />更多操作</h3><p className="analysis-note">换新导出的来源，或用这个月的数起草下月套表。</p></div>
+            <div><h3 id="analysis-more-actions"><SectionIcon icon={RiToolsLine} segment="close" />更多操作</h3><p className="analysis-note">换新导出的来源，或用这个月的数起草下月套表。</p></div>
             <SourceRefreshPanel taskId={task.id} busy={busy} onRefresh={() => refresh(task.id)} />
             <details className="analysis-details analysis-rollforward"><DisclosureSummary>滚动到下月</DisclosureSummary>
               <RollforwardPanel taskId={task.id} datasets={view.datasets} runs={view.runs} busy={busy} onApplied={() => refresh(task.id)} />
@@ -593,16 +593,16 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
           : <AnalysisEmpty title="先把资料加进来" body="资料里写的期间、组织和单位会列在这里，点一下就能采用。"
             onAddFiles={embedded ? () => void perform(addFiles) : undefined} onChat={() => void chat(question.trim() || undefined)} />)}
         {view && place === 'operations' && <>
-          <div className="analysis-section-heading"><div><h3><SectionIcon icon={Wallet} segment="operations" />回款与现金</h3><p className="analysis-note">收缴率、清欠、收费明细与合同到收款这些业务上的事放在这一步。</p></div>
+          <div className="analysis-section-heading"><div><h3><SectionIcon icon={RiWallet3Line} segment="operations" />回款与现金</h3><p className="analysis-note">收缴率、清欠、收费明细与合同到收款这些业务上的事放在这一步。</p></div>
             {view.datasets.length && !readOnly ? <AskLink ask="collection-health" label={healthAnalysis ? '让助手重算回款健康' : '让助手做回款健康分析'} disabled={busy} /> : null}</div>
           {structureWaits.length && !readOnly ? <p className="analysis-step-flag" role="note">
-            <TriangleAlert size={14} strokeWidth={1.5} aria-hidden /><b>表结构待确认</b>
+            <RiAlertLine size={14} aria-hidden /><b>表结构待确认</b>
             {engineHealth ? '重算' : ''}回款健康要用财务引擎算，先确认 {structureWaits.length} 份资料的表结构。确认一次，下个月同样形状的表自动采用。
             <Button variant="link" size="sm" type="button" onClick={() => onOpenTarget ? onOpenTarget('structure') : choose('materials')}>去确认表结构</Button>
             <AskLink ask="structure-for-engine" label="让助手整理表结构提议" disabled={busy} />
           </p> : null}
           {healthAnalysis && isScriptDraft(healthAnalysis) ? <p className="analysis-step-flag" role="note">
-            <TriangleAlert size={14} strokeWidth={1.5} aria-hidden /><b>脚本草稿</b>
+            <RiAlertLine size={14} aria-hidden /><b>脚本草稿</b>
             这一版是助手用脚本直接读套表算的，没经过财务引擎：生死线表、敏感性表、看板的情景卡、本月三句话和下月自动重算都只读引擎的结果。
             {!readOnly ? <AskLink ask="collection-health-engine" label="确认表结构后用引擎重算" disabled={busy} /> : null}
           </p> : null}
@@ -712,9 +712,9 @@ function definitionCopy(analysis: AnalysisRevision): { note: string; detailSumma
 function AnalysisEmpty({ title, body, onAddFiles, onChat, asks }: { title: string; body: string; onAddFiles?(): void; onChat(): void; asks?: ReactNode }) {
   return <Empty className="analysis-empty"><EmptyHeader><EmptyTitle asChild><h3>{title}</h3></EmptyTitle><EmptyDescription>{body}</EmptyDescription></EmptyHeader>
     <EmptyContent>
-      {onAddFiles ? <Button type="button" onClick={onAddFiles}><FilePlus2 size={14} aria-hidden />添加资料</Button> : null}
+      {onAddFiles ? <Button type="button" onClick={onAddFiles}><RiFileAddLine size={14} aria-hidden />添加资料</Button> : null}
       <Button variant="outline" type="button" onClick={onChat}>
-        <MessageSquare size={14} aria-hidden />与助手讨论</Button>
+        <RiMessage3Line size={14} aria-hidden />与助手讨论</Button>
       {asks ? <p className="analysis-note analysis-empty-asks">{asks}<span>只填进对话框，改好再发送。</span></p> : null}
     </EmptyContent></Empty>;
 }

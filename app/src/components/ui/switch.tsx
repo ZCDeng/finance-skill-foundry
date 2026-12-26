@@ -1,31 +1,62 @@
-import type { ComponentProps } from 'react';
-import { Switch as SwitchPrimitive } from 'radix-ui';
+import { useState, type ComponentProps } from 'react';
+import { SwitchTrack } from '@/components/boardui/base/switch/switch.js';
+import { cx } from '@/utils/cx.js';
 
-import { cn } from '@/lib/utils.js';
+export interface SwitchProps extends Omit<ComponentProps<'button'>, 'onChange'> {
+  checked?: boolean;
+  defaultChecked?: boolean;
+  onCheckedChange?: (checked: boolean) => void;
+}
 
-function Switch({ className, ...props }: ComponentProps<typeof SwitchPrimitive.Root>) {
+/**
+ * BoardUI `SwitchTrack` (accent gradient pill track + smooth 200ms sliding thumb)
+ * on a button[role="switch"] so `<label htmlFor={id}>` associates cleanly.
+ */
+function Switch({
+  className,
+  checked,
+  defaultChecked = false,
+  onCheckedChange,
+  disabled,
+  onClick,
+  ...props
+}: SwitchProps) {
+  const [uncontrolled, setUncontrolled] = useState(defaultChecked);
+  const isSelected = checked ?? uncontrolled;
+
   return (
-    <SwitchPrimitive.Root
+    <button
+      type="button"
+      role="switch"
       data-slot="switch"
-      className={cn(
-        'peer inline-flex h-5 w-8 shrink-0 items-center cursor-pointer rounded-full border border-transparent p-px',
-        'transition-[background-color] duration-(--fnd-duration) ease-(--fnd-easing)',
-        'data-[state=unchecked]:bg-[var(--fnd-line-hover)] data-[state=checked]:bg-primary',
-        'focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-[var(--fnd-focus)]',
-        'disabled:cursor-default disabled:opacity-45',
+      data-state={isSelected ? 'checked' : 'unchecked'}
+      aria-checked={isSelected}
+      disabled={disabled}
+      onClick={(event) => {
+        onClick?.(event);
+        if (event.defaultPrevented || disabled) return;
+        const next = !isSelected;
+        if (checked === undefined) setUncontrolled(next);
+        onCheckedChange?.(next);
+      }}
+      className={cx(
+        'peer inline-flex shrink-0 cursor-pointer items-center rounded-full border-0 bg-transparent p-0',
+        'outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-border-focus-ring',
+        'disabled:cursor-not-allowed disabled:opacity-50',
         className,
       )}
       {...props}
     >
-      <SwitchPrimitive.Thumb
-        data-slot="switch-thumb"
-        className={cn(
-          'pointer-events-none block size-4 rounded-full bg-[var(--fnd-surface)]',
-          'transition-transform duration-(--fnd-duration) ease-(--fnd-easing)',
-          'data-[state=checked]:translate-x-3 data-[state=unchecked]:translate-x-0',
-        )}
+      <SwitchTrack
+        size="sm"
+        shape="pill"
+        state={{
+          isSelected,
+          isDisabled: Boolean(disabled),
+          isFocusVisible: false,
+        }}
       />
-    </SwitchPrimitive.Root>
+    </button>
   );
 }
 

@@ -1,14 +1,17 @@
-/* Register bundled fonts once; token imports carry no font assets. */
+/* Register bundled fonts once; BoardUI tokens + FA Foundry financial guardrails. */
 @layer theme, base, components, layout, utilities;
 @import 'tailwindcss/theme.css' layer(theme);
 @import 'tailwindcss/utilities.css' layer(utilities);
 @source "../**/*.{ts,tsx}";
 @import './fonts.css';
+@import './boardui-theme.css';
+@import './boardui-typography.css';
 @import './tokens.css' layer(theme);
 @import './shadcn-bridge.css';
+@import './boardui-motion.css';
 
 /*
- * Base layer. Everything below reads tokens.
+ * Base layer. Everything below reads BoardUI & FA Foundry semantic tokens.
  */
 @layer base {
   *,
@@ -25,30 +28,29 @@
   }
 
   html {
+    color-scheme: light;
     font-family: var(--fnd-font-sans);
     line-height: var(--fnd-leading-body);
-    /* Both fonts provide real weights; never synthesize a missing face. */
+    /* Bundled fonts provide real weights; never synthesize a missing face. */
     font-synthesis-weight: none;
-    scrollbar-color: var(--fnd-muted) var(--fnd-surface-strong);
+    background-color: var(--color-background-full);
+    scrollbar-color: var(--color-border-button-hover) var(--color-background-secondary-default);
+  }
+
+  html.dark,
+  html[data-theme='dark'] {
+    color-scheme: dark;
   }
 
   body {
-    background: var(--fnd-bg);
-    color: var(--fnd-ink);
+    background: var(--color-background-full);
+    color: var(--color-text-primary);
     font-family: var(--fnd-font-sans);
     font-size: var(--fnd-size-body);
     line-height: var(--fnd-leading-body);
     letter-spacing: 0;
     -webkit-font-smoothing: antialiased;
-  }
-
-  /*
-   * Every figure in this product sits in a column with other figures -- a
-   * deliverable's byte count, a window's row count, an amount. Proportional digits
-   * would make those columns ragged, so the whole document opts in and nothing has
-   * to remember to.
-   */
-  body {
+    -moz-osx-font-smoothing: grayscale;
     font-variant-numeric: tabular-nums;
   }
 
@@ -71,10 +73,9 @@
 
   h3 {
     font-size: var(--fnd-size-h3);
-    line-height: 20px;
+    line-height: 24px;
   }
 
-  /* 小节标题 (DESIGN.md 分区与标题层级): body size at the heading weight, wherever it sits. */
   h4 {
     font-size: var(--fnd-size-body);
     line-height: var(--fnd-leading-body);
@@ -85,8 +86,8 @@
   }
 
   a {
-    color: var(--fnd-ink);
-    text-decoration-color: var(--fnd-accent-text);
+    color: var(--color-text-primary);
+    text-decoration-color: var(--color-accent-text);
     text-underline-offset: 3px;
   }
 
@@ -108,31 +109,32 @@
   select {
     font: inherit;
     color: inherit;
-    caret-color: var(--fnd-accent-text);
+    caret-color: var(--color-accent-500);
   }
 
-  /* Native checkboxes and radios follow the neutral primary contrast, not the OS blue. */
   input[type='checkbox'],
   input[type='radio'] {
-    accent-color: var(--fnd-accent);
+    accent-color: var(--color-accent-600);
   }
 
-  /*
-   * Lucide draws at stroke-width 2 unless told otherwise; the product line is 1.5.
-   * CSS outranks the SVG attribute, and an explicit thinner stroke stays as written.
-   */
-  svg.lucide[stroke-width='2'] {
-    stroke-width: 1.5;
+  input::-webkit-outer-spin-button,
+  input::-webkit-inner-spin-button {
+    -webkit-appearance: none;
+    margin: 0;
+  }
+
+  input[type='search']::-webkit-search-cancel-button {
+    -webkit-appearance: none;
   }
 
   ::placeholder {
-    color: var(--fnd-muted);
+    color: var(--color-text-placeholder);
     opacity: 1;
   }
 
   ::selection {
-    background: var(--fnd-selection-surface);
-    color: var(--fnd-ink);
+    background: color-mix(in srgb, var(--color-accent-500) 18%, transparent);
+    color: var(--color-text-primary);
   }
 
   [hidden] {

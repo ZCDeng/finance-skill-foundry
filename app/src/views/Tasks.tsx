@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { FileClock, FolderPlus, Layers } from 'lucide-react';
+import { RiFolderAddLine, RiHistoryLine, RiStackLine } from '@remixicon/react';
 
 import { type TaskRow, when } from '../bridge.js';
 import { Button } from '../components/ui/button.js';
@@ -53,7 +53,7 @@ function NewTask({ busy, onCreate }: { busy: boolean; onCreate(title: string, pe
         onChange={(event) => setPeriod(event.target.value)}
        />
       <Button type="submit" disabled={!ready}>
-        <FolderPlus size={14} strokeWidth={1.5} aria-hidden />
+        <RiFolderAddLine size={14} aria-hidden />
         新建任务
       </Button>
     </form>
@@ -94,11 +94,11 @@ export function Tasks({
           </span>
           <span className="fnd-row" style={{ marginTop: 8 }}>
             <span className="fnd-muted">
-              <Layers size={13} strokeWidth={1.5} aria-hidden />
+              <RiStackLine size={13} aria-hidden />
               {` ${task.windows} 个窗口`}
             </span>
             <span className="fnd-muted">
-              <FileClock size={13} strokeWidth={1.5} aria-hidden />
+              <RiHistoryLine size={13} aria-hidden />
               {` ${when(task.created_at)}`}
             </span>
           </span>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { Calculator, FilePlus2, ReceiptText, Sparkles } from 'lucide-react';
+import { RiBillLine, RiCalculatorLine, RiFileAddLine, RiSparklingLine } from '@remixicon/react';
 import {
   bridge, timeWait, when,
   type BillingCommand, type BillingDetail, type BillingKind, type CollectionCaliber, type CollectionCaliberParams,
@@ -180,14 +180,14 @@ export function BillingPanel({ taskId, period, practice, readOnly, refreshKey, s
   const confirmed = (kind: BillingKind) => details.filter((row) => row.kind === kind && row.confirmation);
 
   return <section className="analysis-billing" aria-labelledby="analysis-billing-title">
-    <div className="analysis-section-heading"><span className="fnd-with-help"><h3 id="analysis-billing-title" ref={heading}><SectionIcon icon={ReceiptText} segment="operations" />收费明细与收缴率</h3>
+    <div className="analysis-section-heading"><span className="fnd-with-help"><h3 id="analysis-billing-title" ref={heading}><SectionIcon icon={RiBillLine} segment="operations" />收费明细与收缴率</h3>
       <HelpLink article="billing-detail" label="收费明细与收缴率口径" /></span></div>
     <p className="analysis-note">按户的应收、实收和房产主数据单独导入（CSV，GBK 或 UTF-8，单张最多 500 万行），算当期收缴率、清欠率和综合收缴率，并和套表填报的数对照。</p>
     <div className="analysis-actions">
       {KINDS.map((kind) => <Button key={kind} variant="outline" type="button" disabled={disabled} onClick={() => void addTable(kind)}>
-        <FilePlus2 size={14} aria-hidden />导入{KIND_LABELS[kind]}</Button>)}
+        <RiFileAddLine size={14} aria-hidden />导入{KIND_LABELS[kind]}</Button>)}
       {practice && details.length < 3 ? <Button type="button" disabled={disabled} onClick={() => void addSample()}>
-        <Sparkles size={14} aria-hidden />导入示例收费明细</Button> : null}
+        <RiSparklingLine size={14} aria-hidden />导入示例收费明细</Button> : null}
     </div>
     {working === 'sample' ? <p role="status" className="analysis-note"><WaitLoop />正在生成并导入示例收费明细（约 78 万行），要一两分钟…</p> : null}
     {working.startsWith('add:') ? <p role="status" className="analysis-note"><WaitLoop />正在读入明细，行数多时要几分钟…</p> : null}
@@ -361,7 +361,7 @@ function RunForm({ details, confirmed, caliber, last, period, disabled, running,
       <Button type="button" disabled={disabled || Boolean(blocked)} onClick={() => onRun({
         receivable: chosen.receivable, receipt: chosen.receipt, ...(chosen.property ? { property: chosen.property } : {}),
         as_of: asOf, group_by: group ? [group] : [], ...(reportedRate ? { reported: { collection_rate_current: reportedRate } } : {}),
-      })}><Calculator size={14} aria-hidden />计算收缴率</Button>
+      })}><RiCalculatorLine size={14} aria-hidden />计算收缴率</Button>
       {running ? <span role="status" className="analysis-note"><WaitLoop />正在计算，几十万行要十几秒…</span>
         : blocked ? <span className="analysis-note">{blocked}</span> : null}
     </div>

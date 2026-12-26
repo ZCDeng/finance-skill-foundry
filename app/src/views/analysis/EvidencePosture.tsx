@@ -1,4 +1,4 @@
-import { CircleAlert, CircleCheck, CircleDashed, CircleHelp, TriangleAlert } from 'lucide-react';
+import { RiAlertLine, RiCheckboxBlankCircleLine, RiCheckboxCircleLine, RiErrorWarningLine, RiQuestionLine } from '@remixicon/react';
 import { Badge } from '../../components/ui/badge.js';
 import { HelpLink } from '../guide/GuideHub.js';
 import {
@@ -49,7 +49,7 @@ export function EvidenceLabelChip({ entry }: { entry?: EvidenceLabelEntry }) {
   const why = reasonText(entry.reasons);
   return <span className="analysis-evidence-chip">
     <Badge variant={problem ? 'destructive' : 'outline'} data-label={code} title={why || undefined}>
-      {problem ? <TriangleAlert size={12} strokeWidth={1.5} aria-hidden /> : null}
+      {problem ? <RiAlertLine size={12} aria-hidden /> : null}
       <span><span className="sr-only">证据标签：</span>{text}{base ? `（原为${base}）` : ''}</span>
     </Badge>
     {why ? problem ? <span className="analysis-evidence-reason">{why}</span> : <span className="sr-only">{why}</span> : null}
@@ -57,11 +57,11 @@ export function EvidenceLabelChip({ entry }: { entry?: EvidenceLabelEntry }) {
 }
 
 function PostureIcon({ level }: { level?: string }) {
-  if (level === 'unsupported') return <TriangleAlert size={15} strokeWidth={1.5} aria-hidden />;
-  if (level === 'decision_grade') return <CircleCheck size={15} strokeWidth={1.5} aria-hidden />;
-  if (level === 'preliminary') return <CircleDashed size={15} strokeWidth={1.5} aria-hidden />;
-  if (level === 'assumption_led') return <CircleAlert size={15} strokeWidth={1.5} aria-hidden />;
-  return <CircleHelp size={15} strokeWidth={1.5} aria-hidden />;
+  if (level === 'unsupported') return <RiAlertLine size={15} aria-hidden />;
+  if (level === 'decision_grade') return <RiCheckboxCircleLine size={15} aria-hidden />;
+  if (level === 'preliminary') return <RiCheckboxBlankCircleLine size={15} aria-hidden />;
+  if (level === 'assumption_led') return <RiErrorWarningLine size={15} aria-hidden />;
+  return <RiQuestionLine size={15} aria-hidden />;
 }
 
 /**

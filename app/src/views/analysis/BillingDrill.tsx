@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { ChevronRight, FileSpreadsheet, X } from 'lucide-react';
+import { RiArrowRightSLine, RiCloseLine, RiFileExcel2Line } from '@remixicon/react';
 import { bridge, type DrillFigure, type DrillLevel, type DrillRow } from '../../bridge.js';
 import { Button } from '../../components/ui/button.js';
 import { Figure } from '../../components/Figure.js';
@@ -60,11 +60,11 @@ export function BillingDrill({ taskId, runId, figure, onClose }: {
   return <section className="analysis-billing-drill" aria-label={`往下拆：${label || '收缴率'}`}>
     <div className="analysis-billing-caliber__head">
       <h5>往下拆{label ? ` · ${label}` : ''}</h5>
-      <Button variant="ghost" size="sm" type="button" onClick={onClose}><X size={14} aria-hidden />收起</Button>
+      <Button variant="ghost" size="sm" type="button" onClick={onClose}><RiCloseLine size={14} aria-hidden />收起</Button>
     </div>
     {level ? <nav aria-label="拆到哪一层"><ol className="analysis-billing-drill__trail">
       {[level.whole, ...level.path].map((step, index, all) => <li key={index}>
-        {index > 0 ? <ChevronRight size={12} aria-hidden /> : null}
+        {index > 0 ? <RiArrowRightSLine size={12} aria-hidden /> : null}
         {index === all.length - 1 ? <span aria-current="location">{step.label}</span>
           : <Button variant="link" type="button" onClick={() => go(at.slice(0, index))}>{step.label}</Button>}
       </li>)}
@@ -99,7 +99,7 @@ export function BillingDrill({ taskId, runId, figure, onClose }: {
         ? `共 ${level.row_count.toLocaleString('en-US')} 行，按未收从多到少列出前 ${level.rows.length} 行；全部见导出。`
         : `共 ${level.row_count.toLocaleString('en-US')} 行，按未收从多到少排列。`}{bills ? '' : '点名称往下拆一层。'}</span>
       <Button variant="outline" type="button" disabled={exporting} onClick={() => void save()}>
-        <FileSpreadsheet size={14} aria-hidden />导出 Excel</Button>
+        <RiFileExcel2Line size={14} aria-hidden />导出 Excel</Button>
     </div> : null}
     {message ? <p role="status" className="analysis-message">{message}</p> : null}
   </section>;

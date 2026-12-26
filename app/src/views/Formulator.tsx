@@ -1,4 +1,4 @@
-import { PlayCircle, Square } from 'lucide-react';
+import { RiPlayCircleLine, RiStopFill } from '@remixicon/react';
 
 import type { LaunchSpec, TaskDetail, TaskRow } from '../bridge.js';
 import { Chip } from '../components/Chip.js';
@@ -53,13 +53,13 @@ export function DataBar({
             */}
           {running.identity ? <span className="fnd-muted">{running.identity}</span> : null}
           <button type="button" className="fnd-head__tab" disabled={busy} onClick={onStop}>
-            <Square size={12} strokeWidth={1.5} aria-hidden />
+            <RiStopFill size={12} aria-hidden />
             {' 停掉'}
           </button>
         </>
       ) : (
         <button type="button" className="fnd-head__tab" disabled={busy} onClick={onLaunch}>
-          <PlayCircle size={13} strokeWidth={1.5} aria-hidden />
+          <RiPlayCircleLine size={13} aria-hidden />
           {' 起 Data Formulator'}
         </button>
       )}

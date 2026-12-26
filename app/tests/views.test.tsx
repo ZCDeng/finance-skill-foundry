@@ -243,7 +243,7 @@ describe('a half-wired workbench', () => {
 });
 
 describe('the shell', () => {
-  it('says the product name, once, in the header', async () => {
+  it('says the product name, once, in the floating sidebar', async () => {
     const { Shell } = await import('../src/components/Shell.js');
     render(
       <Shell screen="workbench" onScreen={() => {}}>
@@ -253,11 +253,6 @@ describe('the shell', () => {
     expect(screen.getByText('FA Foundry')).toBeTruthy();
   });
 
-  /*
-   * The order is the product's answer to "what is this". Opening on 任务 put a
-   * form for naming a period in front of the runtime that explains why anyone
-   * would name one.
-   */
   it('keeps analysis and conversation in one destination while retaining the archive', async () => {
     const { Shell } = await import('../src/components/Shell.js');
     const { container } = render(
@@ -265,16 +260,13 @@ describe('the shell', () => {
         <p>x</p>
       </Shell>,
     );
-    const tabs = [...container.querySelectorAll('.fnd-head__tab')].map((n) => n.textContent);
+    const nav = within(container).getByRole('navigation', { name: '主导航' });
+    const tabs = [...nav.querySelectorAll('button')].map((n) => n.textContent);
     expect(tabs).toEqual(['总览', '工作区', '成果库']);
-    expect(container.querySelector('.fnd-head__tab[aria-current="page"]')?.textContent).toBe('工作区');
+    expect(nav.querySelector('button[aria-current="page"]')?.textContent).toBe('工作区');
     expect(screen.queryByRole('button', { name: '对话' })).toBeNull();
   });
 
-  /*
-   * The entry used to be an icon named 怎么用; a manager scanning the header did
-   * not find it. It now says 使用指南 in words and carries its shortcut.
-   */
   it('names the guide in words on the control itself, with its shortcut', async () => {
     const { Shell } = await import('../src/components/Shell.js');
     render(
@@ -303,12 +295,7 @@ describe('the shell', () => {
     expect(container.querySelector('.fnd-head__help')).toBeNull();
   });
 
-  /*
-   * R14, KTD13. The gold title-bar rules in components.css are written as
-   * `.fnd-head .fnd-head__tab…`. This is the DOM those selectors have to hit,
-   * and the reused back and Formulator buttons they have to miss.
-   */
-  it('lets the gold title-bar selectors reach the three tabs and none of the reused ones', async () => {
+  it('keeps primary sidebar navigation distinct from secondary strip and back buttons', async () => {
     const { Shell } = await import('../src/components/Shell.js');
     const { DataBar } = await import('../src/views/Formulator.js');
     const { container } = render(
@@ -328,41 +315,31 @@ describe('the shell', () => {
         />
       </Shell>,
     );
-    const scoped = [...container.querySelectorAll('.fnd-head .fnd-head__tab')].map((n) => n.textContent);
+    const nav = within(container).getByRole('navigation', { name: '主导航' });
+    const scoped = [...nav.querySelectorAll('button')].map((n) => n.textContent);
     expect(scoped).toEqual(['总览', '工作区', '成果库']);
-    const current = [...container.querySelectorAll(".fnd-head .fnd-head__tab[aria-current='page']")];
+    const current = [...nav.querySelectorAll("button[aria-current='page']")];
     expect(current.map((n) => n.textContent)).toEqual(['成果库']);
-    const reused = [...container.querySelectorAll('.fnd-head__tab')].filter((n) => !n.closest('.fnd-head'));
+    const reused = [...container.querySelectorAll('.fnd-head__tab')];
     expect(reused.map((n) => n.textContent?.trim())).toEqual(expect.arrayContaining(['起 Data Formulator', '返回成果库']));
     for (const node of reused) expect(node.hasAttribute('aria-current')).toBe(false);
   });
 
-  /*
-   * The help control is the shadcn ghost Button. Its colour utilities sit in a
-   * later cascade layer than components.css, so its title-bar colours are the
-   * classes it renders with, and they are read here.
-   */
-  it('keeps the help control neutral at rest and gold only on hover', async () => {
+  it('surfaces the ⌘K command palette trigger and collapses the rail on demand', async () => {
     const { Shell } = await import('../src/components/Shell.js');
-    render(
-      <Shell screen="workbench" onScreen={() => {}} onGuide={() => {}}>
+    const onOpenPalette = vi.fn();
+    const { container } = render(
+      <Shell screen="overview" onScreen={() => {}} onOpenPalette={onOpenPalette}>
         <p>x</p>
       </Shell>,
     );
-    const classes = screen.getByRole('button', { name: '使用指南' }).className.split(/\s+/);
-    expect(classes).toEqual(
-      expect.arrayContaining([
-        'text-[var(--fnd-muted)]',
-        'bg-transparent',
-        'enabled:hover:text-[var(--fnd-selected)]',
-        'enabled:hover:bg-transparent',
-      ]),
-    );
-    expect(classes).not.toContain('enabled:hover:text-foreground');
-    expect(classes).not.toContain('enabled:hover:bg-[var(--fnd-surface-strong)]');
-    // Keyboard focus keeps the state it is in and adds the separate ring from
-    // `.fnd-head__help:focus-visible`; no focus class repaints the icon.
-    expect(classes.filter((name) => /(^|:)focus(-visible)?:.*(text|bg)-/.test(name))).toEqual([]);
+    const search = screen.getByRole('button', { name: '快速搜索或跳转' });
+    fireEvent.click(search);
+    expect(onOpenPalette).toHaveBeenCalledOnce();
+    const aside = container.querySelector('.fnd-sidebar')!;
+    expect(aside.getAttribute('data-collapsed')).toBe('no');
+    fireEvent.click(screen.getByRole('button', { name: '收起导航栏' }));
+    expect(aside.getAttribute('data-collapsed')).toBe('yes');
   });
 });
 
@@ -962,11 +939,12 @@ describe('the export button can be read', () => {
    */
   const button = readFileSync(resolve(process.cwd(), 'src/components/ui/button.tsx'), 'utf8');
 
-  it('skins outline actions with FA tokens rather than a second palette', () => {
-    expect(button).toContain('border-border');
+  it('skins outline actions with BoardUI semantic tokens rather than raw hex colors', () => {
+    expect(button).toContain('border-border-button-default');
+    expect(button).toContain('border-border-button-hover');
     expect(button).toContain('bg-transparent');
-    expect(button).toContain('text-foreground');
-    expect(button).toContain('var(--fnd-line-hover)');
+    expect(button).toContain('text-text-primary');
+    expect(button).toContain('bg-button-primary');
     expect(button).not.toMatch(/#[0-9a-f]{3,8}/i);
   });
 

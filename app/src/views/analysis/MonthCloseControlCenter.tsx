@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { CircleAlert, CircleCheck, CircleDashed, CircleSlash, RefreshCw } from 'lucide-react';
+import { RiCheckboxBlankCircleLine, RiCheckboxCircleLine, RiErrorWarningLine, RiProhibitedLine, RiRefreshLine } from '@remixicon/react';
 import { bridge, type Answer } from '../../bridge.js';
 import { Button } from '../../components/ui/button.js';
 import { ControlsPanel } from './ControlsPanel.js';
@@ -30,8 +30,8 @@ export type CloseStatus = {
 };
 
 const STATE_WORDS: Record<BlockState, string> = { done: '已就绪', blocked: '待处理', attention: '请留意', not_started: '尚未开始' };
-const STATE_ICONS = { done: CircleCheck, blocked: CircleSlash, attention: CircleAlert, not_started: CircleDashed } as const;
-const CONCLUSION_ICONS = { usable: CircleCheck, usable_with_caveats: CircleAlert, not_usable: CircleSlash, not_assessable: CircleDashed } as const;
+const STATE_ICONS = { done: RiCheckboxCircleLine, blocked: RiProhibitedLine, attention: RiErrorWarningLine, not_started: RiCheckboxBlankCircleLine } as const;
+const CONCLUSION_ICONS = { usable: RiCheckboxCircleLine, usable_with_caveats: RiErrorWarningLine, not_usable: RiProhibitedLine, not_assessable: RiCheckboxBlankCircleLine } as const;
 
 /**
  * 月结控制中心: whether this month can go to the manager for sign-off, and what is in the way.
@@ -91,13 +91,13 @@ export function MonthCloseControlCenter({ taskId, refreshKey, busy, onOpen }: {
       <div className="analysis-close-headline">
         <div className="analysis-close-headline-text">
           <span className="fnd-with-help"><span className="analysis-close-headline-title">
-            {holding ? <CircleAlert className="analysis-close-headline-icon" size={20} strokeWidth={1.5} aria-hidden /> : null}
+            {holding ? <RiErrorWarningLine className="analysis-close-headline-icon" size={20} aria-hidden /> : null}
             <h3>{status ? status.headline.text : loading ? '正在检查月结状态…' : '还没读到月结状态'}</h3></span>
             <HelpLink article="month-close" label="月结怎么走一遍" /></span>
-          {status?.headline.detail ? <p className="analysis-close-detail"><CircleAlert size={16} strokeWidth={1.5} aria-hidden />{status.headline.detail}</p> : null}
+          {status?.headline.detail ? <p className="analysis-close-detail"><RiErrorWarningLine size={16} aria-hidden />{status.headline.detail}</p> : null}
         </div>
         <Button variant="outline" type="button" disabled={loading || busy} onClick={() => void load()}>
-          <RefreshCw size={14} strokeWidth={1.5} aria-hidden />重新检查</Button>
+          <RiRefreshLine size={14} aria-hidden />重新检查</Button>
       </div>
       {loading && !status ? <Loading label="正在检查月结状态…"><SkeletonCards cards={4} headline={false} /></Loading> : null}
       {error ? <p role="alert" className="analysis-message analysis-message--error">{error}</p> : null}
@@ -107,8 +107,8 @@ export function MonthCloseControlCenter({ taskId, refreshKey, busy, onOpen }: {
         {blocks.filter(({ block }) => block.state === 'blocked' || block.state === 'attention')
           .map(({ block, number }) => <OpenBlock key={block.key} block={block} number={number} onOpen={open} />)}
       </ol> : null}
-      <SettledLine words="已就绪" Icon={CircleCheck} blocks={blocks.filter(({ block }) => block.state === 'done').map(({ block }) => block)} />
-      <SettledLine words="尚未开始" Icon={CircleDashed} blocks={blocks.filter(({ block }) => block.state === 'not_started').map(({ block }) => block)} />
+      <SettledLine words="已就绪" Icon={RiCheckboxCircleLine} blocks={blocks.filter(({ block }) => block.state === 'done').map(({ block }) => block)} />
+      <SettledLine words="尚未开始" Icon={RiCheckboxBlankCircleLine} blocks={blocks.filter(({ block }) => block.state === 'not_started').map(({ block }) => block)} />
       {status?.conclusion ? <Conclusion conclusion={status.conclusion} /> : null}
       <div id="month-close-controls" ref={controlsRef}>
         <ControlsPanel taskId={taskId} refreshKey={`${String(refreshKey)}:${controlsVersion}`} busy={busy} onChanged={() => setControlsVersion((value) => value + 1)} />
@@ -177,7 +177,7 @@ function OpenBlock({ block, number, onOpen }: { block: CloseBlock; number: numbe
 }
 
 /** 已就绪：范围（…）、来源、异常 — the settled blocks in one line, each name with its details. */
-function SettledLine({ words, Icon, blocks }: { words: string; Icon: typeof CircleCheck; blocks: CloseBlock[] }) {
+function SettledLine({ words, Icon, blocks }: { words: string; Icon: typeof RiCheckboxCircleLine; blocks: CloseBlock[] }) {
   if (!blocks.length) return null;
   return <p className="analysis-close-settled">
     <Icon size={16} strokeWidth={1.5} aria-hidden />
@@ -199,7 +199,7 @@ function SettledLine({ words, Icon, blocks }: { words: string; Icon: typeof Circ
  * muted one, while the label stays in ink. Never the gold of location.
  */
 function Conclusion({ conclusion }: { conclusion: CloseConclusion }) {
-  const Icon = CONCLUSION_ICONS[conclusion.level] ?? CircleDashed;
+  const Icon = CONCLUSION_ICONS[conclusion.level] ?? RiCheckboxBlankCircleLine;
   const reasons = conclusion.reasons ?? [];
   const workbooks = conclusion.workbooks ?? [];
   const basis = conclusion.basis;

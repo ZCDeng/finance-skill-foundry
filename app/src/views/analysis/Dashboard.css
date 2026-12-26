@@ -23,9 +23,12 @@
   min-width: 0;
   padding: 16px;
   border: 1px solid var(--fnd-line);
-  border-radius: var(--fnd-radius-mark);
+  border-radius: var(--fnd-radius-container);
   background: var(--fnd-surface);
+  box-shadow: var(--shadow-xs);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
 }
+.dashboard-card:hover { border-color: var(--fnd-line-hover); box-shadow: var(--shadow-sm); }
 /* A proposal is not on the board yet: drawn as an outline until the manager pins it. */
 .dashboard-card[data-state='explore'] { border-style: dashed; box-shadow: none; }
 
@@ -109,7 +112,7 @@
 .dashboard-present__said { margin: 0; font-size: var(--fnd-size-small); color: var(--fnd-muted); }
 .dashboard-present__count { margin: 0; flex-shrink: 0; font-family: var(--fnd-font-figure); font-variant-numeric: tabular-nums; color: var(--fnd-muted); }
 .dashboard-present__stage { min-height: 0; overflow: auto; display: grid; place-items: center; padding: 32px; }
-.dashboard-present__card { width: 100%; max-width: 640px; padding: 24px 28px; box-shadow: var(--fnd-shadow-md); zoom: 1.25; }
+.dashboard-present__card { width: 100%; max-width: 640px; padding: 24px 32px; border-radius: var(--fnd-radius-card); box-shadow: var(--shadow-modal); zoom: 1.25; }
 .dashboard-present__card .dashboard-card__title { font-size: var(--fnd-size-title); line-height: 28px; -webkit-line-clamp: 3; }
 .dashboard-present__card .dashboard-card__value { font-size: var(--fnd-size-display); line-height: 36px; }
 .dashboard-present__card .dashboard-card__subject, .dashboard-present__card .dashboard-card__beside { font-size: var(--fnd-size-body); }
@@ -123,8 +126,8 @@
 .dashboard-present__dot:focus-visible { outline: 2px solid var(--fnd-focus); outline-offset: 2px; }
 .dashboard-present__hint { flex-basis: 100%; margin: 0; text-align: center; font-size: var(--fnd-size-label); color: var(--fnd-muted); }
 /* 60 秒看看它能做什么: one hint held at the top while the board scrolls under it, and what it points at framed in gold. */
-.dashboard-tour { position: sticky; top: 0; z-index: 4; display: grid; gap: 4px; width: min(100%, 560px); justify-self: end;
-  padding: 12px 16px; border: 1px solid var(--fnd-line); border-radius: var(--fnd-radius-container); background: var(--fnd-surface); box-shadow: var(--fnd-shadow-md); }
+.dashboard-tour { position: sticky; top: 0; z-index: 4; display: grid; gap: 6px; width: min(100%, 560px); justify-self: end;
+  padding: 16px 20px; border: 1px solid var(--fnd-line); border-radius: var(--fnd-radius-container); background: var(--fnd-surface); box-shadow: var(--shadow-dropdown); }
 .dashboard-tour__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .dashboard-tour__count { margin: 0; font-size: var(--fnd-size-label); color: var(--fnd-muted); font-family: var(--fnd-font-figure); font-variant-numeric: tabular-nums; }
 .dashboard-tour__title { margin: 0; font-size: var(--fnd-size-h3); line-height: 24px; }

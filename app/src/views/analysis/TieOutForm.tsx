@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Check, Scale } from 'lucide-react';
+import { RiCheckLine, RiScales3Line } from '@remixicon/react';
 import { Button } from '../../components/ui/button.js';
 import { Input } from '../../components/ui/input.js';
 import { STATUS_LABELS, where, type ControlResult, type ControlSpec } from './controls.js';
@@ -91,7 +91,7 @@ export function TieOutForm({ call, locked, refreshKey, onBusy, onSaved, onCancel
   // Only a comparison both sides of which could be read is worth keeping as a control.
   const savable = result?.status === 'pass' || result?.status === 'break';
   return <section className="analysis-tieout" aria-label="添加两处取数对比"><fieldset className="analysis-fieldset analysis-tieout-fields" disabled={busy}>
-    <legend><Scale size={15} strokeWidth={1.5} aria-hidden /> 添加两处取数对比</legend>
+    <legend><RiScales3Line size={15} aria-hidden /> 添加两处取数对比</legend>
     <p className="analysis-note">选两处应当相等的数字，可以跨表、跨工作簿。系统加总两处并给出差额，不替你判断哪一处对。</p>
     {sources === null && !error ? <Loading label="正在读取工作簿…"><SkeletonRows rows={2} /></Loading> : null}
     {sources && !sources.length ? <p className="analysis-note">这个任务还没有 Excel 工作簿。</p> : null}
@@ -114,7 +114,7 @@ export function TieOutForm({ call, locked, refreshKey, onBusy, onSaved, onCancel
     {result && !savable ? <p className="analysis-note">这两处读不出可比较的合计，改选单元格后再加总。</p> : null}
     <div className="analysis-actions">
       {preview && savable
-        ? <Button type="button" onClick={() => void save()}><Check size={15} strokeWidth={1.5} aria-hidden />确认并保存这条对比</Button>
+        ? <Button type="button" onClick={() => void save()}><RiCheckLine size={15} aria-hidden />确认并保存这条对比</Button>
         : <Button type="button" disabled={!control || Boolean(preview)} onClick={() => void check()}>加总两处，看差额</Button>}
     </div>
   </fieldset>

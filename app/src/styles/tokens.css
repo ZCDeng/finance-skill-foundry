@@ -1,31 +1,32 @@
-/* FA Foundry: restrained, dense finance workspace on a cool canvas. Fonts ship with the app. */
+/* FA Foundry on BoardUI neutral & accent foundation with offline financial typography and semantic guardrails. */
 :root {
-  --fnd-bg: #f5f6f8;
+  --fnd-bg: #ffffff;
   --fnd-surface: #ffffff;
-  --fnd-surface-strong: #edeff3;
-  --fnd-ink: #1c2232;
-  --fnd-muted: #5b6176;
-  --fnd-line: #20294c1f;
-  --fnd-accent: #1c2232;
-  --fnd-accent-text: #1c2232;
-  --fnd-on-accent: #f9fafb;
+  --fnd-surface-strong: #f7f7f7;
+  --fnd-ink: #0a0a0a;
+  --fnd-muted: #595959;
+  --fnd-line: #e5e5e5;
+  --fnd-accent: #1454e0;
+  --fnd-accent-text: #1454e0;
+  --fnd-on-accent: #ffffff;
   --fnd-outline: #54d460;
-  --fnd-selection-surface: #eef0f4;
-  --fnd-radius-control: 8px;
-  --fnd-radius-container: 12px;
+  --fnd-selection-surface: #ebebeb;
+  --fnd-radius-control: 10px;
+  --fnd-radius-container: 16px;
+  --fnd-radius-card: 24px;
   --fnd-radius-pill: 9999px;
-  --fnd-radius-mark: 6px;
+  --fnd-radius-mark: 8px;
   --fnd-pad-button-y: 0px;
-  --fnd-pad-button-x: 14px;
+  --fnd-pad-button-x: 12px;
   --fnd-button-height: 36px;
   --fnd-header-height: 56px;
   --fnd-grid-gap: 20px;
-  --fnd-container: 1200px;
+  --fnd-container: 1280px;
   --fnd-section-gap: 32px;
   --fnd-font-sans: 'Noto Sans SC', 'PingFang SC', system-ui, sans-serif;
   --fnd-font-display: 'Noto Sans SC', 'PingFang SC', system-ui, sans-serif;
   --fnd-font-brand: 'Asap Sharp', 'Noto Sans SC', sans-serif;
-  /* Figures: a figure cell's whole Latin run in Plex Mono; prose keeps its words and draws only digits and % in it. */
+  /* Figures: whole Latin/numeric run in IBM Plex Mono; prose draws only digits and % in it. */
   --fnd-font-figure: 'IBM Plex Mono', 'Noto Sans SC', 'PingFang SC', system-ui, sans-serif;
   --fnd-font-prose: 'FND Figures', 'Noto Sans SC', 'PingFang SC', system-ui, sans-serif;
   --fnd-size-label: 12px;
@@ -34,7 +35,6 @@
   --fnd-size-reading: 16px;
   --fnd-size-h3: 16px;
   --fnd-size-h2: 24px;
-  /* The rest of the type scale: every size in the app is one of these nine, 12px the smallest. */
   --fnd-size-lead: 18px;
   --fnd-size-title: 20px;
   --fnd-size-conclusion: 22px;
@@ -43,7 +43,7 @@
   --fnd-weight-heavy: 700;
   --fnd-leading-body: 22px;
   --fnd-leading-reading: 28px;
-  /* Document headings: one scale for the editor, both reading views and the exported HTML (electron/reports/format.ts). */
+  /* Document headings: shared scale for editor, reading views, and exported HTML (document-headings.test.ts). */
   --fnd-doc-title: 28px;
   --fnd-doc-title-leading: 40px;
   --fnd-doc-title-weight: 700;
@@ -59,123 +59,143 @@
   --fnd-space-related: 12px;
   --fnd-space-content: 20px;
   --fnd-space-gutter: 24px;
-  --fnd-line-hover: #20294c59;
-  --fnd-focus: #8a6729;
-  --fnd-selected: #8a6729;
-  --fnd-on-selected: #f9fafb;
-  --fnd-overlay: #10142640;
-  /* Elevation: one ladder, tinted with the ink's navy rather than grey. sm sits a card on the canvas, md floats a menu or popover, lg lifts a dialog. */
-  --fnd-shadow-sm: 0 1px 3px rgb(32 41 76 / 8%);
-  --fnd-shadow-md: 0 6px 16px rgb(32 41 76 / 10%), 0 1px 4px rgb(32 41 76 / 6%);
-  --fnd-shadow-lg: 0 16px 40px rgb(32 41 76 / 16%), 0 2px 6px rgb(32 41 76 / 8%);
-  --fnd-shadow-menu: var(--fnd-shadow-md);
-  --fnd-shadow-guide: 0 24px 60px -30px rgb(32 41 76 / 45%);
-  /* The soft gold light under a sliding position line (title bar, page tabs). It reads the theme's own gold. */
-  --fnd-glow-selected: 0 0 8px color-mix(in srgb, var(--fnd-selected) 45%, transparent), 0 0 20px color-mix(in srgb, var(--fnd-selected) 20%, transparent);
-  --fnd-mark-outside: #8a6729;
+  --fnd-line-hover: #cccccc;
+  --fnd-focus: #2563eb;
+  --fnd-selected: #1454e0;
+  --fnd-on-selected: #ffffff;
+  --fnd-overlay: #00000099;
+  --fnd-shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.06), 0 1px 3px 0 rgb(0 0 0 / 0.1);
+  --fnd-shadow-md: 0 2px 4px -1px rgb(0 0 0 / 0.06), 0 4px 6px -1px rgb(0 0 0 / 0.1);
+  --fnd-shadow-lg: 0 4px 6px -2px rgb(0 0 0 / 0.05), 0 10px 15px -3px rgb(0 0 0 / 0.1);
+  --fnd-shadow-menu: 0 1px 2px 0 rgb(0 0 0 / 0.06), 0 6px 16px -2px rgb(0 0 0 / 0.08);
+  --fnd-shadow-guide: 0 10px 30px -12px rgb(0 0 0 / 0.2);
+  --fnd-glow-selected: 0 0 8px color-mix(in srgb, var(--color-accent-500) 32%, transparent);
+  --fnd-mark-outside: #7d5c22;
   --fnd-mark-outside-line: #a67e3c;
   --fnd-mark-outside-fill: #a67e3c1f;
-  --fnd-warning: #a3372b;
-  --fnd-warning-line: #c96a5c;
-  --fnd-warning-fill: #c96a5c1f;
-  /* A negative figure: a muted dark red apart from the warning's brick red; the sign or parentheses still say it. */
+  --fnd-warning: #b91c1c;
+  --fnd-warning-line: #dc2626;
+  --fnd-warning-fill: #dc26261a;
+  /* Negative figure: muted dark red distinct from warning/danger red; sign or parentheses always stay. */
   --fnd-negative: #94463d;
-  --fnd-mark-absent: #6b6b6b;
-  --fnd-mark-external: #3a6b8a;
-  /* A screening light that passed: quieter than the warning, never the accent. */
-  --fnd-level-ok: #4f7553;
-  /* A screening light to watch: orange-brown, apart from the gold that marks where the reader is. */
-  --fnd-level-watch: #a35f1f;
-  --fnd-level-watch-fill: #a35f1f1f;
-  /* Segment colours (2026-10-11): the four parts of a task, 月结 · 财务分析 · 经营分析 · 汇报. They tint section-title
-     icons and 总览's step labels only, never a control, a state or a figure, and stay clear of gold, brick red,
-     the screening lights and the external blue. */
-  --fnd-seg-close: #556178;
-  --fnd-seg-finance: #4c56a8;
-  --fnd-seg-operations: #1d7470;
-  --fnd-seg-report: #7d5895;
-  --fnd-duration: 180ms;
-  --fnd-easing: ease;
+  --fnd-mark-absent: #595959;
+  --fnd-mark-external: #2b6080;
+  --fnd-level-ok: #2f6b3a;
+  --fnd-level-watch: #9a5310;
+  --fnd-level-watch-fill: #d977061f;
+  /* Segment colours for 月结 · 财务分析 · 经营分析 · 汇报 */
+  --fnd-seg-close: #4b5563;
+  --fnd-seg-finance: #4338ca;
+  --fnd-seg-operations: #0f766e;
+  --fnd-seg-report: #7e22ce;
+  --fnd-duration: 150ms;
+  --fnd-easing: ease-out;
   --fnd-transition: var(--fnd-duration) var(--fnd-easing);
 }
+
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme='light']) {
-    --fnd-bg: #0f1117;
-    --fnd-surface: #1a1d26;
-    --fnd-surface-strong: #14171f;
-    --fnd-ink: #f3f4f7;
-    --fnd-muted: #a4a9b8;
-    --fnd-line: #ffffff1f;
-    --fnd-selection-surface: #262a35;
-    --fnd-line-hover: #ffffff52;
-    --fnd-focus: #bfa36c;
-    --fnd-selected: #e2c180;
-    --fnd-on-selected: #1a1d26;
-    --fnd-accent: #f3f4f7;
-    --fnd-accent-text: #f3f4f7;
-    --fnd-on-accent: #1a1d26;
-    --fnd-overlay: #05070c80;
-    --fnd-shadow-sm: 0 1px 3px rgb(0 0 0 / 40%);
-    --fnd-shadow-md: 0 6px 16px rgb(0 0 0 / 40%), 0 1px 4px rgb(0 0 0 / 30%);
-    --fnd-shadow-lg: 0 16px 40px rgb(0 0 0 / 55%), 0 2px 6px rgb(0 0 0 / 30%);
-    --fnd-shadow-menu: var(--fnd-shadow-md);
-    --fnd-shadow-guide: 0 24px 60px -30px rgb(0 0 0 / 70%);
+    --fnd-bg: #121212;
+    --fnd-surface: #1e1e1e;
+    --fnd-surface-strong: #171717;
+    --fnd-ink: #fafafa;
+    --fnd-muted: #a3a3a3;
+    --fnd-line: #2e2e2e;
+    --fnd-selection-surface: #262626;
+    --fnd-line-hover: #4a4a4a;
+    --fnd-focus: #60a5fa;
+    --fnd-selected: #60a5fa;
+    --fnd-on-selected: #121212;
+    --fnd-accent: #3b82f6;
+    --fnd-accent-text: #60a5fa;
+    --fnd-on-accent: #ffffff;
+    --fnd-overlay: #000000b3;
+    --fnd-shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.24), 0 1px 3px 0 rgb(0 0 0 / 0.3);
+    --fnd-shadow-md: 0 2px 4px -1px rgb(0 0 0 / 0.24), 0 4px 6px -1px rgb(0 0 0 / 0.34);
+    --fnd-shadow-lg: 0 4px 6px -2px rgb(0 0 0 / 0.22), 0 10px 15px -3px rgb(0 0 0 / 0.38);
+    --fnd-shadow-menu: 0 2px 6px 0 rgb(0 0 0 / 0.32), 0 8px 20px -2px rgb(0 0 0 / 0.42);
+    --fnd-shadow-guide: 0 24px 60px -30px rgb(0 0 0 / 0.7);
     --fnd-mark-outside: #e2c180;
     --fnd-mark-outside-line: #e2c180;
     --fnd-mark-outside-fill: #e2c1801f;
-    --fnd-warning: #eb9a8c;
-    --fnd-warning-line: #eb9a8c;
-    --fnd-warning-fill: #eb9a8c1f;
+    --fnd-warning: #f87171;
+    --fnd-warning-line: #f87171;
+    --fnd-warning-fill: #f871711f;
     --fnd-negative: #d9a097;
-    --fnd-mark-absent: #9a9a9a;
-    --fnd-mark-external: #96bcd2;
-    --fnd-level-ok: #9cc0a0;
-    --fnd-level-watch: #e0a46a;
-    --fnd-level-watch-fill: #e0a46a1f;
-    --fnd-seg-close: #a9b3c7;
-    --fnd-seg-finance: #a7aef0;
-    --fnd-seg-operations: #6fc5bd;
-    --fnd-seg-report: #c9a7e0;
+    --fnd-mark-absent: #a3a3a3;
+    --fnd-mark-external: #93c5fd;
+    --fnd-level-ok: #86efac;
+    --fnd-level-watch: #fdba74;
+    --fnd-level-watch-fill: #fdba741f;
+    --fnd-seg-close: #cbd5e1;
+    --fnd-seg-finance: #a5b4fc;
+    --fnd-seg-operations: #5eead4;
+    --fnd-seg-report: #d8b4fe;
   }
 }
+
 :root[data-theme='dark'] {
-  --fnd-bg: #0f1117;
-  --fnd-surface: #1a1d26;
-  --fnd-surface-strong: #14171f;
-  --fnd-ink: #f3f4f7;
-  --fnd-muted: #a4a9b8;
-  --fnd-line: #ffffff1f;
-  --fnd-selection-surface: #262a35;
-  --fnd-line-hover: #ffffff52;
-  --fnd-focus: #bfa36c;
-  --fnd-selected: #e2c180;
-  --fnd-on-selected: #1a1d26;
-  --fnd-accent: #f3f4f7;
-  --fnd-accent-text: #f3f4f7;
-  --fnd-on-accent: #1a1d26;
-  --fnd-overlay: #05070c80;
-  --fnd-shadow-sm: 0 1px 3px rgb(0 0 0 / 40%);
-  --fnd-shadow-md: 0 6px 16px rgb(0 0 0 / 40%), 0 1px 4px rgb(0 0 0 / 30%);
-  --fnd-shadow-lg: 0 16px 40px rgb(0 0 0 / 55%), 0 2px 6px rgb(0 0 0 / 30%);
-  --fnd-shadow-menu: var(--fnd-shadow-md);
-  --fnd-shadow-guide: 0 24px 60px -30px rgb(0 0 0 / 70%);
+  --fnd-bg: #121212;
+  --fnd-surface: #1e1e1e;
+  --fnd-surface-strong: #171717;
+  --fnd-ink: #fafafa;
+  --fnd-muted: #a3a3a3;
+  --fnd-line: #2e2e2e;
+  --fnd-selection-surface: #262626;
+  --fnd-line-hover: #4a4a4a;
+  --fnd-focus: #60a5fa;
+  --fnd-selected: #60a5fa;
+  --fnd-on-selected: #121212;
+  --fnd-accent: #3b82f6;
+  --fnd-accent-text: #60a5fa;
+  --fnd-on-accent: #ffffff;
+  --fnd-overlay: #000000b3;
+  --fnd-shadow-sm: 0 1px 2px 0 rgb(0 0 0 / 0.24), 0 1px 3px 0 rgb(0 0 0 / 0.3);
+  --fnd-shadow-md: 0 2px 4px -1px rgb(0 0 0 / 0.24), 0 4px 6px -1px rgb(0 0 0 / 0.34);
+  --fnd-shadow-lg: 0 4px 6px -2px rgb(0 0 0 / 0.22), 0 10px 15px -3px rgb(0 0 0 / 0.38);
+  --fnd-shadow-menu: 0 2px 6px 0 rgb(0 0 0 / 0.32), 0 8px 20px -2px rgb(0 0 0 / 0.42);
+  --fnd-shadow-guide: 0 24px 60px -30px rgb(0 0 0 / 0.7);
   --fnd-mark-outside: #e2c180;
   --fnd-mark-outside-line: #e2c180;
   --fnd-mark-outside-fill: #e2c1801f;
-  --fnd-warning: #eb9a8c;
-  --fnd-warning-line: #eb9a8c;
-  --fnd-warning-fill: #eb9a8c1f;
+  --fnd-warning: #f87171;
+  --fnd-warning-line: #f87171;
+  --fnd-warning-fill: #f871711f;
   --fnd-negative: #d9a097;
-  --fnd-mark-absent: #9a9a9a;
-  --fnd-mark-external: #96bcd2;
-  --fnd-level-ok: #9cc0a0;
-  --fnd-level-watch: #e0a46a;
-  --fnd-level-watch-fill: #e0a46a1f;
-  --fnd-seg-close: #a9b3c7;
-  --fnd-seg-finance: #a7aef0;
-  --fnd-seg-operations: #6fc5bd;
-  --fnd-seg-report: #c9a7e0;
+  --fnd-mark-absent: #a3a3a3;
+  --fnd-mark-external: #93c5fd;
+  --fnd-level-ok: #86efac;
+  --fnd-level-watch: #fdba74;
+  --fnd-level-watch-fill: #fdba741f;
+  --fnd-seg-close: #cbd5e1;
+  --fnd-seg-finance: #a5b4fc;
+  --fnd-seg-operations: #5eead4;
+  --fnd-seg-report: #d8b4fe;
 }
+
+:root[data-accent] {
+  --fnd-accent: var(--color-accent-600);
+  --fnd-accent-text: var(--color-accent-text);
+  --fnd-selected: var(--color-accent-text);
+  --fnd-focus: var(--color-accent-500);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light'])[data-accent] {
+    --fnd-accent: var(--color-accent-500);
+    --fnd-accent-text: var(--color-accent-300);
+    --fnd-selected: var(--color-accent-300);
+    --fnd-focus: var(--color-accent-400);
+  }
+}
+
+:root[data-theme='dark'][data-accent] {
+  --fnd-accent: var(--color-accent-500);
+  --fnd-accent-text: var(--color-accent-300);
+  --fnd-selected: var(--color-accent-300);
+  --fnd-focus: var(--color-accent-400);
+}
+
 @media (prefers-reduced-motion: reduce) {
   :root { --fnd-duration: 0ms; }
 }

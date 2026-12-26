@@ -1,6 +1,18 @@
 @layer components {
-/* Application identity stays compact; the task itself owns the workspace header. */
-.fnd-shell { display: flex; flex-direction: column; min-height: 100vh; background: var(--fnd-bg); }
+/* Application shell: BoardUI floating left sidebar rail + scrolling content body. */
+.fnd-shell { display: flex; flex-direction: row; min-height: 100vh; background: var(--fnd-bg); }
+.fnd-sidebar-rail {
+  position: sticky; top: 0; height: 100vh; flex: 0 0 auto;
+  padding: 12px 0 12px 12px; display: flex; z-index: 30;
+}
+.fnd-shell__body {
+  display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 100vh;
+}
+.fnd-shell[data-embedded='yes'] .fnd-shell__body {
+  height: 100vh; min-height: 0; overflow: hidden;
+}
+.fnd-sidebar__logo { width: 32px; height: 32px; margin: 0; }
+.fnd-sidebar__brand { font-size: var(--fnd-size-lead); line-height: 1; }
 .fnd-head { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 24px; height: var(--fnd-header-height); padding: 0 20px; border-bottom: 1px solid var(--fnd-line); background: var(--fnd-surface); flex-shrink: 0; }
 .fnd-head__brand { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 /* The artwork keeps its glow inside a wide transparent margin; the box is drawn larger and the margin
@@ -713,25 +725,27 @@ textarea.fnd-field {
  * ring slides on the shell transition, so reduced motion makes it jump.
  */
 .fnd-theme {
-  --fnd-theme-size: calc(var(--fnd-button-height) - 8px);
+  --fnd-theme-size: 26px;
   position: relative;
   display: inline-flex;
   flex: none;
   gap: 2px;
-  padding: 4px;
+  padding: 2px;
   border: 1px solid var(--fnd-line);
   border-radius: var(--fnd-radius-pill);
+  background: var(--color-background-tertiary-default);
 }
 
 .fnd-theme__ring {
   position: absolute;
-  top: 3px;
-  left: 3px;
+  top: 2px;
+  left: 2px;
   width: var(--fnd-theme-size);
   height: var(--fnd-theme-size);
-  border: 1px solid var(--fnd-ink);
+  border: 1px solid var(--fnd-line-hover);
   border-radius: var(--fnd-radius-pill);
-  background: var(--fnd-selection-surface);
+  background: var(--color-segmented-control-selected);
+  box-shadow: var(--shadow-2xs);
   transform: translateX(calc(var(--fnd-theme-index) * (var(--fnd-theme-size) + 2px)));
   transition: transform var(--fnd-transition);
   pointer-events: none;
@@ -1503,12 +1517,12 @@ details.fnd-fold-inset details:has(> .fnd-disclosure-summary)::details-content {
 .fnd-library__main { min-width: 0; }
 /* The table is the page's content, so it sits on a card above the canvas, like the side panel. */
 .fnd-library__main > .fnd-tablewrap {
-  padding: 0 8px; border: 1px solid var(--fnd-line); border-radius: var(--fnd-radius-container); background: var(--fnd-surface); box-shadow: var(--fnd-shadow-sm);
+  padding: 4px 12px; border: 1px solid var(--fnd-line); border-radius: var(--fnd-radius-container); background: var(--fnd-surface); box-shadow: var(--shadow-xs);
 }
 .fnd-library__panel {
-  position: sticky; top: 0; display: flex; flex-direction: column; gap: 16px; max-height: calc(100vh - 120px); overflow: auto;
-  padding: 16px 20px 20px; border: 1px solid var(--fnd-line); border-radius: var(--fnd-radius-container); background: var(--fnd-surface);
-  box-shadow: var(--fnd-shadow-sm);
+  position: sticky; top: 12px; display: flex; flex-direction: column; gap: 16px; max-height: calc(100vh - 96px); overflow: auto;
+  padding: 20px 24px 24px; border: 1px solid var(--fnd-line); border-radius: var(--fnd-radius-container); background: var(--fnd-surface);
+  box-shadow: var(--shadow-sm);
 }
 @media (max-width: 1100px) {
   .fnd-library__layout--panel { grid-template-columns: minmax(0, 1fr); }
@@ -1555,16 +1569,17 @@ details.fnd-fold-inset details:has(> .fnd-disclosure-summary)::details-content {
 
 .fnd-help-link { width: 22px; height: 22px; color: var(--fnd-muted); }
 .fnd-ask-link { gap: 4px; height: auto; padding: 2px 0; }
-.fnd-guide-hub { display: grid; grid-template-rows: auto auto auto 1fr; gap: 12px; height: 100%; min-height: 0; padding: 16px; overflow: hidden; }
+.fnd-guide-hub { display: grid; grid-template-rows: auto auto auto 1fr; gap: 12px; height: 100%; min-height: 0; padding: 16px; overflow: hidden; background: var(--fnd-surface); }
 .fnd-guide-hub__head { display: flex; align-items: center; justify-content: space-between; }
-.fnd-guide-hub__head h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--fnd-size-h3); line-height: 24px; }
+.fnd-guide-hub__head h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: var(--fnd-size-h3); line-height: 24px; font-weight: 600; }
 .fnd-guide-hub__search { display: flex; align-items: center; gap: 8px; color: var(--fnd-muted); }
 /* The one scroll area of the column: search hits, then the article. It reaches 8px into the column's padding,
    so the scrollbar sits there rather than over the text. */
 .fnd-guide-hub__body { min-height: 0; overflow: auto; display: grid; gap: 16px; align-content: start; padding-bottom: 16px; margin-right: -8px; padding-right: 8px; }
 .fnd-guide-hub__results ul { margin: 0; padding: 0; list-style: none; display: grid; gap: 2px; }
-.fnd-guide-hub__hit { display: block; width: 100%; text-align: left; padding: 4px 6px; border-radius: var(--fnd-radius-mark); font-size: var(--fnd-size-body); background: none; border: 0; color: inherit; cursor: pointer; }
-.fnd-guide-hub__hit[aria-current='page'] { background: var(--fnd-surface-strong); color: var(--fnd-selected); }
+.fnd-guide-hub__hit { display: block; width: 100%; text-align: left; padding: 6px 8px; border-radius: var(--fnd-radius-mark); font-size: var(--fnd-size-body); background: none; border: 0; color: inherit; cursor: pointer; transition: background-color 150ms ease, color 150ms ease; }
+.fnd-guide-hub__hit:hover { background: var(--color-background-secondary-hover); }
+.fnd-guide-hub__hit[aria-current='page'] { background: var(--color-background-accent-subtle); color: var(--fnd-selected); font-weight: 500; }
 .fnd-guide-hub__article { display: grid; gap: 8px; align-content: start; font-size: var(--fnd-size-body); line-height: 1.7; }
 .fnd-guide-hub__article h3 { margin: 0; font-size: var(--fnd-size-h3); line-height: 24px; }
 .fnd-guide-hub__article ol, .fnd-guide-hub__article ul { margin: 0; padding-left: 1.3em; display: grid; gap: 4px; }

@@ -1,5 +1,5 @@
 import { type FormEvent, type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
-import { Search } from 'lucide-react';
+import { RiSearchLine } from '@remixicon/react';
 import { bridge, type Answer } from '../../bridge.js';
 import { Button } from '../../components/ui/button.js';
 import { Input } from '../../components/ui/input.js';
@@ -195,7 +195,7 @@ export function WorkbookBrowser({
           />
         </label>
         <Button type="submit" variant="outline" disabled={working || !sheet.trim()}>
-          <Search size={15} strokeWidth={1.5} aria-hidden />预览区域
+          <RiSearchLine size={15} aria-hidden />预览区域
         </Button>
       </form>
       {contextParts.length > 0 && <p className="analysis-note">{joinParts(contextParts)}</p>}

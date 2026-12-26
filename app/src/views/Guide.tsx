@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { PlayCircle } from 'lucide-react';
+import { RiPlayCircleLine } from '@remixicon/react';
 import { Button } from '../components/ui/button.js';
 import { Input } from '../components/ui/input.js';
 
@@ -185,7 +185,7 @@ export function Guide({
             onChange={(event) => setPeriod(event.target.value)}
            />
           <Button type="submit" disabled={!ready}>
-            <PlayCircle size={14} strokeWidth={1.5} aria-hidden />
+            <RiPlayCircleLine size={14} aria-hidden />
             建任务并开始本期
           </Button>
         </form>

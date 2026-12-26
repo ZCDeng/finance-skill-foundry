@@ -1,13 +1,25 @@
 /**
- * The design system page: every token and primitive on one screen, in both themes, for checking a
- * style change by eye and by screenshot. Served by the dev server at /design-system.html only; it is
- * not a build input, so the packaged app never carries it (DESIGN.md 设计系统页).
+ * The design system page: every BoardUI token, accent preset, and shared primitive on one screen,
+ * in both light and dark themes, for checking a style change by eye and by screenshot.
+ * Served by the dev server at /design-system.html only; not a build input.
  */
 import { useEffect, useState, type ReactNode } from 'react';
-import { CalendarDays, ChevronDown, FileDown, Plus, Trash2 } from 'lucide-react';
+import {
+  RiAddLine,
+  RiArrowDownSLine,
+  RiCalendarLine,
+  RiDeleteBinLine,
+  RiDownload2Line,
+} from '@remixicon/react';
 
 import { DisclosureSummary } from '@/components/Disclosure.js';
 import { Figure } from '@/components/Figure.js';
+import { AgentThinking } from '@/components/boardui/application/agent-thinking.js';
+import { Kbd } from '@/components/boardui/base/kbd/kbd.js';
+import { ProgressBar } from '@/components/boardui/base/progress/progress.js';
+import { SegmentedControl, SegmentedControlItem } from '@/components/boardui/base/segmented-control/segmented-control.js';
+import { applyAccentPreference, FEATURED_ACCENTS } from '@/components/boardui/theme/accent.js';
+import { syncDarkClass } from '@/components/boardui/theme/theme-bridge.js';
 import { RankBars } from '@/components/charts/RankBars.js';
 import { SmallMultiples } from '@/components/charts/SmallMultiples.js';
 import { Sparkline, type SeriesPoint } from '@/components/charts/Sparkline.js';
@@ -38,7 +50,6 @@ import { Textarea } from '@/components/ui/textarea.js';
 
 type Theme = 'light' | 'dark';
 
-/** Specimen series for the chart section: made-up figures, never a result. */
 const months = ['1 月', '2 月', '3 月', '4 月', '5 月', '6 月', '7 月', '8 月'];
 const specimen = (values: (number | null)[]): SeriesPoint[] => values.map((value, index) => ({
   label: months[index], value, text: value == null ? '—' : `${value.toFixed(2)}%`,
@@ -50,10 +61,6 @@ const CITY_SERIES = [
   { label: '儋州', points: specimen([66.0, 67.2, 68.0, 69.4, 70.1, 70.0, 71.3, 72.4]), breaks: [5] },
 ];
 
-/**
- * Any CSS colour (hex, rgb, oklch, color-mix, display-p3) as sRGB, by painting one pixel over a
- * backdrop, so translucent colours composite as the browser draws them (the shadcn skill's color-pair).
- */
 function toRgb(color: string, backdrop: string): number[] | null {
   const canvas = document.createElement('canvas');
   canvas.width = canvas.height = 1;
@@ -67,7 +74,6 @@ function toRgb(color: string, backdrop: string): number[] | null {
   return [r, g, b];
 }
 
-/** WCAG contrast of a text colour on a ground, the ground itself laid over the canvas. */
 function contrast(fg: string, bg: string): number | null {
   const ground = toRgb(bg, token('--fnd-bg') || '#fff');
   const text = ground && toRgb(fg, `rgb(${ground.join(' ')})`);
@@ -84,7 +90,7 @@ const token = (name: string) => getComputedStyle(document.documentElement).getPr
 
 const GROUNDS = ['--fnd-bg', '--fnd-surface', '--fnd-surface-strong', '--fnd-selection-surface'];
 const TEXT = [
-  ['--fnd-ink', '正文'], ['--fnd-muted', '次要文字'], ['--fnd-selected', '金色：位置与选择'],
+  ['--fnd-ink', '正文'], ['--fnd-muted', '次要文字'], ['--fnd-selected', '强调色：位置与选择'],
   ['--fnd-warning', '砖红：警示'], ['--fnd-negative', '负数暗红'], ['--fnd-level-ok', '筛查：绿'],
   ['--fnd-level-watch', '筛查：黄'], ['--fnd-mark-external', '外部标记'],
 ] as const;
@@ -108,10 +114,9 @@ function Section({ title, note, children }: { title: string; note?: string; chil
   return <section><h2>{title}</h2>{note ? <p className="ds__note">{note}</p> : null}{children}</section>;
 }
 
-function Pairs({ theme }: { theme: Theme }) {
+function Pairs({ theme, accent }: { theme: Theme; accent: string }) {
   const [, redraw] = useState(0);
-  // Read the tokens after the theme stamp has applied.
-  useEffect(() => { redraw((n) => n + 1); }, [theme]);
+  useEffect(() => { redraw((n) => n + 1); }, [theme, accent]);
   return <div className="ds__grid">
     {TEXT.flatMap(([name, label]) => GROUNDS.map((ground) => {
       const ratio = contrast(token(name), token(ground));
@@ -126,24 +131,52 @@ function Pairs({ theme }: { theme: Theme }) {
 
 export function DesignSystem() {
   const [theme, setTheme] = useState<Theme>(() => (window.matchMedia?.('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'));
+  const [accent, setAccent] = useState<string>('blue');
+  const [segment, setSegment] = useState('both');
   const [day, setDay] = useState<Date | undefined>(new Date(2026, 7, 31));
   const [picked, setPicked] = useState('none');
   const [confirming, setConfirming] = useState(false);
-  useEffect(() => { document.documentElement.dataset.theme = theme; }, [theme]);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+    syncDarkClass(theme === 'dark');
+  }, [theme]);
+
+  useEffect(() => {
+    applyAccentPreference(accent);
+  }, [accent]);
 
   return <main className="ds">
     <header className="ds__head">
       <div>
-        <h1>FA Foundry 设计系统</h1>
-        <p>冷画布、白卡片、金色只标位置。这一页只在开发服务器上有，打包版不带。</p>
+        <h1>FA Foundry 设计系统 · BoardUI</h1>
+        <p>中性画布、浮起表面、可切换强调色（默认 BoardUI 蓝，内置 FA 琥珀金），保留财务数字与离线字体硬约束。</p>
       </div>
-      <Tabs value={theme} onValueChange={(value) => setTheme(value as Theme)}>
-        <TabsList><TabsTrigger value="light">浅色</TabsTrigger><TabsTrigger value="dark">深色</TabsTrigger></TabsList>
-      </Tabs>
+      <div className="ds__row">
+        <div className="ds__swatches" role="radiogroup" aria-label="强调色预设">
+          {FEATURED_ACCENTS.map((preset) => (
+            <button
+              key={preset.id}
+              type="button"
+              role="radio"
+              aria-checked={accent === preset.id}
+              aria-label={preset.label}
+              title={preset.label}
+              className="ds__accent-dot"
+              data-active={accent === preset.id ? 'true' : undefined}
+              style={{ backgroundColor: preset.swatch }}
+              onClick={() => setAccent(preset.id)}
+            />
+          ))}
+        </div>
+        <Tabs value={theme} onValueChange={(value) => setTheme(value as Theme)}>
+          <TabsList><TabsTrigger value="light">浅色</TabsTrigger><TabsTrigger value="dark">深色</TabsTrigger></TabsList>
+        </Tabs>
+      </div>
     </header>
 
-    <Section title="颜色角色" note="每种文字色在四种底上的对比度。低于 4.5:1 的标红，这种组合不能用作文字（例如筛查黄只放在画布和卡片上）；金色在选择底上压着 4.5 的下限。">
-      <Pairs theme={theme} />
+    <Section title="颜色角色" note="每种文字色在四种底上的对比度。低于 4.5:1 的标红，不能用作正文；负数暗红与警示红保持独立。">
+      <Pairs theme={theme} accent={accent} />
     </Section>
 
     <Section title="色板">
@@ -155,7 +188,7 @@ export function DesignSystem() {
       </div>
     </Section>
 
-    <Section title="字号" note="九档，最小 12px；中文用 Noto Sans SC，数字用 IBM Plex Mono，都不动。">
+    <Section title="字号" note="九档，最小 12px；中文用离线 Noto Sans SC，数字用 IBM Plex Mono 等宽对齐。">
       <div>
         {SIZES.map(([name, px]) => <div key={name} className="ds__type">
           <code>--fnd-size-{name} · {px}px</code>
@@ -165,7 +198,7 @@ export function DesignSystem() {
       </div>
     </Section>
 
-    <Section title="圆角、阴影与间距" note="圆角四档；阴影三档，带午夜蓝色调；间距 4px 网格。">
+    <Section title="圆角、阴影与间距" note="BoardUI 柔和层次与 4px 间距网格。">
       <div className="ds__ladder">
         {['mark', 'control', 'container', 'pill'].map((name) => <div key={name}>
           <span className="ds__shape" style={{ borderRadius: `var(--fnd-radius-${name})` }} />--fnd-radius-{name}
@@ -181,7 +214,7 @@ export function DesignSystem() {
       </div>
     </Section>
 
-    <Section title="按钮" note="状态用 data-preview 钉住，不用鼠标就能看到悬停、焦点和按下。">
+    <Section title="按钮" note="BoardUI 三段式渐变主按钮 + 按压缩放动效，状态用 data-preview 钉住。">
       <div className="ds__card">
         <table className="ds__matrix">
           <thead><tr><th />{STATES.map((state) => <th key={state} scope="col">{state}</th>)}</tr></thead>
@@ -189,7 +222,7 @@ export function DesignSystem() {
             {(['default', 'outline', 'secondary', 'ghost', 'destructive', 'link'] as const).map((variant) => <tr key={variant}>
               <th scope="row">{variant}</th>
               {STATES.map((state) => <td key={state}>
-                <Button variant={variant} {...pin(state)}>{variant === 'destructive' ? <Trash2 size={14} aria-hidden /> : null}保存</Button>
+                <Button variant={variant} {...pin(state)}>{variant === 'destructive' ? <RiDeleteBinLine size={14} aria-hidden /> : null}保存</Button>
               </td>)}
             </tr>)}
             <tr>
@@ -199,19 +232,41 @@ export function DesignSystem() {
           </tbody>
         </table>
         <div className="ds__row">
-          <Button><Plus size={14} aria-hidden />新建任务</Button>
-          <Button variant="outline" size="sm"><FileDown size={14} aria-hidden />导出</Button>
-          <Button variant="ghost" size="icon" aria-label="打开日期"><CalendarDays size={16} aria-hidden /></Button>
+          <Button><RiAddLine size={14} aria-hidden />新建任务</Button>
+          <Button variant="outline" size="sm"><RiDownload2Line size={14} aria-hidden />导出</Button>
+          <Button variant="ghost" size="icon" aria-label="打开日期"><RiCalendarLine size={16} aria-hidden /></Button>
           <Button variant="outline" size="chip" aria-pressed="true">已选 chip</Button>
           <Badge>当前版</Badge><Badge variant="secondary">示例</Badge><Badge variant="destructive">3 处不一致</Badge>
+          <Kbd>⌘K</Kbd>
         </div>
+      </div>
+    </Section>
+
+    <Section title="BoardUI 原生控件与动效" note="React Aria 驱动的分段切换、进度条、以及用于对话与长计算的 AI 思考指示器。">
+      <div className="ds__card">
+        <div className="ds__row">
+          <SegmentedControl
+            aria-label="布局模式"
+            selectedKeys={[segment]}
+            onSelectionChange={(keys) => {
+              const first = [...keys][0];
+              if (first) setSegment(String(first));
+            }}
+          >
+            <SegmentedControlItem id="both">同时查看</SegmentedControlItem>
+            <SegmentedControlItem id="chat">对话专注</SegmentedControlItem>
+            <SegmentedControlItem id="results">成果专注</SegmentedControlItem>
+          </SegmentedControl>
+          <AgentThinking label="正在校验月结科目勾稽…" tone="accent" />
+        </div>
+        <ProgressBar label="8 月月结进度" value={68} showValueLabel />
       </div>
     </Section>
 
     <Section title="字段">
       <div className="ds__card">
         <div className="ds__grid">
-          <Field><FieldLabel htmlFor="ds-name">任务名</FieldLabel><Input id="ds-name" defaultValue="华宸物业 8 月月结" /><FieldDescription>会显示在顶栏和成果库。</FieldDescription></Field>
+          <Field><FieldLabel htmlFor="ds-name">任务名</FieldLabel><Input id="ds-name" defaultValue="华宸物业 8 月月结" /><FieldDescription>会显示在侧边栏和成果库。</FieldDescription></Field>
           <Field data-invalid><FieldLabel htmlFor="ds-amount">金额</FieldLabel><Input id="ds-amount" aria-invalid defaultValue="12,3a4" /><FieldError>只能填数字。</FieldError></Field>
           <Field><FieldLabel htmlFor="ds-unit">单位</FieldLabel><NativeSelect id="ds-unit" defaultValue="万元"><NativeSelectOption>元</NativeSelectOption><NativeSelectOption>万元</NativeSelectOption></NativeSelect></Field>
           <Field><FieldLabel htmlFor="ds-off">停用</FieldLabel><Input id="ds-off" disabled defaultValue="读取中…" /></Field>
@@ -230,13 +285,13 @@ export function DesignSystem() {
       <div className="ds__card">
         <Tabs defaultValue="materials">
           <TabsList variant="line"><TabsTrigger value="materials">资料 42</TabsTrigger><TabsTrigger value="results">分析结果 1</TabsTrigger><TabsTrigger value="close">月结</TabsTrigger></TabsList>
-          <TabsContent value="materials"><p className="ds__note">下划线页签：当前页签正文色、字重 600，下面一条金线。</p></TabsContent>
+          <TabsContent value="materials"><p className="ds__note">BoardUI 下划线页签：当前页签正文色、字重 600，底部强调色指示线。</p></TabsContent>
           <TabsContent value="results"><p className="ds__note">分析结果</p></TabsContent>
           <TabsContent value="close"><p className="ds__note">月结</p></TabsContent>
         </Tabs>
         <details className="fnd-disclosure" open><DisclosureSummary>范围与计算</DisclosureSummary><p className="ds__note">原生 details 折叠，展开时箭头转 90°。</p></details>
         <Collapsible>
-          <CollapsibleTrigger asChild><Button variant="ghost" size="sm"><ChevronDown size={14} aria-hidden />Collapsible</Button></CollapsibleTrigger>
+          <CollapsibleTrigger asChild><Button variant="ghost" size="sm"><RiArrowDownSLine size={14} aria-hidden />Collapsible</Button></CollapsibleTrigger>
           <CollapsibleContent><p className="ds__note">只在需要受控开合时用。</p></CollapsibleContent>
         </Collapsible>
         <Empty><EmptyHeader><EmptyTitle>还没有文稿</EmptyTitle><EmptyDescription>计算完成后，让助手起草一份。</EmptyDescription></EmptyHeader><EmptyContent><Button variant="outline">让助手起草</Button></EmptyContent></Empty>
@@ -244,11 +299,11 @@ export function DesignSystem() {
       </div>
     </Section>
 
-    <Section title="浮层" note="菜单和弹层用 shadow-md，确认对话框用 shadow-lg。">
+    <Section title="浮层" note="菜单和弹层使用 BoardUI 柔焦入场与 shadow-dropdown，确认对话框使用 shadow-modal。">
       <div className="ds__card">
         <div className="ds__row">
           <Popover>
-            <PopoverTrigger asChild><Button variant="outline"><CalendarDays size={14} aria-hidden />截至日</Button></PopoverTrigger>
+            <PopoverTrigger asChild><Button variant="outline"><RiCalendarLine size={14} aria-hidden />截至日</Button></PopoverTrigger>
             <PopoverContent className="fnd-date-picker__popover" aria-label="截至日选择"><Calendar mode="single" required selected={day} defaultMonth={day} onSelect={setDay} /></PopoverContent>
           </Popover>
           <DropdownMenu>
@@ -276,7 +331,7 @@ export function DesignSystem() {
       </div>
     </Section>
 
-    <Section title="图表" note="手写 SVG，不用图表库。颜色跟主题走，数字用 IBM Plex Mono，负数括号暗红，不用金色。数据是示意，不是计算结果。">
+    <Section title="图表" note="手写 SVG，不用图表库。颜色跟主题走，数字用 IBM Plex Mono，负数括号暗红。数据是示意，不是计算结果。">
       <div className="ds__charts">
         <div><h3>迷你折线</h3><p className="ds__note">缺值和口径变化处断开，最后一点加圆点。</p>
           <Sparkline title="海口当期收缴率" points={CITY_SERIES[0].points} /></div>
@@ -300,10 +355,10 @@ export function DesignSystem() {
 
     <Section title="该做与不该做">
       <div className="ds__dodont">
-        <div data-kind="do"><strong>该做：金色只标位置</strong><Tabs defaultValue="a"><TabsList variant="line"><TabsTrigger value="a">资料</TabsTrigger><TabsTrigger value="b">结果</TabsTrigger></TabsList></Tabs></div>
-        <div data-kind="dont"><strong>不该做：警示用金色</strong><span style={{ color: 'var(--fnd-selected)' }}>3 处不一致</span></div>
-        <div data-kind="do"><strong>该做：画布上的卡片用细线加 shadow-sm</strong><div className="ds__card">KPI 卡</div></div>
-        <div data-kind="dont"><strong>不该做：主按钮做成通栏或胶囊</strong><Button className="w-full rounded-full">提交</Button></div>
+        <div data-kind="do"><strong>该做：强调色只标位置与主动作</strong><Tabs defaultValue="a"><TabsList variant="line"><TabsTrigger value="a">资料</TabsTrigger><TabsTrigger value="b">结果</TabsTrigger></TabsList></Tabs></div>
+        <div data-kind="dont"><strong>不该做：警示用强调色</strong><span style={{ color: 'var(--fnd-selected)' }}>3 处不一致</span></div>
+        <div data-kind="do"><strong>该做：画布上的卡片用细线加柔和圆角</strong><div className="ds__card">KPI 卡</div></div>
+        <div data-kind="dont"><strong>不该做：主按钮做成通栏胶囊</strong><Button className="w-full rounded-full">提交</Button></div>
       </div>
     </Section>
   </main>;

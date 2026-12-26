@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Ban, ClipboardCopy, Download, Equal, FileSearch, FileSpreadsheet, Hand, ListPlus, PenLine, Plus, Save, Trash2, TriangleAlert } from 'lucide-react';
+import { RiAddLine, RiAlertLine, RiClipboardLine, RiDeleteBinLine, RiDownload2Line, RiEditLine, RiEqualLine, RiFileExcel2Line, RiFileSearchLine, RiHand, RiPlayListAddLine, RiProhibitedLine, RiSave3Line } from '@remixicon/react';
 import { bridge, type AnalysisRun, type Answer, type DatasetSnapshot } from '../../bridge.js';
 import { WaitLoop } from '../../components/WaitLoop.js';
 import { AccountingPeriodInput, SearchableSelect, TextField, type SelectOption } from '../../components/FinancialControls.js';
@@ -102,10 +102,10 @@ function sourceText(source: Record<string, unknown> = {}): string {
 
 /** No copy is made of a workbook it would damage, so its 「将写入」 rows are hers to fill in. */
 function StatusBadge({ row, copied }: { row: PlanRow; copied: boolean }) {
-  if (row.status === 'write' && !copied) return <Badge variant="outline"><Hand size={12} aria-hidden />需手工填写</Badge>;
-  if (row.status === 'write') return <Badge variant="outline"><PenLine size={12} aria-hidden />将写入</Badge>;
-  if (row.status === 'unchanged') return <Badge variant="secondary"><Equal size={12} aria-hidden />无变化</Badge>;
-  return <Badge variant="destructive"><Ban size={12} aria-hidden />不写入</Badge>;
+  if (row.status === 'write' && !copied) return <Badge variant="outline"><RiHand size={12} aria-hidden />需手工填写</Badge>;
+  if (row.status === 'write') return <Badge variant="outline"><RiEditLine size={12} aria-hidden />将写入</Badge>;
+  if (row.status === 'unchanged') return <Badge variant="secondary"><RiEqualLine size={12} aria-hidden />无变化</Badge>;
+  return <Badge variant="destructive"><RiProhibitedLine size={12} aria-hidden />不写入</Badge>;
 }
 
 /**
@@ -275,40 +275,40 @@ export function RollforwardPanel({ taskId, datasets, runs, busy, onApplied }: {
               <TextField label="说明（可选）" ariaLabel={`第 ${n} 行说明`} value={row.note} onChange={(note) => update(row.key, { note })} />
             </>}
             <Button variant="ghost" size="icon" type="button" aria-label={`删除第 ${n} 行`} title="删除这一行" disabled={rows.length === 1}
-              onClick={() => setRows((current) => current.filter((item) => item.key !== row.key))}><Trash2 size={14} aria-hidden /></Button>
+              onClick={() => setRows((current) => current.filter((item) => item.key !== row.key))}><RiDeleteBinLine size={14} aria-hidden /></Button>
             {row.target.trim() && gaps[index] ? <p className="analysis-rollforward-gap">{gaps[index]}</p> : null}
           </li>;
         })}
       </ol>
     </fieldset>
     <div className="analysis-actions">
-      <Button variant="outline" type="button" disabled={locked || rows.length >= 2000} onClick={() => add()}><Plus size={14} aria-hidden />添加一行</Button>
-      <Button variant="outline" type="button" disabled={locked || !datasetId || !periodReady || incomplete.length > 0} onClick={preview}><FileSearch size={14} aria-hidden />预览</Button>
+      <Button variant="outline" type="button" disabled={locked || rows.length >= 2000} onClick={() => add()}><RiAddLine size={14} aria-hidden />添加一行</Button>
+      <Button variant="outline" type="button" disabled={locked || !datasetId || !periodReady || incomplete.length > 0} onClick={preview}><RiFileSearchLine size={14} aria-hidden />预览</Button>
       <Button type="button" disabled={locked || !plan?.plan_id || plan.workbook_supported === false || !counts.write || Boolean(applied)} onClick={apply}>
-        <FileSpreadsheet size={14} aria-hidden />生成下月副本</Button>
+        <RiFileExcel2Line size={14} aria-hidden />生成下月副本</Button>
       {running && <span role="status" className="analysis-note"><WaitLoop />{running}</span>}
     </div>
     {incomplete.length > 0 && <p className="analysis-note">还有 {incomplete.length} 行没填完（第 {incomplete.join('、')} 行），填完才能预览。</p>}
     {!datasetId || !periodReady ? <p className="analysis-note">先选上月套表、填新月份，再预览。</p> : null}
 
     {plan && plan.workbook_supported === false && <div className="analysis-rollforward-warning" role="note">
-      <TriangleAlert size={16} aria-hidden />
+      <RiAlertLine size={16} aria-hidden />
       <div><p>这本工作簿含有{features.join('、') || '复制时会丢失的内容'}，复制后会丢失，所以不会生成副本。下面是按映射整理的清单，请在 Excel 里手工更新。</p>
         <Button variant="outline" size="sm" type="button" disabled={locked} onClick={() => copy(plan.change_log?.tsv, '已复制清单，可直接粘贴到 Excel。')}>
-          <ClipboardCopy size={14} aria-hidden />复制清单</Button></div>
+          <RiClipboardLine size={14} aria-hidden />复制清单</Button></div>
     </div>}
     {plan && unmappedTitles.length > 0 && <div className="analysis-rollforward-warning" role="note">
-      <TriangleAlert size={16} aria-hidden />
+      <RiAlertLine size={16} aria-hidden />
       <div><p>这些单元格看起来还写着别的月份，副本会原样保留：{unmappedTitles.map((hint) => `${hint.target}「${hint.text}」`).join('；')}。</p>
-        <Button variant="outline" size="sm" type="button" disabled={locked} onClick={addTitles}><ListPlus size={14} aria-hidden />加到映射</Button></div>
+        <Button variant="outline" size="sm" type="button" disabled={locked} onClick={addTitles}><RiPlayListAddLine size={14} aria-hidden />加到映射</Button></div>
     </div>}
     {plan && <div className="fnd-tablewrap" tabIndex={0} role="region" aria-label="滚动预览">
       <table className="fnd-table analysis-table analysis-rollforward-table">
         <caption>
           <span className="analysis-rollforward-counts">
-            <span>{copied ? <PenLine size={13} aria-hidden /> : <Hand size={13} aria-hidden />}{writeWord} {counts.write}</span>
-            <span><Ban size={13} aria-hidden />不写入 {counts.blocked}</span>
-            <span><Equal size={13} aria-hidden />无变化 {counts.unchanged}</span>
+            <span>{copied ? <RiEditLine size={13} aria-hidden /> : <RiHand size={13} aria-hidden />}{writeWord} {counts.write}</span>
+            <span><RiProhibitedLine size={13} aria-hidden />不写入 {counts.blocked}</span>
+            <span><RiEqualLine size={13} aria-hidden />无变化 {counts.unchanged}</span>
           </span>
         </caption>
         <thead><tr><th scope="col">目标单元格</th><th scope="col">状态</th><th scope="col">原值</th><th scope="col">新值</th><th scope="col">来源</th></tr></thead>
@@ -324,13 +324,13 @@ export function RollforwardPanel({ taskId, datasets, runs, busy, onApplied }: {
     </div>}
     {plan?.plan_id && <div className="analysis-actions">
       <TextField label="模板名称" value={templateName} placeholder="例如 华东月度套表" onChange={setTemplateName} />
-      <Button variant="outline" type="button" disabled={locked || !templateName.trim()} onClick={saveTemplate}><Save size={14} aria-hidden />存为下月模板</Button>
+      <Button variant="outline" type="button" disabled={locked || !templateName.trim()} onClick={saveTemplate}><RiSave3Line size={14} aria-hidden />存为下月模板</Button>
     </div>}
     {applied && <div className="analysis-actions">
       {bridge()?.rollforwardExport && <Button size="sm" type="button" disabled={locked} onClick={exportCopy}>
-        <Download size={14} aria-hidden />导出下月副本</Button>}
+        <RiDownload2Line size={14} aria-hidden />导出下月副本</Button>}
       <Button variant="outline" size="sm" type="button" disabled={locked} onClick={() => copy(applied.change_log?.tsv, '已复制变更记录，可直接粘贴到 Excel。')}>
-        <ClipboardCopy size={14} aria-hidden />复制变更记录</Button>
+        <RiClipboardLine size={14} aria-hidden />复制变更记录</Button>
       <Button variant="outline" size="sm" type="button" disabled={locked} onClick={() => copy(applied.change_log?.markdown, '已复制为文字，可粘贴到邮件或文档。')}>复制为文字</Button>
     </div>}
     {message && <p role="status" className="analysis-message">{message}</p>}

@@ -832,8 +832,15 @@ export function registerIpc(
   ipcMain.handle(CHANNELS.preferencesSet, (_e, raw: unknown) =>
     answer(async () => {
       if (!appearance) throw new Error('settings are not available in this build');
-      return writePreferences(appearance.folder(), preferencesPatchOf(raw));
+      const saved = writePreferences(appearance.folder(), preferencesPatchOf(raw));
+      panes?.host.applyAccent?.(saved.accent);
+      return saved;
     }));
+  if (appearance && panes) {
+    try {
+      panes.host.applyAccent?.(readPreferences(appearance.folder()).accent);
+    } catch { /* ignore unreadable initial folder */ }
+  }
   ipcMain.handle(CHANNELS.appInfo, () =>
     answer(async () => ({ version: app.getVersion(), data_folder: binding.varRoot })));
   ipcMain.handle(CHANNELS.appRevealData, () =>

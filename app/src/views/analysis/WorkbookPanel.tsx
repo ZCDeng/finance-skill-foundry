@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { FileSpreadsheet } from 'lucide-react';
+import { RiFileExcel2Line } from '@remixicon/react';
 import { bridge, type AnalysisRun, type DatasetSnapshot } from '../../bridge.js';
 import { Table, textValue } from './presentation.js';
 import { WaitLoop } from '../../components/WaitLoop.js';
@@ -159,7 +159,7 @@ export function WorkbookPanel({ taskId, datasets, runs, busy, contextId }: { tas
     </div></details></fieldset>
     <p className="analysis-note">绑定基准由绑定记录保存；读取和写回预览使用当前选择的目标资料。</p>
     <div className="analysis-actions">
-      <Button variant="outline" type="button" disabled={locked || !datasetId} onClick={() => track('正在检查工作簿结构…', inspect)}><FileSpreadsheet size={14} aria-hidden />检查结构</Button>
+      <Button variant="outline" type="button" disabled={locked || !datasetId} onClick={() => track('正在检查工作簿结构…', inspect)}><RiFileExcel2Line size={14} aria-hidden />检查结构</Button>
       <Button variant="outline" type="button" disabled={locked || !datasetId || (sourceKind === 'range' ? !sheet || !range : !sourceName)} onClick={() => track('正在保存绑定…', bind)}>保存绑定</Button>
       <Button variant="outline" type="button" disabled={locked || !bindingId || !contextId} onClick={() => track('正在按圈选生成开票口径修订…', circleSelect)}>改成开票口径</Button>
       <Button variant="outline" type="button" disabled={locked || !bindingId} onClick={() => track('正在读取绑定区域…', read)}>读取区域</Button>

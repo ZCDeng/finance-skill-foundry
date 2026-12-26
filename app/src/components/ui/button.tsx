@@ -1,76 +1,79 @@
 import type { ComponentProps } from 'react';
 import { cva, type VariantProps } from 'class-variance-authority';
-import { Slot } from 'radix-ui';
 
-import { cn } from '@/lib/utils.js';
+import { cx } from '@/utils/cx.js';
+import { Slot } from '@/components/boardui/foundations/slot.js';
 
 const buttonVariants = cva(
   [
-    'inline-flex shrink-0 items-center justify-center gap-2',
-    'rounded-[var(--fnd-radius-control)] text-[length:var(--fnd-size-body)] leading-none whitespace-nowrap',
-    'cursor-pointer transition-[border-color,background-color,color,opacity] duration-(--fnd-duration) ease-(--fnd-easing)',
-    'disabled:cursor-default disabled:pointer-events-none',
+    'inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap overflow-hidden',
+    'font-sans select-none cursor-pointer button-press-motion',
+    'rounded-2lg text-body-medium leading-none',
+    'outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-border-focus-ring',
+    'disabled:cursor-not-allowed disabled:pointer-events-none',
     'aria-busy:cursor-progress',
     '[&_svg]:pointer-events-none [&_svg]:shrink-0',
   ].join(' '),
   {
     variants: {
       variant: {
-        default:
-          'border-0 bg-primary text-primary-foreground enabled:active:opacity-[0.88] disabled:opacity-40',
+        default: [
+          'border-0 bg-button-primary text-text-white shadow-xs',
+          'disabled:text-button-primary-disabled-foreground disabled:shadow-none',
+        ].join(' '),
         outline: [
-          'border border-border bg-transparent text-foreground',
-          'enabled:hover:not-focus-visible:border-[var(--fnd-line-hover)] enabled:hover:bg-[var(--fnd-surface-strong)]',
-          'enabled:active:bg-[var(--fnd-selection-surface)]',
-          'disabled:opacity-55',
+          'border border-border-button-default bg-background-primary-default text-text-primary shadow-xs',
+          'enabled:hover:bg-background-primary-hover enabled:hover:border-border-button-hover',
+          'enabled:active:bg-background-primary-active enabled:active:border-border-button-active',
+          'disabled:bg-background-primary-disabled disabled:border-border-button-default disabled:text-text-tertiary disabled:shadow-none',
         ].join(' '),
         destructive: [
-          'border border-[var(--fnd-warning-line)] bg-transparent text-[var(--fnd-warning)]',
+          'border border-[var(--fnd-warning-line)] bg-background-primary-default text-[var(--fnd-warning)] shadow-xs',
           'enabled:hover:bg-[var(--fnd-warning-fill)]',
-          'disabled:opacity-55',
+          'disabled:opacity-50 disabled:shadow-none',
+        ].join(' '),
+        danger: [
+          'border-0 bg-button-danger text-text-white shadow-xs',
+          'disabled:text-foreground-disabled-danger disabled:shadow-none',
         ].join(' '),
         ghost: [
-          'border-0 bg-transparent text-[var(--fnd-muted)]',
-          'enabled:hover:bg-[var(--fnd-surface-strong)] enabled:hover:text-foreground',
-          'enabled:active:bg-[var(--fnd-selection-surface)]',
-          'aria-pressed:bg-[var(--fnd-selection-surface)] aria-pressed:text-foreground',
-          'data-[state=open]:bg-[var(--fnd-selection-surface)] data-[state=open]:text-foreground',
+          'border-0 bg-transparent text-text-secondary',
+          'enabled:hover:bg-background-secondary-hover enabled:hover:text-text-primary',
+          'enabled:active:bg-background-tertiary-default',
+          'aria-pressed:bg-background-tertiary-default aria-pressed:text-text-primary',
+          'data-[state=open]:bg-background-tertiary-default data-[state=open]:text-text-primary',
           'disabled:opacity-45',
         ].join(' '),
         link: [
-          'h-auto self-start border-0 bg-transparent p-0 text-[var(--fnd-muted)] underline decoration-[var(--fnd-line)] underline-offset-4',
-          'enabled:hover:text-foreground enabled:hover:no-underline',
+          'h-auto self-start border-0 bg-transparent p-0 text-accent-text underline decoration-accent-500/40 underline-offset-4',
+          'enabled:hover:decoration-accent-500',
           'disabled:opacity-55',
         ].join(' '),
         secondary: [
-          'border-0 bg-secondary text-secondary-foreground',
-          'enabled:hover:bg-[var(--fnd-selection-surface)]',
+          'border border-transparent bg-background-secondary-default text-text-primary',
+          'enabled:hover:bg-background-secondary-hover',
+          'enabled:active:bg-background-tertiary-default',
           'disabled:opacity-55',
         ].join(' '),
       },
       size: {
-        default: 'h-[var(--fnd-button-height)] px-3.5',
-        sm: 'h-8 px-2.5',
-        lg: 'h-[var(--fnd-button-height)] px-3.5',
-        icon: 'size-8 rounded-[var(--fnd-radius-mark)] p-0',
-        // A clickable chip (result period tabs, period shortcuts, candidate values): DESIGN.md 按钮与字段.
-        // The focus ring stands 1px off the edge so a selected chip keeps its ink edge while focused.
-        chip: 'h-7 rounded-[var(--fnd-radius-pill)] px-2.5 text-[length:var(--fnd-size-label)] focus-visible:outline-offset-1',
+        default: 'h-9 px-3',
+        sm: 'h-8 rounded-lg px-2.5 text-body-2-medium',
+        lg: 'h-10 px-4',
+        icon: 'size-8 rounded-lg p-0',
+        chip: 'h-7 rounded-[var(--fnd-radius-pill)] px-2.5 text-[length:var(--fnd-size-label)] font-medium focus-visible:outline-offset-1',
       },
     },
     compoundVariants: [
       {
-        // Selected reads as an ink edge on the selection surface, never the solid primary or the gold.
         variant: 'outline',
         size: 'chip',
-        // The hover lines repeat the outline hover's own modifier chain behind aria-*, so they outrank that hover
-        // (one attribute more) and a selected chip stays selected under the pointer. Written out in full for the
-        // Tailwind scanner.
         className: [
-          'aria-pressed:border-[var(--fnd-ink)] aria-pressed:bg-[var(--fnd-selection-surface)] aria-pressed:text-foreground',
-          'aria-pressed:enabled:hover:not-focus-visible:border-[var(--fnd-ink)] aria-pressed:enabled:hover:bg-[var(--fnd-selection-surface)]',
-          'aria-selected:border-[var(--fnd-ink)] aria-selected:bg-[var(--fnd-selection-surface)] aria-selected:text-foreground',
-          'aria-selected:enabled:hover:not-focus-visible:border-[var(--fnd-ink)] aria-selected:enabled:hover:bg-[var(--fnd-selection-surface)]',
+          'shadow-none',
+          'aria-pressed:border-[var(--fnd-ink)] aria-pressed:bg-[var(--fnd-selection-surface)] aria-pressed:text-[var(--fnd-ink)]',
+          'aria-pressed:enabled:hover:border-[var(--fnd-ink)] aria-pressed:enabled:hover:bg-[var(--fnd-selection-surface)]',
+          'aria-selected:border-[var(--fnd-ink)] aria-selected:bg-[var(--fnd-selection-surface)] aria-selected:text-[var(--fnd-ink)]',
+          'aria-selected:enabled:hover:border-[var(--fnd-ink)] aria-selected:enabled:hover:bg-[var(--fnd-selection-surface)]',
         ].join(' '),
       },
     ],
@@ -91,13 +94,18 @@ function Button({
   VariantProps<typeof buttonVariants> & {
     asChild?: boolean;
   }) {
-  const Comp = asChild ? Slot.Root : 'button';
+  const classes = cx(buttonVariants({ variant, size }), variant === 'link' && 'h-auto p-0', className);
+  if (asChild) {
+    return (
+      <Slot data-slot="button" data-variant={variant} data-size={size} className={classes} {...props} />
+    );
+  }
   return (
-    <Comp
+    <button
       data-slot="button"
       data-variant={variant}
       data-size={size}
-      className={cn(buttonVariants({ variant, size }), variant === 'link' && 'h-auto p-0', className)}
+      className={classes}
       {...props}
     />
   );

@@ -1,4 +1,4 @@
-import { Sheet } from 'lucide-react';
+import { RiTable2 } from '@remixicon/react';
 import { type FormEvent, useEffect, useState } from 'react';
 import { bridge, type DatasetSnapshot } from '../../bridge.js';
 import { Button } from '../../components/ui/button.js';
@@ -8,11 +8,11 @@ import { WorkbookBrowser } from './WorkbookBrowser.js';
 import { Loading, SkeletonRows } from '../../components/Loading.js';
 import { SectionIcon } from '../../components/SectionIcon.js';
 
-type Sheet = { dataset: DatasetSnapshot; name: string; rows: number; columns: number };
+type RiTable2 = { dataset: DatasetSnapshot; name: string; rows: number; columns: number };
 export function WorkbookOverview({ taskId, datasets }: { taskId: string; datasets: DatasetSnapshot[] }) {
   const workbooks = datasets.filter((dataset) => dataset.kind === 'workbook');
   const signature = JSON.stringify(workbooks.map((dataset) => [dataset.id, dataset.source_hash]));
-  const [sheets, setSheets] = useState<Sheet[]>([]);
+  const [sheets, setSheets] = useState<RiTable2[]>([]);
   const [selection, setSelection] = useState('');
   const [jumpText, setJumpText] = useState('');
   const [jumpRange, setJumpRange] = useState('A1:L40');
@@ -62,7 +62,7 @@ export function WorkbookOverview({ taskId, datasets }: { taskId: string; dataset
     setJumpRange(range);
   }
   return <section className="analysis-workbook-overview" aria-label="工作簿总览">
-    <h3><SectionIcon icon={Sheet} segment="close" />工作簿总览 · {workbooks.length} 本 · {sheets.length} 张工作表</h3>
+    <h3><SectionIcon icon={RiTable2} segment="close" />工作簿总览 · {workbooks.length} 本 · {sheets.length} 张工作表</h3>
     <p className="analysis-note">原件已归档，可以直接查阅单元格。</p>
     {loading && (sheets.length ? <p role="status">正在读取工作表目录…</p>
       : <Loading label="正在读取工作表目录…"><SkeletonRows rows={5} /></Loading>)}
@@ -82,4 +82,4 @@ export function WorkbookOverview({ taskId, datasets }: { taskId: string; dataset
       initialSheet={selected.name} initialRange={jumpRange} showSheetPicker={false} />}
   </section>;
 }
-const sheetKey = (sheet: Sheet) => JSON.stringify([sheet.dataset.id, sheet.name]);
+const sheetKey = (sheet: RiTable2) => JSON.stringify([sheet.dataset.id, sheet.name]);

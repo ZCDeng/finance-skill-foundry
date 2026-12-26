@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from 'react';
-import { CircleCheck, CircleHelp, ListChecks, Scale, TriangleAlert } from 'lucide-react';
+import { RiAlertLine, RiCheckboxCircleLine, RiListCheck2, RiQuestionLine, RiScales3Line } from '@remixicon/react';
 import { bridge, type Answer } from '../../bridge.js';
 import { Button } from '../../components/ui/button.js';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs.js';
@@ -39,10 +39,10 @@ export interface ReportReviewPdf {
 
 const CLOSING_NOTE = '复核只比对数字，不判断表述是否恰当，也不代表报告可以对外发送。';
 const TABS = [
-  { id: 'mismatch', label: '不一致', statuses: ['mismatch'], Icon: TriangleAlert },
-  { id: 'scaled', label: '疑似单位换算', statuses: ['match_scaled'], Icon: Scale },
-  { id: 'review', label: '需人工核对', statuses: ['needs_review'], Icon: CircleHelp },
-  { id: 'match', label: '一致', statuses: ['match', 'match_rounded'], Icon: CircleCheck },
+  { id: 'mismatch', label: '不一致', statuses: ['mismatch'], Icon: RiAlertLine },
+  { id: 'scaled', label: '疑似单位换算', statuses: ['match_scaled'], Icon: RiScales3Line },
+  { id: 'review', label: '需人工核对', statuses: ['needs_review'], Icon: RiQuestionLine },
+  { id: 'match', label: '一致', statuses: ['match', 'match_rounded'], Icon: RiCheckboxCircleLine },
 ] as const;
 type TabId = typeof TABS[number]['id'];
 const STATUS_WORDS: Record<string, string> = {
@@ -150,10 +150,10 @@ export function ReportReviewPanel({ taskId, review, pdf }: { taskId: string; rev
     } catch (failure) { setPageError(errorText(failure)); }
   };
   return <section className="analysis-report-review" aria-label="报告数字复核结果">
-    <div className="analysis-section-heading"><h4><ListChecks size={16} aria-hidden />数字复核结果</h4>
+    <div className="analysis-section-heading"><h4><RiListCheck2 size={16} aria-hidden />数字复核结果</h4>
       <HelpLink article="report-review" label="复核外部报告数字" /></div>
     <p className={`analysis-report-review-headline${warn ? ' analysis-report-review-headline--attention' : ''}`} role="status">
-      {warn ? <TriangleAlert size={16} aria-hidden /> : <CircleCheck size={16} aria-hidden />}
+      {warn ? <RiAlertLine size={16} aria-hidden /> : <RiCheckboxCircleLine size={16} aria-hidden />}
       {headline(total, attention, truncated)}
     </p>
     <ul className="analysis-report-review-summary" aria-label="复核结果统计">
@@ -237,7 +237,7 @@ export function ReportReviewAction({ taskId, spec, label, intro, disabled = fals
     <div className="analysis-report-review-intro">
       <p className="analysis-note">{intro}</p>
       <Button variant="outline" type="button" disabled={disabled || running || !spec} onClick={() => void run()}>
-        <ListChecks size={14} aria-hidden />{running ? '正在复核…' : review ? '重新复核' : label}</Button>
+        <RiListCheck2 size={14} aria-hidden />{running ? '正在复核…' : review ? '重新复核' : label}</Button>
     </div>
     {error && <p role="alert" className="analysis-message analysis-message--error">{error}</p>}
     {review && <ReportReviewPanel key={review.id ?? 'review'} taskId={taskId} review={review} pdf={pdf} />}
