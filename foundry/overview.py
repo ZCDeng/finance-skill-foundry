@@ -25,6 +25,12 @@ from typing import Any
 from foundry.errors import FoundryError
 
 COMMANDS = {"overview", "library", "library-detail", "workbook-output-path", "dashboard-snapshot-path"}
+INTERNAL_SNAPSHOT_KINDS = frozenset({"master_map", "billing_rollup"})
+
+
+def _is_internal_snapshot(dataset: dict) -> bool:
+    metadata = dataset.get("metadata")
+    return isinstance(metadata, dict) and metadata.get("kind") in INTERNAL_SNAPSHOT_KINDS
 
 # What a block's blocking items are, in the overview's words; the page groups to-dos by this.
 BLOCK_KIND = {
@@ -198,7 +204,8 @@ def _step_work(runs: list[dict], revisions: list[dict], board: dict, drafts: lis
             "label": str(run.get("question") or questions.get(run.get("analysis_id")) or ""),
         })
     cards = [{"state": card.get("state"), "kind": card.get("kind")} for card in board.get("cards", [])]
-    return {"runs": digests, "cards": cards, "drafts": len(drafts), "datasets": len(datasets)}
+    visible_datasets = [dataset for dataset in datasets if not _is_internal_snapshot(dataset)]
+    return {"runs": digests, "cards": cards, "drafts": len(drafts), "datasets": len(visible_datasets)}
 
 
 def _health_overview(finance) -> dict | None:

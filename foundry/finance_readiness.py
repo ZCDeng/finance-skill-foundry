@@ -52,6 +52,13 @@ _UNIT_IN_TITLE = re.compile(r"(?:金额)?单位[:：\s]*([万亿]?元)")
 _LEAK_RE = re.compile(r"(?i)(/Users/|/home/|/tmp/|[A-Z]:\\|\\\\|file://|https?://|wss?://|localhost|\d{1,3}(?:\.\d{1,3}){3})")
 SILENT_PERIOD = "本月"
 AMOUNT_EXTRA = ("借方", "贷方")
+INTERNAL_SNAPSHOT_KINDS = frozenset({"master_map", "billing_rollup"})
+
+
+def _is_internal_snapshot(dataset: dict) -> bool:
+    """System-generated snapshots (项目对照表 / 收费汇总) are not uploaded close packs."""
+    metadata = dataset.get("metadata")
+    return isinstance(metadata, dict) and metadata.get("kind") in INTERNAL_SNAPSHOT_KINDS
 
 
 def build_readiness_report(store, spec: dict | None = None) -> dict[str, Any]:
@@ -286,7 +293,7 @@ def _authorized_tables(store, diagnostics: list[dict]):
             # the exception text never reaches the report.
             diagnostics.append(_diag("error", "dataset_unreadable", "dataset snapshot could not be read"))
             continue
-        if dataset.get("kind") == "background":
+        if dataset.get("kind") == "background" or _is_internal_snapshot(dataset):
             continue
         structure = store.dataset_structure_state(record["id"])
         states[record["id"]] = structure
@@ -491,7 +498,7 @@ def _snapshot_period(dataset: dict) -> str:
     """A file's period as the readiness report reads it (column, then confirmed title hint, then title words),
     else the period its source refresh was for. A workbook's own sheets are not re-read here."""
     period = ""
-    if not _is_workbook_shell(dataset) and dataset.get("kind") != "background":
+    if not _is_workbook_shell(dataset) and dataset.get("kind") != "background" and not _is_internal_snapshot(dataset):
         rows = list(dataset.get("rows") or [])
         period = _probe(_headers_of(dataset, rows), rows, sheet="", hints=_declared_hints(dataset))["period"]
     refresh = _refresh_scope(dataset).get("period")

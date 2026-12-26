@@ -133,6 +133,17 @@ def _json_spec(args, label):
 
 
 MAX_SPEC_FILE_BYTES = 32 * 1024 * 1024
+RESERVED_DATASET_KINDS = frozenset({"master_map", "billing_rollup"})
+
+
+def _reject_reserved_dataset_kind(metadata: dict | None) -> None:
+    if not isinstance(metadata, dict):
+        return
+    kind = metadata.get("kind")
+    if isinstance(kind, str) and kind.strip().casefold() in RESERVED_DATASET_KINDS:
+        raise FoundryError(
+            f"metadata.kind={kind.strip()!r} 为系统保留类型（项目对照表快照/收费汇总），只能由系统确认或生成，不能手动上传或伪造"
+        )
 
 
 def _bound(context, bindings):
@@ -385,10 +396,12 @@ def dispatch(args) -> bool:
                 raise FoundryError(
                     "child sessions cannot add snapshots beyond their inherited context; return the output to the parent session"
                 )
+        metadata = _json(args.meta, "metadata")
+        _reject_reserved_dataset_kind(metadata)
         result = service.add_dataset(
             _uploaded_path(context, args.path),
             name=args.name,
-            metadata=_json(args.meta, "metadata"),
+            metadata=metadata,
             allow_duplicate=getattr(args, "allow_duplicate", False),
             allowed=_ceiling(context),
         )
