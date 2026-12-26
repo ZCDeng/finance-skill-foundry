@@ -231,6 +231,8 @@ def recipe_of(source, run: dict, *, elsewhere: bool) -> dict:
         }
         if revision["operation"] == "scenario":
             scenario = source._read("scenarios", revision["finance_spec"]["scenario_id"])
+            if scenario["kind"] == "contract_to_cash":
+                raise NotRerun("合同到收款按统计日与已确认的对照表计算，换资料后请在「合同到收款」里核对对照表并重算")
             if scenario["kind"] not in RERUN_SCENARIOS or scenario.get("actual_cutoff"):
                 raise NotRerun("这类结果按截止日计算，换资料要你重新指定截止日")
             recipe["scenario"] = {"kind": scenario["kind"], "label": scenario["label"], "inputs": scenario["inputs"]}

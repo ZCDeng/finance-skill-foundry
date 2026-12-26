@@ -55,7 +55,9 @@ WORKBOOK_SHELL_MESSAGE = (
     "so the finance engine has no rows to read; check finance_readiness, confirm the sheet with "
     "structure_proposal_list and structure_proposal_confirm, then bind the confirmed table"
 )
-SCENARIO_KINDS = frozenset({"receivables_aging", "cash_13_weeks", "driver_model", "collection_health", "transaction_review"})
+SCENARIO_KINDS = frozenset({
+    "receivables_aging", "cash_13_weeks", "driver_model", "collection_health", "transaction_review", "contract_to_cash",
+})
 
 COLLECTIONS = {
     "contexts",
@@ -495,7 +497,7 @@ class FinanceStore:
                 **identity,
                 "profile_gap": profile_gap(self, context, identity.get("required_profile_fields") or ())}
 
-    def _normalize(self, context):
+    def _normalize(self, context, extra_names=None):
         self._authorize(context["bindings"])
         account_map = (
             self._read("account_maps", context["account_map_id"])
@@ -509,7 +511,12 @@ class FinanceStore:
             "movement_checks": [],
         }
         from foundry.finance_readiness import _is_workbook_shell
+        from foundry.finance_model import available_fields, resolve_extra_fields
 
+        extra_names = list(extra_names or [])
+        answered: dict[str, list[str]] = {name: [] for name in extra_names}
+        unanswered: dict[str, list[str]] = {name: [] for name in extra_names}
+        offered: list[str] = []
         for alias, dataset_id in context["bindings"].items():
             dataset = self.analysis.read_dataset(dataset_id)
             if _is_workbook_shell(dataset):
@@ -523,14 +530,51 @@ class FinanceStore:
                     "alias": alias,
                 })
                 continue
+            policy = context.get("policies", {}).get(alias, {})
+            extras = resolve_extra_fields(dataset, policy, extra_names) if extra_names else {}
+            for name in extra_names:
+                (answered if name in extras else unanswered)[name].append(alias)
+            if extra_names:
+                offered.extend(field for field in available_fields(dataset) if field not in offered)
             result = normalize_finance_dataset(
                 dataset,
                 context.get("scopes", {}).get(alias, {}),
                 account_map,
-                context.get("policies", {}).get(alias, {}),
+                policy,
+                extras,
             )
+            for name in extras:
+                blank = sum(1 for row in result.get("rows", []) if row.get(name) is None)
+                if blank:
+                    combined["diagnostics"].append({
+                        "severity": "warning",
+                        "code": "dimension_values_blank",
+                        "field": name,
+                        "alias": alias,
+                        "blank_rows": blank,
+                        "message": f"{alias} 有 {blank} 行的「{name}」为空，这些行归在空值一组。",
+                    })
             for key in combined:
                 combined[key].extend(result.get(key, []))
+        # Grouping by a field no bound table has used to fold every row into one group under
+        # a blank key, with the run still green. That is now an error naming what exists.
+        missing = [name for name in extra_names if not answered[name]]
+        if missing:
+            shown = "、".join(offered[:40]) or "（无）"
+            raise FoundryError(
+                f"field_not_found: 绑定的资料里都没有「{'」「'.join(missing)}」这一列，不能按它分组或筛选。"
+                f"可用的列：{shown}。也可以在上下文 policies 的 field_map 里声明，如 {{\"project\": [\"项目名称\"]}}。"
+            )
+        for name in extra_names:
+            if unanswered[name]:
+                combined["diagnostics"].append({
+                    "severity": "warning",
+                    "code": "dimension_partially_available",
+                    "field": name,
+                    "aliases": unanswered[name],
+                    "message": f"「{name}」只在部分资料里有；{', '.join(unanswered[name])} 的行归在空值一组。",
+                })
+        combined["extra_fields"] = [name for name in extra_names if answered[name]]
         return combined
 
     def save_metric_definition(self, spec):
@@ -628,7 +672,8 @@ class FinanceStore:
         kind = spec.get("kind", (parent or {}).get("kind"))
         if kind not in SCENARIO_KINDS:
             raise FoundryError(
-                "scenario kind must be receivables_aging, cash_13_weeks, driver_model, collection_health or transaction_review"
+                "scenario kind must be receivables_aging, cash_13_weeks, driver_model, "
+                "collection_health, transaction_review or contract_to_cash"
             )
         label = _safe_text(
             spec.get("label", "财务情景"), "scenario label", required=True, maximum=200
@@ -662,6 +707,7 @@ class FinanceStore:
             parent_input_hash=parent["input_hash"] if parent else None,
             diff=diff,
             actual_cutoff=inputs.get("actual_cutoff", inputs.get("as_of")),
+            confirmed_by_manager=bool(self.actor == "manager" and not self.session_id),
         )
 
     def run_scenario(self, spec):
@@ -676,6 +722,176 @@ class FinanceStore:
             require_runtime_requirements(self, scenario, context)
         revision = self._save_revision(context, "scenario", spec)
         return self.run_revision(revision)
+
+    def contract_to_cash_run(self, spec):
+        """Run contract_to_cash in one call: check confirmed map & registered rollup, save context/scenario, run.
+
+        Never generates a billing rollup itself (the manager generates rollups in Step 5). Rules are
+        only marked manager-confirmed when called from the manager window without a session.
+        """
+        from foundry.contract_to_cash import MEASURES, RULES
+
+        if not isinstance(spec, dict):
+            raise FoundryError("contract_to_cash_run spec must be an object")
+        is_manager_window = self.actor == "manager" and not self.session_id
+        bindings = dict(spec.get("bindings") or {})
+        contracts = dict(spec.get("contracts") or {}) if isinstance(spec.get("contracts"), dict) else {}
+        if not contracts:
+            raise FoundryError("contract_to_cash_run requires contracts")
+        if contracts.get("dataset_id"):
+            alias = str(contracts.get("alias") or "contracts")
+            bindings[alias] = contracts["dataset_id"]
+            contracts["alias"] = alias
+        contract_alias = contracts.get("alias")
+        if not contract_alias or contract_alias not in bindings:
+            raise FoundryError("contracts must name a bound alias or dataset_id")
+
+        measures = {}
+        rollup_aliases = set(spec.get("rollup_aliases") or ())
+        rollup_ids = []
+        raw_measures = spec.get("measures") or {}
+        if not isinstance(raw_measures, dict):
+            raise FoundryError("measures must be an object")
+        for name in MEASURES:
+            entry = raw_measures.get(name)
+            if not entry:
+                continue
+            if not isinstance(entry, dict):
+                raise FoundryError(f"measures.{name} must be an object")
+            item = dict(entry)
+            if item.get("source_kind") == "billing_rollup":
+                from foundry.billing_rollup import registered_rollup, rollups as list_rollups
+
+                ds_id = item.get("dataset_id") or (bindings.get(item["alias"]) if item.get("alias") else None)
+                if not ds_id:
+                    available = list_rollups(self.task)
+                    if not available:
+                        raise FoundryError("还没有已生成的收费汇总；请经理在第 5 步「合同到收款」里先点「生成收费汇总」")
+                    reg = available[-1]
+                    ds_id = reg["dataset_id"]
+                else:
+                    reg = registered_rollup(self.task, ds_id)
+                    if reg is None:
+                        raise FoundryError("指定的收费汇总未经过经理登记；请经理在第 5 步重新生成收费汇总")
+                alias = str(item.get("alias") or "billing_rollup")
+                bindings[alias] = ds_id
+                item["alias"] = alias
+                rollup_aliases.add(alias)
+                rollup_ids.append(reg["id"])
+                item.setdefault("key_column", "project")
+                item.setdefault("period_column", "period")
+                item.setdefault("unit", "元")
+                if name == "billed":
+                    item.setdefault("amount_column", "billed_net")
+                    item.setdefault("gross_column", "billed_gross")
+                    item.setdefault("relief_column", "relief")
+                    item.setdefault("tax_included", True)
+                elif name == "collected":
+                    item.setdefault("amount_column", "collected_as_of")
+                    item.setdefault("basis", "bill")
+            elif item.get("dataset_id"):
+                alias = str(item.get("alias") or name)
+                bindings[alias] = item["dataset_id"]
+                item["alias"] = alias
+            item.pop("dataset_id", None)
+            item.pop("source_kind", None)
+            measures[name] = item
+        contracts_clean = {k: v for k, v in contracts.items() if k != "dataset_id"}
+
+        needs_map = any(
+            m.get("alias") not in (None, contract_alias) and not (m_name == "budget" and m.get("level") == "city")
+            for m_name, m in measures.items()
+        )
+        map_alias = spec.get("map_alias")
+        map_dataset_id = spec.get("map_dataset_id")
+        if map_dataset_id:
+            map_alias = str(map_alias or "map")
+            bindings[map_alias] = map_dataset_id
+        elif map_alias and map_alias in bindings:
+            map_dataset_id = bindings[map_alias]
+        elif needs_map:
+            from foundry.master_map import latest_confirmed_snapshot
+
+            latest_map = latest_confirmed_snapshot(self.task)
+            if latest_map is None:
+                raise FoundryError(
+                    "多表计算需要已确认的项目对照表；请先用 master_map_propose 提议对照表，请经理在第 5 步确认后再运行"
+                )
+            map_alias = "map"
+            map_dataset_id = latest_map["snapshot_dataset_id"]
+            bindings[map_alias] = map_dataset_id
+        if map_dataset_id:
+            from foundry.master_map import confirmed_snapshot
+
+            if confirmed_snapshot(self.task, map_dataset_id) is None:
+                raise FoundryError("绑定的项目对照表快照不是经理已确认的版本；请经理在第 5 步确认后再运行")
+
+        self._authorize(bindings)
+        # Flatten rules onto top-level keys so child scenarios can shallow-merge individual rules.
+        merged_rules = {**(spec.get("rules") or {}), **{r: spec[r] for r in RULES if r in spec}}
+        inputs = {
+            "period": spec.get("period"),
+            "as_of": spec.get("as_of") or ((spec.get("period") or {}).get("end") if isinstance(spec.get("period"), dict) else None),
+            "contracts": contracts_clean,
+            "measures": measures,
+            "output_unit": spec.get("output_unit") or "元",
+            **merged_rules,
+            **({"map_alias": map_alias} if map_alias else {}),
+            **({"rollup_aliases": sorted(rollup_aliases)} if rollup_aliases else {}),
+        }
+        if is_manager_window and isinstance(spec.get("confirmed_rules"), list):
+            inputs["confirmed_rules"] = [r for r in spec["confirmed_rules"] if r in RULES]
+
+        label = _safe_text(spec.get("label") or "合同到收款", "label", required=True, maximum=200)
+        context = self.save_context({
+            "name": f"{label} · 上下文",
+            "bindings": bindings,
+            "scopes": {alias: {} for alias in bindings},
+            **({"policies": spec["policies"]} if isinstance(spec.get("policies"), dict) else {}),
+        })
+        scenario = self.save_scenario({
+            "context_id": context["id"],
+            "kind": "contract_to_cash",
+            "label": label,
+            "inputs": inputs,
+        })
+        run = self.run_scenario({"scenario_id": scenario["id"], "question": spec.get("question") or label})
+
+        if is_manager_window and spec.get("save_settings_to_template_id") and run.get("execution_status") == "succeeded":
+            from foundry.master_map_templates import shelf_for
+
+            settings = {
+                "contracts": contracts_clean,
+                "measures": measures,
+                "output_unit": inputs["output_unit"],
+                **merged_rules,
+                **({"confirmed_rules": inputs["confirmed_rules"]} if "confirmed_rules" in inputs else {}),
+                **({"contract_fee_items": spec["contract_fee_items"]} if spec.get("contract_fee_items") else {}),
+            }
+            shelf_for(self.task).save_settings(spec["save_settings_to_template_id"], settings)
+
+        res = run.get("result") or {}
+        rows = res.get("rows") or []
+        return {
+            "run_id": run["id"],
+            "context_id": context["id"],
+            "scenario_id": scenario["id"],
+            "execution_status": run.get("execution_status"),
+            "error": run.get("error"),
+            "stage_totals": [r for r in rows if r.get("row_type") == "stage_total"],
+            "unmatched_amount": res.get("unmatched_amount"),
+            "project_count": sum(1 for r in rows if r.get("row_type") in ("project", "chain_gap")),
+            "chain_gap_count": sum(1 for r in rows if r.get("row_type") == "chain_gap"),
+            "city_count": sum(1 for r in rows if r.get("row_type") == "city"),
+            "diagnostics": res.get("diagnostics") or [],
+            "rule_sources": res.get("rule_sources") or {},
+            "unit": res.get("unit"),
+            "period": res.get("period"),
+            "as_of": res.get("as_of"),
+            "map_dataset_id": res.get("map_dataset_id"),
+            "map_version_id": res.get("map_version_id"),
+            "rollup_ids": sorted(set(rollup_ids)),
+        }
 
     def run_revision(self, revision):
         from foundry.finance_requirement_semantics import capture_requirements
@@ -727,9 +943,14 @@ class FinanceStore:
         input_hashes = {
             alias: dataset["data_hash"] for alias, dataset in datasets.items()
         }
-        code_hash = _hash(
-            {"operation": revision["operation"], "spec": spec, "context": context}
-        )
+        extra_names = _requested_extra_fields(revision["operation"], spec)
+        code_identity = {"operation": revision["operation"], "spec": spec, "context": context}
+        if extra_names:
+            # Business fields used to resolve to blanks; the same spec now groups for real. Only
+            # these runs change fingerprint, so an older run of the same spec is not compared with
+            # the new output and marked non-reproducible. The version constant stays as it is.
+            code_identity["field_resolution"] = 1
+        code_hash = _hash(code_identity)
         fingerprint = _hash(
             {"code": code_hash, "inputs": input_hashes, "runner": "finance-v1"}
         )
@@ -751,7 +972,7 @@ class FinanceStore:
                     from foundry.finance_scenario_service import calculate_scenario
 
                     scenario = self._read("scenarios", spec["scenario_id"])
-                    calculated = calculate_scenario(scenario, context, datasets)
+                    calculated = calculate_scenario(scenario, context, datasets, service=self)
                 elif (
                     revision["operation"] == "variance"
                     and spec.get("kind") == "price_quantity"
@@ -768,7 +989,7 @@ class FinanceStore:
                         )
                     calculated = price_quantity_bridge(raw, spec)
                 else:
-                    normalized = self._normalize(context)
+                    normalized = self._normalize(context, extra_names)
                     # Reading nothing because the only rows sit in whole workbooks is not a zero result.
                     # A workbook bound beside a table the engine reads (kept for recipes) is fine.
                     unread = [d["message"] for d in normalized["diagnostics"] if d.get("code") == "workbook_structure_unconfirmed"]
@@ -1772,6 +1993,14 @@ class FinanceStore:
         kind = metric.get("kind") or metric.get("type") or "management_pnl"
         if operation != "metric" or kind != "management_pnl":
             raise FoundryError("adjustment_ids apply only to run_metric(kind=management_pnl)")
+        if _requested_extra_fields(operation, spec):
+            # apply_to_metric books a whole adjustment on one row; split by project or contract it
+            # would land on whichever group sorts first.
+            raise FoundryError(
+                "adjustment_ids cannot be applied to a result split by business fields "
+                f"({', '.join(_requested_extra_fields(operation, spec))}); run the adjusted P&L by "
+                "ledger, organization and period only"
+            )
         records = [row for row in self._list("adjustments") if row.get("context_id") == context["id"]]
         applied, ignored = select_applied(named, records, periods=run_periods(context, calculated))
         return apply_to_metric(calculated, applied, ignored)
@@ -3357,6 +3586,37 @@ class FinanceStore:
         req_spec["context_id"] = child["id"]
         return {"requirements": self.analysis_requirements_save(req_spec), "context": child}
 
+
+
+def _requested_extra_fields(operation, spec):
+    """Business fields (project, contract, ...) a metric or comparison groups or filters by.
+
+    These are the names a normalized fact does not carry on its own; _normalize brings them
+    in from the bound tables or fails when none has them. The price-quantity bridge and the
+    scenarios read source-shaped rows and resolve their own fields.
+    """
+    from foundry.finance_model import extra_field_names
+
+    if not isinstance(spec, dict):
+        return []
+    if operation == "metric":
+        body = spec.get("metric") if isinstance(spec.get("metric"), dict) else {}
+        filter_keys = ("filters",)
+    elif operation == "variance" and spec.get("kind") != "price_quantity":
+        body = spec
+        filter_keys = ("actual_filters", "baseline_filters")
+    else:
+        return []
+    names = []
+    dimensions = body.get("dimensions")
+    if isinstance(dimensions, (list, tuple)):
+        # explain_variance refuses metric itself, with the message that says why.
+        names.extend(str(item) for item in dimensions if not (operation == "variance" and item == "metric"))
+    for key in filter_keys:
+        filters = body.get(key)
+        if isinstance(filters, dict):
+            names.extend(str(item) for item in filters)
+    return extra_field_names(names)
 
 
 def _reproducibility_status(previous, output_hash):

@@ -88,10 +88,14 @@ QUANTITY_HEAD_TOKENS = frozenset({
 AMOUNT_MARKER_WORDS = frozenset({'price', 'prices', 'pricing', 'amount', 'amounts', 'value', 'values'})
 AMOUNT_MARKER_STEMS = ('价', '金额')
 QUANTITY_QUALIFIERS = frozenset({'sales'})
+from foundry.contract_to_cash import C2C_ENGINE_AMOUNTS
+
 # Amounts outside the four P&L lines that a finance-engine run states itself (see NATIVE_METRICS).
 ENGINE_OUTPUT_AMOUNTS = {
     'open_amount': {'tool': 'finance_scenario_run', 'scenario_kind': 'receivables_aging', 'column': 'open_amount'},
     'closing_cash': {'tool': 'finance_scenario_run', 'scenario_kind': 'cash_13_weeks', 'column': 'closing_cash'},
+    **{column: {'tool': 'finance_scenario_run', 'scenario_kind': 'contract_to_cash', 'column': column}
+       for column in C2C_ENGINE_AMOUNTS},
     **{column: {'tool': 'explain_variance', 'column': column} for column in (
         'amount_change', 'total_variance', 'quantity_contribution', 'price_contribution', 'interaction', 'residual')},
 }
@@ -1595,6 +1599,18 @@ def _prepared_evidence(analysis, runs):
                 'amount_basis': source_row.get('amount_basis'),
                 'collection_manual_inputs': (source_row.get('manual_inputs') or [])
                     if engine == 'finance' and (run.get('result') or {}).get('scenario_kind') == 'collection_health' else [],
+                'c2c_estimated': bool(member.get('c2c_estimated')) or (
+                    engine == 'finance'
+                    and (run.get('result') or {}).get('scenario_kind') == 'contract_to_cash'
+                    and member.get('column') in (source_row.get('c2c_estimated_columns') or ())
+                ),
+                # contract_to_cash's recognised income column never answers on engine_output alone;
+                # only a passing source recipe counts, and formal P&L revenue keeps its own rule.
+                'c2c_recipe_only': (
+                    engine == 'finance'
+                    and (run.get('result') or {}).get('scenario_kind') == 'contract_to_cash'
+                    and member.get('column') == 'c2c_recognized_income_amount'
+                ),
                 # A server-side declarative aggregate of a bound snapshot (no user code): not a script, and
                 # drilldown_fact verifies its rows. It answers amounts outside the four P&L lines.
                 'aggregate_output': engine == 'structured_aggregate',
@@ -2514,6 +2530,10 @@ def _location_evidence_status(item, location, member, recipe=None, *, native_tot
         # One side has no source rows for the account: its line, and the profit line built on it, compare
         # against nothing. Whatever backs the cell, it is not a complete comparison.
         return 'missing_data', {**metadata, 'evidence_basis': None, 'not_counted_reason': 'comparison_partial'}
+    if member.get('c2c_estimated'):
+        # A contract_to_cash cell depending on a rule the manager has not confirmed (default or
+        # assistant-chosen tax rate, vacancy share, proration, etc.) is an estimate, never answered.
+        return 'estimated', {**metadata, 'evidence_basis': 'estimate'}
     amount = _closed_metric_key(item, scenario)
     if member.get('template_id'):
         # Registered forecasts answer only an explicitly requested model output.
@@ -2555,7 +2575,7 @@ def _location_evidence_status(item, location, member, recipe=None, *, native_tot
     if native_total and member.get('engine_output') and member.get('engine_sources_verified'):
         # The finance engine's own total of exactly this account (not a script's copy of it).
         return 'answered', {**metadata, 'evidence_basis': 'engine_output'}
-    if amount not in CLOSURE_OR_RECIPE_AMOUNTS and _server_output(member) and not estimate:
+    if amount not in CLOSURE_OR_RECIPE_AMOUNTS and _server_output(member) and not estimate and not member.get('c2c_recipe_only'):
         if _aggregate_statistic_of_money(item, member):
             return 'not_applicable', {**metadata, 'evidence_basis': 'aggregate_output',
                                       'not_counted_reason': 'aggregate_statistic_not_amount'}
@@ -3959,17 +3979,18 @@ def _numeric_cell(value):
         return False
 
 
-def _engine_blockers(environment, *, price_quantity=False):
+def _engine_blockers(environment, *, price_quantity=False, source_rows=False):
     blockers = []
     if environment.get('structure_pending'):
         blockers.append('structure_pending_confirmation')
-    readable = environment.get('price_quantity_bindings') if price_quantity else environment.get('engine_bindings')
+    use_source = price_quantity or source_rows
+    readable = environment.get('price_quantity_bindings') if use_source else environment.get('engine_bindings')
     if environment.get('rowless_bindings') and not readable:
         # No bound snapshot gives the engine a row. One rowless binding beside a table the engine reads (a GL
         # table plus a budget workbook kept for recipes) blocks nothing, since a run on all the bindings reads
         # that table. A detail table whose amount column only needs a field_map is the assistant's to open
         # with finance_context_save; otherwise a finance context on these bindings would not help.
-        blockers.append('amount_column_unmapped' if not price_quantity and environment.get('amount_columns') else 'bindings_without_engine_rows')
+        blockers.append('amount_column_unmapped' if not use_source and environment.get('amount_columns') else 'bindings_without_engine_rows')
     elif environment.get('finance_context') is False:
         blockers.append('no_finance_context')
     return blockers
@@ -3984,7 +4005,11 @@ def _evidence_paths(item, environment):
     """
     accepted, blocked = [], []
     def engine(path):
-        engine_blockers = _engine_blockers(environment, price_quantity=path['path'] == 'price_quantity_bridge')
+        engine_blockers = _engine_blockers(
+            environment,
+            price_quantity=path['path'] == 'price_quantity_bridge',
+            source_rows=path.get('scenario_kind') == 'contract_to_cash',
+        )
         if engine_blockers:
             blocked.append({**path, 'blockers': list(engine_blockers),
                             # The columns a field_map could map to amount, per binding alias.

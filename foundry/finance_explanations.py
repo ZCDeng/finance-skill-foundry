@@ -2618,6 +2618,8 @@ def _evidence_member(
         )
     if row.get("comparison_status") == "partial":
         payload["comparison_status"] = "partial"
+    if column in (row.get("c2c_estimated_columns") or ()):
+        payload["c2c_estimated"] = True
     return payload
 
 

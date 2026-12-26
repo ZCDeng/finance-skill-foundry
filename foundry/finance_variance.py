@@ -71,6 +71,15 @@ def explain_variance(normalized: dict, spec: dict) -> dict:
             for r in normalized.get("rows", [])
             if r.get("scenario") == label and _matches_filters(r, filters)
         ]
+        # Budget and actual often sit in separate tables. When one side's table lacks the
+        # business field, every row on that side groups under a blank key and no group lines up;
+        # that is a missing column, not a comparison.
+        for field in normalized.get("extra_fields") or []:
+            if field in dimensions and selected and all(r.get(field) is None for r in selected):
+                raise FoundryError(
+                    f"field_not_found: {label} 一侧的资料没有「{field}」这一列（{len(selected)} 行全部为空），"
+                    "不能按它比较；补上这一列，或在上下文 policies 的 field_map 里声明对应的列"
+                )
         selected_scopes = {}
         for row in selected:
             key = tuple(row.get(dim) for dim in dimensions)

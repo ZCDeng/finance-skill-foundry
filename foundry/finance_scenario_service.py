@@ -562,14 +562,15 @@ def _calculate_driver(inputs, context, datasets, all_rows, verified_assumptions)
     return result
 
 
-def calculate_scenario(scenario, context, datasets, *, verified_assumptions=None):
+def calculate_scenario(scenario, context, datasets, *, verified_assumptions=None, service=None):
     inputs = scenario["inputs"]
     scope = inputs.get("scope", {})
     all_rows = {}
     for alias, dataset in datasets.items():
-        if scenario["kind"] == "transaction_review":
-            # Its resolver binds typed transaction/policy scalars directly;
-            # money normalization must not scale months, dates or booleans.
+        if scenario["kind"] in ("transaction_review", "contract_to_cash"):
+            # transaction_review binds typed scalars directly; contract_to_cash reads every bound
+            # table with an empty scope so a contract ledger's 城市公司 (organization) or a multi-month
+            # billing rollup is never filtered out by the task's period/org scope.
             continue
         defaults = context.get("scopes", {}).get(alias, {})
         if scenario["kind"] == "driver_model":
@@ -730,6 +731,8 @@ def calculate_scenario(scenario, context, datasets, *, verified_assumptions=None
         from foundry.finance_transaction_checks import review_transaction
 
         result = review_transaction(inputs, context, datasets)
+    elif kind == "contract_to_cash":
+        result = _calculate_contract_to_cash(scenario, context, datasets, service)
     else:
         raise FoundryError("unsupported financial scenario kind")
     result.update(
@@ -739,4 +742,158 @@ def calculate_scenario(scenario, context, datasets, *, verified_assumptions=None
         input_hash=scenario["input_hash"],
         scenario_diff=scenario.get("diff", []),
     )
+    return result
+
+
+MAX_C2C_RESULT_BYTES = 8 * 1024 * 1024
+
+
+def _resolve_c2c_column(dataset: dict, policy: dict, name: str | None) -> str | None:
+    """Resolve a column name on a confirmed table: exact column, canonical alias or original header.
+
+    Structure-confirmed workbooks store 「项目名称」 as ``col_B_项目名称`` and 「城市公司」 as
+    ``organization``; letting inputs name the original header avoids failing on confirmed tables.
+    """
+    if not name or not isinstance(name, str):
+        return name
+    from foundry.finance_model import _declared_headers, _field_map
+    from foundry.structure_proposal import normalize_header
+
+    rows = dataset.get("rows") or []
+    present: set[str] = set()
+    for row in rows[:200] if isinstance(rows, list) else []:
+        if isinstance(row, dict):
+            present.update(str(k) for k in row)
+    if name in present:
+        return name
+    headers = _declared_headers(dataset)
+    derived = headers.get(normalize_header(name))
+    if derived and derived in present:
+        return derived
+    field_map = _field_map(policy or {})
+    for canonical, options in field_map.items():
+        if name == canonical or name in options:
+            if canonical in present:
+                return canonical
+            for candidate in options:
+                if candidate in present:
+                    return candidate
+    return name
+
+
+def _calculate_contract_to_cash(scenario, context, datasets, service):
+    import json
+    from foundry.contract_to_cash import RULES, calculate_contract_to_cash
+
+    inputs = dict(scenario.get("inputs") or {})
+    map_alias = inputs.get("map_alias")
+    extra_diagnostics = []
+    mapping = None
+    if map_alias:
+        if map_alias not in context.get("bindings", {}):
+            raise FoundryError(f"map_alias {map_alias} is not bound to this calculation")
+        if service is None:
+            raise FoundryError("contract_to_cash with a 项目对照表 requires a finance service to verify registration")
+        from foundry.master_map import load_mapping_for_c2c, master_map_staleness
+
+        map_dataset_id = context["bindings"][map_alias]
+        mapping = load_mapping_for_c2c(service.task, map_dataset_id)
+        stale = master_map_staleness(service.task, map_dataset_id)
+        if stale.get("stale"):
+            for reason in stale.get("reasons") or []:
+                extra_diagnostics.append({
+                    "severity": "warning",
+                    "code": "master_map_stale",
+                    "message": reason.get("message") if isinstance(reason, dict) else str(reason),
+                })
+
+    # Verify any dataset claiming to be a billing_rollup or listed in rollup_aliases via registration,
+    # never trusting metadata.kind alone.
+    rollup_aliases = set(inputs.get("rollup_aliases") or ())
+    for alias, dataset in datasets.items():
+        if alias == map_alias:
+            continue
+        claims_rollup = (dataset.get("metadata") or {}).get("kind") == "billing_rollup"
+        if claims_rollup or alias in rollup_aliases:
+            if service is None:
+                raise FoundryError("billing_rollup verification requires a finance service")
+            from foundry.billing_rollup import registered_rollup, rollup_staleness
+
+            dataset_id = context["bindings"][alias]
+            if registered_rollup(service.task, dataset_id) is None:
+                raise FoundryError(f"资料 {alias} 不是经理生成并登记过的收费汇总，不能作为收费汇总输入")
+            stale = rollup_staleness(service.task, dataset_id, as_of=inputs.get("as_of"), verify_files=False)
+            if stale.get("stale"):
+                for reason in stale.get("reasons") or []:
+                    extra_diagnostics.append({
+                        "severity": "warning",
+                        "code": "billing_rollup_stale",
+                        "message": reason.get("message") if isinstance(reason, dict) else str(reason),
+                    })
+
+    rows_by_alias = {}
+    for alias, dataset in datasets.items():
+        if alias == map_alias:
+            continue
+        rows_by_alias[alias] = scoped_source_rows(
+            dataset, {}, context.get("policies", {}).get(alias, {})
+        )
+
+    # Resolve original headers onto confirmed derived column names for contracts and measures.
+    resolved_inputs = dict(inputs)
+    contracts = dict(inputs.get("contracts") or {}) if isinstance(inputs.get("contracts"), dict) else inputs.get("contracts")
+    if isinstance(contracts, dict) and contracts.get("alias") in datasets and isinstance(contracts.get("columns"), dict):
+        c_alias = contracts["alias"]
+        c_ds = datasets[c_alias]
+        c_pol = context.get("policies", {}).get(c_alias, {})
+        contracts["columns"] = {
+            k: _resolve_c2c_column(c_ds, c_pol, v) if k != "annual_amount_unit" else v
+            for k, v in contracts["columns"].items()
+        }
+        resolved_inputs["contracts"] = contracts
+    measures = inputs.get("measures")
+    if isinstance(measures, dict):
+        resolved_measures = {}
+        for m_name, m_spec in measures.items():
+            if isinstance(m_spec, dict) and m_spec.get("alias") in datasets:
+                m_alias = m_spec["alias"]
+                m_ds = datasets[m_alias]
+                m_pol = context.get("policies", {}).get(m_alias, {})
+                updated = dict(m_spec)
+                for col_key in ("key_column", "amount_column", "gross_column", "relief_column", "period_column"):
+                    if updated.get(col_key):
+                        updated[col_key] = _resolve_c2c_column(m_ds, m_pol, updated[col_key])
+                resolved_measures[m_name] = updated
+            else:
+                resolved_measures[m_name] = m_spec
+        resolved_inputs["measures"] = resolved_measures
+
+    # Only rules confirmed by a manager-window scenario count as manager-confirmed; an assistant
+    # cannot self-confirm rules by writing confirmed_rules into scenario inputs.
+    confirmed_rules: frozenset[str] = frozenset()
+    if scenario.get("confirmed_by_manager"):
+        explicit = inputs.get("confirmed_rules")
+        if isinstance(explicit, (list, tuple)):
+            confirmed_rules = frozenset(r for r in explicit if r in RULES)
+        else:
+            supplied = set(inputs.get("rules") or {}) | (set(inputs) & set(RULES))
+            confirmed_rules = frozenset(supplied & set(RULES))
+
+    result = calculate_contract_to_cash(
+        resolved_inputs,
+        rows_by_alias,
+        mapping=mapping,
+        confirmed_rules=confirmed_rules,
+    )
+    if extra_diagnostics:
+        result["diagnostics"] = [*extra_diagnostics, *(result.get("diagnostics") or [])]
+    if map_alias:
+        result["map_dataset_id"] = context["bindings"][map_alias]
+        result["map_version_id"] = (mapping or {}).get("version", {}).get("version_id")
+    encoded = json.dumps(result, ensure_ascii=False).encode("utf-8")
+    if len(encoded) > MAX_C2C_RESULT_BYTES:
+        raise FoundryError(
+            f"合同到收款结果体积 {len(encoded) / (1024 * 1024):.1f} MiB，超过 8 MiB 上限；"
+            "请按城市公司拆分明细或缩短期间后再算"
+        )
     return result

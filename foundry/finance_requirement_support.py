@@ -24,6 +24,8 @@ METHOD_ALIASES = {
 # evidence recipe, or by explain_variance engine closure (items without scenarios); price_quantity by the
 # engine's price-quantity bridge or a recipe; the other amounts the engine states itself (engine_output), a
 # server-side structured_aggregate states (aggregate_output), or a recipe proves.
+from foundry.contract_to_cash import C2C_ENGINE_AMOUNTS
+
 NATIVE_METRICS = {
     "management_pnl": "evidence_recipe",
     "profit": "evidence_recipe / engine_closure (explain_variance)",
@@ -42,6 +44,7 @@ NATIVE_METRICS = {
     "residual": "price_quantity_bridge (explain_variance) / engine_output (explain_variance) / evidence_recipe",
     "open_amount": "engine_output (finance_scenario_run receivables_aging) / evidence_recipe",
     "closing_cash": "engine_output (finance_scenario_run cash_13_weeks) / evidence_recipe",
+    **{column: "engine_output (finance_scenario_run contract_to_cash) / evidence_recipe" for column in C2C_ENGINE_AMOUNTS},
 }
 
 
