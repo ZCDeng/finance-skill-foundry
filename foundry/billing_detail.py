@@ -429,31 +429,21 @@ class BillingDetailStore:
         caliber = {"version": standing["confirmed"]["version"] if standing["confirmed"] else None,
                    "status": "trial" if differs else "confirmed" if standing["confirmed"] else "default",
                    "differs": differs}
-        metas = {}
-        for kind in ("receivable", "receipt", "property"):
-            if spec.get(kind) in (None, "") and kind == "property":
-                continue
-            meta = self.get(spec.get(kind))
-            if meta["kind"] != kind:
-                raise FoundryError(f"{kind} must be a {KIND_LABELS[kind]} detail table, not {KIND_LABELS[meta['kind']]}")
-            if not meta.get("confirmation"):
-                raise FoundryError(f"{meta['name']}: the manager has not confirmed its columns yet")
-            metas[kind] = meta
+        metas = self.confirmed_details(spec)
         for field in params["group_by"]:
             if GROUP_FIELDS[field] not in metas or field not in metas[GROUP_FIELDS[field]]["confirmation"]["mapping"]:
                 raise FoundryError(f"grouping by {field} needs that column confirmed in the {KIND_LABELS[GROUP_FIELDS[field]]}")
         if params["exclude_related"] and ("property" not in metas or "owner" not in metas["property"]["confirmation"]["mapping"]):
             raise FoundryError("leaving related parties out needs the property master's 产权归属 column")
-        connection = duckdb_offline.connect(":memory:")
+        connection = None
         try:
-            for kind, meta in metas.items():
-                path = str(self._folder(meta["id"]) / "detail.duckdb").replace("'", "''")
-                connection.execute(f"ATTACH '{path}' AS {kind} (READ_ONLY)")
+            connection = self.attach(metas)
             result = _compute(connection, metas, params)
         except duckdb.Error as exc:
             raise FoundryError(f"collection run failed: {exc}") from exc
         finally:
-            connection.close()
+            if connection is not None:
+                connection.close()
         run = {
             "id": uuid.uuid4().hex,
             "task_id": self.task.id,
@@ -473,6 +463,39 @@ class BillingDetailStore:
             runs.mkdir(parents=True, exist_ok=True)
             write_json_atomic(runs / f"{run['id']}.json", run)
         return run
+
+    def confirmed_details(self, spec: dict) -> dict[str, dict]:
+        """The detail tables a calculation names, by kind: receivable and receipt required, property optional,
+        each of the kind it is named as and with its columns confirmed by the manager."""
+        metas = {}
+        for kind in ("receivable", "receipt", "property"):
+            if spec.get(kind) in (None, "") and kind == "property":
+                continue
+            meta = self.get(spec.get(kind))
+            if meta["kind"] != kind:
+                raise FoundryError(f"{kind} must be a {KIND_LABELS[kind]} detail table, not {KIND_LABELS[meta['kind']]}")
+            if not meta.get("confirmation"):
+                raise FoundryError(f"{meta['name']}: the manager has not confirmed its columns yet")
+            metas[kind] = meta
+        return metas
+
+    def database_path(self, detail_id: Any) -> Path:
+        return self._folder(detail_id) / "detail.duckdb"
+
+    def attach(self, metas: dict[str, dict]):
+        """An in-memory DuckDB connection with each detail table's database attached read-only under its kind.
+        The caller closes it."""
+        connection = duckdb_offline.connect(":memory:")
+        try:
+            for kind, meta in metas.items():
+                if kind not in FIELDS:
+                    raise FoundryError(f"detail kind must be one of: {', '.join(FIELDS)}")
+                path = str(self.database_path(meta["id"])).replace("'", "''")
+                connection.execute(f"ATTACH '{path}' AS {kind} (READ_ONLY)")
+        except BaseException:
+            connection.close()
+            raise
+        return connection
 
     def read_run(self, run_id: Any) -> dict:
         """One collection run of this task, as stored."""
@@ -599,7 +622,15 @@ def _prepare(connection, metas: dict, params: dict) -> None:
     # One bill per 应收单号: a red-letter line nets with its original; a void bill counts for nothing. A 收费项目
     # the 口径 leaves out (商业租金代收 is not a property fee) is set aside line by line, with the receipts against
     # it. A bill that mixes kept and left-out lines keeps its kept lines, and its receipts count pro rata.
+    # ``included_fee_items`` (收费汇总's whitelist, never part of a 收缴率口径) turns the rule round: only the lines
+    # of the items it names are kept, a line with no 收费项目 among those left out.
     excluded = ", ".join("'" + item.replace("'", "''") + "'" for item in params["excluded_fee_items"]) or "NULL"
+    included = params.get("included_fee_items")
+    if included is not None:
+        kept = ", ".join("'" + item.replace("'", "''") + "'" for item in included) or "NULL"
+        left_out = f"NOT coalesce(fee_item IN ({kept}), false)"
+    else:
+        left_out = f"coalesce(fee_item IN ({excluded}), false)"
     connection.execute(f"""
         CREATE TEMP TABLE all_bills AS SELECT bill_id, any_value(property_id) AS property_id,
             coalesce(any_value(fee_item) FILTER (WHERE NOT left_out), any_value(fee_item)) AS fee_item,
@@ -607,7 +638,7 @@ def _prepare(connection, metas: dict, params: dict) -> None:
             sum(gross) FILTER (WHERE NOT left_out) AS gross, sum(waiver) FILTER (WHERE NOT left_out) AS waiver,
             coalesce(sum(net) FILTER (WHERE NOT left_out), 0) AS net, sum(net) AS net_all,
             bool_and(left_out) AS excluded, bool_or(left_out) AND NOT bool_and(left_out) AS mixed
-        FROM (SELECT *, coalesce(fee_item IN ({excluded}), false) AS left_out FROM bill_lines)
+        FROM (SELECT *, {left_out} AS left_out FROM bill_lines)
         WHERE NOT void AND bill_id IS NOT NULL AND period IS NOT NULL AND net IS NOT NULL
         GROUP BY bill_id""")
     connection.execute("CREATE TEMP TABLE bills AS SELECT * EXCLUDE (excluded, mixed, net_all) FROM all_bills WHERE NOT excluded")
@@ -816,7 +847,7 @@ def _compute(connection, metas: dict, params: dict) -> dict:
 
 COMMANDS = {"detail-add", "detail-list", "detail-read", "detail-propose", "detail-confirm", "collection-run", "collection-run-read",
             "collection-run-list", "collection-state", "collection-caliber", "collection-caliber-propose", "collection-caliber-confirm",
-            "collection-drill", "collection-drill-export"}
+            "collection-drill", "collection-drill-export", "collection-rollup", "collection-rollup-list"}
 
 
 def add_parsers(sub) -> None:
@@ -847,6 +878,12 @@ def add_parsers(sub) -> None:
     p.add_argument("--spec", required=True, help='JSON: {"run": id, "figure": "collection_rate_current", "path": ["海口城市公司"]}')
     p = sub.add_parser("collection-drill-export", help="one level of 往下拆, every row, as an Excel workbook")
     p.add_argument("--spec", required=True, help='JSON: the collection-drill spec and "destination", an absolute .xlsx path')
+    p = sub.add_parser("collection-rollup", help="收费汇总: 当期账单按项目 × 账期, filed as a dataset; the manager's window only")
+    p.add_argument("--spec", required=True,
+                   help='JSON: {"receivable": id, "receipt": id, "property": id?, "as_of": "YYYY-MM-DD", '
+                        '"contract_fee_items": ["住宅物业服务费"], "year_start_month": 1?}')
+    p = sub.add_parser("collection-rollup-list", help="this task's registered 收费汇总, oldest first")
+    p.add_argument("--check", action="store_true", help="also say whether each is out of date (rehashes the detail files)")
 
 
 def dispatch(args) -> bool:
@@ -883,6 +920,16 @@ def dispatch(args) -> bool:
         result = store.caliber_propose(spec.get("params"), spec.get("note", ""))
     elif args.cmd == "collection-caliber-confirm":
         result = store.caliber_confirm(args.version, None if args.params is None else _object(args.params, "caliber"))
+    elif args.cmd == "collection-rollup":
+        if context.session_id:
+            raise FoundryError("收费汇总只能由经理在窗口里生成，不能从会话里生成")
+        from foundry.billing_rollup import generate_rollup
+
+        result = generate_rollup(store, _object(args.spec, "rollup spec"))
+    elif args.cmd == "collection-rollup-list":
+        from foundry.billing_rollup import rollups
+
+        result = rollups(store, check=args.check)
     elif args.cmd in ("collection-drill", "collection-drill-export"):
         from foundry.billing_drill import Drill, export
 

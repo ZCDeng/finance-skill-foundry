@@ -107,11 +107,9 @@ class Drill:
             # The columns as the run read them, whatever has been confirmed since.
             metas[kind] = {**meta, "confirmation": {"mapping": used["mapping"]}}
         building = path.with_name(f".{path.stem}-{uuid.uuid4().hex}.duckdb")
-        connection = duckdb_offline.connect(":memory:")
+        connection = None
         try:
-            for kind, meta in metas.items():
-                source = str(self.store._folder(meta["id"]) / "detail.duckdb").replace("'", "''")
-                connection.execute(f"ATTACH '{source}' AS {kind} (READ_ONLY)")
+            connection = self.store.attach(metas)
             _window(connection, self.run["params"])
             _prepare(connection, metas, self.run["params"])
             connection.execute(f"ATTACH '{str(building).replace(chr(39), chr(39) * 2)}' AS cache")
@@ -129,7 +127,8 @@ class Drill:
             building.unlink(missing_ok=True)
             raise
         finally:
-            connection.close()
+            if connection is not None:
+                connection.close()
         # Two drills at once each build a whole copy; whichever lands last stands, and both are the same.
         os.replace(building, path)
         return path
@@ -243,9 +242,20 @@ def _sums(base: Any, done: Any) -> dict:
 
 
 def export(drill: Drill, figure: Any, path: Any, destination: Any) -> dict:
-    """One level, every row of it, as an Excel workbook at ``destination`` (a path the manager chose)."""
+    """One level, every row of it, as an Excel workbook at ``destination`` (a path the manager chose).
+
+    Every text goes in as text: a 项目, 房产 or 账单 named 「=HYPERLINK(…)」 in the billing export stays those characters
+    in the workbook and never becomes a formula (workbook_bindings._apply_cell, the rule every written workbook uses)."""
     from openpyxl import Workbook
     from openpyxl.styles import Font
+
+    from foundry.workbook_bindings import _apply_cell
+
+    def append(values: list) -> None:
+        sheet.append(values)
+        for index, value in enumerate(values):
+            if isinstance(value, str):
+                _apply_cell(sheet.cell(sheet.max_row, index + 1), value, "text")
 
     target = Path(str(destination or "")).expanduser()
     if not target.is_absolute() or target.suffix.lower() != ".xlsx":
@@ -265,20 +275,20 @@ def export(drill: Drill, figure: Any, path: Any, destination: Any) -> dict:
          + ("等于上一层的数。" if level["ties"] else "和上一层的数对不上。")],
     ]
     for line in head:
-        sheet.append(line)
+        append(line)
     sheet["A1"].font = Font(bold=True)
     sheet.append([])
     bill = level["level"]["key"] == "bill"
     columns = [level["level"]["label"], *(("收费项目", "账期") if bill else ("户数",)), level["base_label"], level["done_label"], "未收",
                level["label"], *(("应收明细行", "收款行") if bill else ())]
-    sheet.append(columns)
+    append(columns)
     for cell in sheet[sheet.max_row]:
         cell.font = Font(bold=True)
     for row in level["rows"]:
         rate = None if row["rate"] is None else float(Decimal(row["rate"]))
-        sheet.append([row["label"], *((row["fee_item"], row["period"]) if bill else (row["properties"],)),
-                      float(Decimal(row["base"])), float(Decimal(row["done"])), float(Decimal(row["outstanding"])), rate,
-                      *(("；".join(row["lines"]), "；".join(row["receipts"])) if bill else ())])
+        append([row["label"], *((row["fee_item"], row["period"]) if bill else (row["properties"],)),
+                float(Decimal(row["base"])), float(Decimal(row["done"])), float(Decimal(row["outstanding"])), rate,
+                *(("；".join(row["lines"]), "；".join(row["receipts"])) if bill else ())])
         for index, name in enumerate(columns):
             cell = sheet.cell(sheet.max_row, index + 1)
             if name in (level["base_label"], level["done_label"], "未收"):
