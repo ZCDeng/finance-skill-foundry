@@ -107,6 +107,10 @@ export const CHANNELS = {
   billingCall: 'billing:call',
   /** 收费明细 往下拆: one level as Excel, where the save dialog says. */
   billingDrillExport: 'billing:drill-export',
+  /** 项目对照表: import an Excel workbook chosen in the file picker as a proposed version. */
+  masterMapImport: 'master-map:import',
+  /** 项目对照表: export the current project map as an Excel workbook where the save dialog says. */
+  masterMapExport: 'master-map:export',
   harnessStatus: 'harness:status',
   harnessOpen: 'harness:open',
   harnessLayout: 'harness:layout',

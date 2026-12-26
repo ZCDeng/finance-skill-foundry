@@ -83,7 +83,13 @@ function operationsLine(row: OverviewTask): string {
     if (total) return `回款健康：风险雷达 ${total} 个主体都是绿色`;
   }
   const { operations } = overviewResults(row);
-  return operations.length ? `已做 ${operations.length} 次回款健康` : '还没做回款健康';
+  const c2c = operations.filter((run) => run.scenario_kind === 'contract_to_cash').length;
+  const health = operations.length - c2c;
+  const parts = [
+    ...(health ? [`已做 ${health} 次回款健康`] : []),
+    ...(c2c ? [`已做 ${c2c} 次合同到收款`] : []),
+  ];
+  return parts.length ? parts.join('；') : '还没做回款健康或合同到收款';
 }
 
 function reportLine(row: OverviewTask): string {

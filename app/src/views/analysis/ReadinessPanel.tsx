@@ -15,6 +15,7 @@ const CAPABILITY_LABELS: Record<string, string> = {
   reconciliation: '勾稽核对',
   receivables_aging: '应收账龄',
   cash_13_weeks: '十三周现金',
+  contract_to_cash: '合同到收款',
 };
 const REASON_LABELS: Record<string, string> = {
   missing_scope: '范围没声明齐',

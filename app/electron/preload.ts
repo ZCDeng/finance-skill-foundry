@@ -75,6 +75,8 @@ const api = {
   billingAdd: (task: string, kind: string) => ipcRenderer.invoke('billing:add', task, kind),
   billingCall: (task: string, command: string, spec?: unknown) => ipcRenderer.invoke('billing:call', task, command, spec),
   billingDrillExport: (task: string, spec: unknown) => ipcRenderer.invoke('billing:drill-export', task, spec),
+  masterMapImport: (task: string, spec?: unknown) => ipcRenderer.invoke('master-map:import', task, spec),
+  masterMapExport: (task: string, spec?: unknown) => ipcRenderer.invoke('master-map:export', task, spec),
   taskNew: (title: string, period: string) =>
     ipcRenderer.invoke('foundry:task-new', title, period),
   harnessStatus: () => ipcRenderer.invoke('harness:status'),

@@ -2,6 +2,7 @@ import type { AnalysisRevision, AnalysisRun, AnalysisState, OverviewTask, Overvi
 import { isWhatIf, type Dashboard } from './dashboardModel.js';
 import { runPresentationRole } from './businessResults.js';
 import { isCollectionHealthRun } from './CollectionHealthView.js';
+import { isContractToCashRun } from './ContractToCashView.js';
 
 /**
  * The task's work in six steps, in the order it is done: 月结 makes the figures right (资料, 范围, 勾稽), 财务分析
@@ -47,19 +48,28 @@ export function sectionOf(target: string): AnalysisSection {
   }
 }
 
+const isOperationsRun = (run: AnalysisRun): boolean => isCollectionHealthRun(run) || isContractToCashRun(run);
+
 /**
- * 回款健康 belongs to 经营分析: a version saved for it, one whose runs are its, or a script drawn in its place while
- * the workbook's structure waits (a script draft). Every other analysis is 财务分析's.
+ * 回款健康 and 合同到收款 belong to 经营分析: a version saved for either, one whose runs are theirs,
+ * or a script drawn in place of 回款健康 while the workbook's structure waits. Every other analysis
+ * is 财务分析's.
  */
 export function isOperationsAnalysis(analysis: AnalysisRevision, runs: AnalysisRun[]): boolean {
-  return analysis.finance_spec?.kind === 'collection_health' || isScriptDraft(analysis)
-    || runs.some((run) => run.analysis_id === analysis.id && isCollectionHealthRun(run));
+  const kind = analysis.finance_spec?.kind;
+  return kind === 'collection_health' || kind === 'contract_to_cash' || isScriptDraft(analysis)
+    || runs.some((run) => run.analysis_id === analysis.id && isOperationsRun(run));
 }
 
-/** The step a run's result is read on: 经营分析 for 回款健康, 财务分析 for everything else. */
+export function isContractToCashAnalysis(analysis: AnalysisRevision, runs: AnalysisRun[]): boolean {
+  return analysis.finance_spec?.kind === 'contract_to_cash'
+    || runs.some((run) => run.analysis_id === analysis.id && isContractToCashRun(run));
+}
+
+/** The step a run's result is read on: 经营分析 for 回款健康 and 合同到收款, 财务分析 for everything else. */
 export function resultStep(run: AnalysisRun, analyses: AnalysisRevision[], runs: AnalysisRun[]): 'results' | 'operations' {
   const analysis = analyses.find((row) => row.id === run.analysis_id);
-  return isCollectionHealthRun(run) || (analysis !== undefined && isOperationsAnalysis(analysis, runs)) ? 'operations' : 'results';
+  return isOperationsRun(run) || (analysis !== undefined && isOperationsAnalysis(analysis, runs)) ? 'operations' : 'results';
 }
 
 /** 回款健康 drawn by a script: shown on 经营分析, marked as not the engine's, and read by nothing else there. */
@@ -75,7 +85,7 @@ export const STEP_INTROS: Record<Step, string> = {
   scope: '确认算哪个月、哪个组织、什么单位和币种，后面每一步都按这个范围算。',
   close: '核对套表的勾稽关系和差异，做到「可提交经理复核」。',
   results: '把财务结果讲清楚：管理损益、预算差异和明细分析。',
-  operations: '看经营上发生了什么、风险在哪：回款与现金、收缴率。',
+  operations: '看经营上发生了什么、风险在哪：回款与现金、收费明细与收缴率、合同到收款。',
   report: '把认可的关键数字和文稿整理好，拿给老板看。',
 };
 
@@ -114,7 +124,7 @@ type Work = { runs: AnalysisRun[]; cards: { state?: string; kind?: string }[]; d
 function statesOf({ runs, cards: all, drafts, files }: Work, progress: OverviewTask | undefined, scopeSaved: boolean): Record<Step, StepState> {
   const block = (key: string) => progress?.blocks?.find((item) => item.key === key);
   const results = runs.filter((run) => runPresentationRole(run) === 'business');
-  const operations = results.filter((run) => isCollectionHealthRun(run));
+  const operations = results.filter((run) => isOperationsRun(run));
   const cards = all.filter((card) => card.state !== 'explore');
   // What 等你处理 lists for a later step (计算要重算, 收费明细的列, 文稿) waits on someone, whatever was done before it.
   const waits = (step: Step) => progress?.todo.some((item) => item.target && stepOf(sectionOf(item.target)) === step) ?? false;
@@ -158,8 +168,8 @@ function runOfDigest(digest: OverviewWork['runs'][number]): AnalysisRun {
 export function overviewResults(row: OverviewTask): { results: OverviewWork['runs']; operations: OverviewWork['runs'] } {
   const business = (row.work?.runs ?? []).filter((digest) => runPresentationRole(runOfDigest(digest)) === 'business');
   return {
-    results: business.filter((digest) => !isCollectionHealthRun(runOfDigest(digest))),
-    operations: business.filter((digest) => isCollectionHealthRun(runOfDigest(digest))),
+    results: business.filter((digest) => !isOperationsRun(runOfDigest(digest))),
+    operations: business.filter((digest) => isOperationsRun(runOfDigest(digest))),
   };
 }
 

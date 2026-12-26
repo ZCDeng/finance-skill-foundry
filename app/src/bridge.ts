@@ -33,7 +33,8 @@ export type SampleKind = 'practice' | 'reference' | 'next_month' | 'legacy';
 /** 收费明细 (foundry/billing_detail.py): a 应收明细, 实收明细 or 房产主数据 table, in DuckDB. */
 export type BillingKind = 'receivable' | 'receipt' | 'property';
 export type BillingCommand = 'detail-list' | 'detail-confirm' | 'collection-caliber' | 'collection-caliber-confirm'
-  | 'collection-run' | 'collection-run-read' | 'collection-run-list' | 'collection-state' | 'collection-drill';
+  | 'collection-run' | 'collection-run-read' | 'collection-run-list' | 'collection-state' | 'collection-drill'
+  | 'collection-rollup' | 'collection-rollup-list';
 export interface BillingMapping { mapping: Record<string, string>; by: string; at: string }
 export interface BillingDetail {
   id: string; kind: BillingKind; name: string; created_at: string; added_by?: string;
@@ -514,6 +515,8 @@ export interface Bridge {
   billingCall?(task: string, command: BillingCommand, spec?: Record<string, unknown>): Promise<Answer<unknown>>;
   /** 往下拆: one level, every row, as Excel where the manager picks. */
   billingDrillExport?(task: string, spec: { run: string; figure: DrillFigure; path: (string | null)[]; name: string }): Promise<Answer<{ cancelled: true } | { exported: true; rows: number }>>;
+  masterMapImport?(task: string, spec?: { template_id?: string }): Promise<Answer<{ cancelled: true } | Record<string, unknown>>>;
+  masterMapExport?(task: string, spec?: { version_id?: string; name?: string }): Promise<Answer<{ cancelled: true } | ({ exported: true } & Record<string, unknown>)>>;
   /** Absent when this build has no harness install to embed. */
   harnessStatus?(): Promise<Answer<HarnessStatus>>;
   harnessOpen?(
@@ -973,7 +976,16 @@ export type FinanceCommand =
   | 'workbook-rollforward-preview'
   | 'workbook-rollforward-apply'
   | 'workbook-rollforward-templates'
-  | 'workbook-rollforward-template-save';
+  | 'workbook-rollforward-template-save'
+  | 'master-map-state'
+  | 'master-map-propose'
+  | 'master-map-confirm'
+  | 'master-map-template-list'
+  | 'master-map-template-rename'
+  | 'master-map-template-disable'
+  | 'master-map-template-delete'
+  | 'master-map-template-settings'
+  | 'contract-to-cash-run';
 
 export interface FinanceContextState {
   task_id: string;
