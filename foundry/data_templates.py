@@ -1,9 +1,9 @@
-"""The 补充数据模板: three small workbooks for data a finance pack often lacks and no ERP exports.
+"""The 补充数据模板: four small workbooks for data a finance pack often lacks and no ERP exports.
 
-在管面积台账, 物业服务合同台账 and 人数, in ``foundry/resources/data_templates`` (written by
+在管面积台账, 物业服务合同台账, 人数 and 项目对照表, in ``foundry/resources/data_templates`` (written by
 ``tests/fixtures/templates/build_templates.py``). They are optional: a manager who already keeps these
-ledgers imports their own and confirms the structure; a template is only for one who has nothing to
-start from. Nothing here files them into a task: the manager fills one in and adds it like any file.
+ledgers imports their own and confirms the structure; 项目对照表 is imported in Step 5 「合同到收款」.
+Nothing here files them into a task: the manager fills one in and imports it when needed.
 """
 
 from __future__ import annotations
