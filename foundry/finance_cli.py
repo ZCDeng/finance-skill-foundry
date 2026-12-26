@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from foundry.analysis_cli import _json, _uploaded_path
+from foundry.analysis_cli import _json, _reject_reserved_dataset_kind, _uploaded_path
 from foundry.analysis_data import json_value
 from foundry.context import resolve_context
 from foundry.errors import FoundryError
@@ -14,9 +14,17 @@ from foundry.finance_files import FinanceFiles
 from foundry.source_refresh import SourceRefreshService, SourceScope
 
 OPERATIONS = {
+    "finance-transaction-review-prepare": "finance_transaction_review_prepare",
+    "finance-transaction-review-save": "finance_transaction_review_save",
+    "finance-transaction-review-revoke": "finance_transaction_review_revoke",
     "analysis-requirements-save": "analysis_requirements_save",
     "analysis-requirements-list": "analysis_requirements_list",
     "finance-context-save": "save_context",
+    "finance-profile-confirm": "finance_profile_confirm",
+    "finance-profile-revoke": "finance_profile_revoke",
+    "finance-profile-status": "finance_profile_status",
+    "finance-rule-epoch-advance": "finance_rule_epoch_advance",
+    "finance-rule-epoch-list": "finance_rule_epoch_list",
     "finance-map-save": "save_account_map",
     "finance-metric-save": "save_metric_definition",
     "run-metric": "run_metric",
@@ -56,6 +64,7 @@ OPERATIONS = {
     "structure-template-disable": "structure_template_disable",
     "finance-scenario-save": "save_scenario",
     "finance-scenario-run": "run_scenario",
+    "contract-to-cash-run": "contract_to_cash_run",
     "finance-controls-propose": "finance_controls_propose",
     "finance-controls-sources": "finance_controls_sources",
     "finance-controls-preview": "finance_controls_preview",
@@ -92,10 +101,44 @@ LIST_COMMANDS = {
     "month-brief",
 }
 COMPLETION_COMMANDS = {"finance-completion-begin", "finance-completion-status", "finance-completion-stop"}
-COMMANDS = {*LIST_COMMANDS, *OPERATIONS, *FILE_OPERATIONS, *COMPLETION_COMMANDS, "finance-source-refresh", "source-locator-preview-file",
-            "dashboard-carry", "dashboard-snapshot"}
+MASTER_MAP_TASK_COMMANDS = {
+    "master-map-state",
+    "master-map-propose",
+    "master-map-confirm",
+    "master-map-import",
+    "master-map-export",
+}
+MASTER_MAP_TEMPLATE_COMMANDS = {
+    "master-map-template-list",
+    "master-map-template-rename",
+    "master-map-template-disable",
+    "master-map-template-delete",
+    "master-map-template-settings",
+}
+MASTER_MAP_OPTIONAL_SPEC = {"master-map-state", "master-map-template-list"}
+COMMANDS = {
+    *LIST_COMMANDS,
+    *OPERATIONS,
+    *FILE_OPERATIONS,
+    *COMPLETION_COMMANDS,
+    *MASTER_MAP_TASK_COMMANDS,
+    *MASTER_MAP_TEMPLATE_COMMANDS,
+    "finance-source-refresh",
+    "source-locator-preview-file",
+    "dashboard-carry",
+    "dashboard-snapshot",
+    "finance-delivery-verify",
+    "finance-public-text-verify",
+}
 # A whole report document (or a board laid out as a page) can outgrow an argv; these also read --spec-file.
-SPEC_FILE_COMMANDS = {"save-explanation-draft", "report-review", "dashboard-snapshot"}
+SPEC_FILE_COMMANDS = {
+    "save-explanation-draft",
+    "report-review",
+    "dashboard-snapshot",
+    "finance-delivery-verify",
+    "finance-public-text-verify",
+    "master-map-propose",
+}
 
 
 def add_parsers(sub):
@@ -107,8 +150,12 @@ def add_parsers(sub):
             from foundry.analysis_cli import _spec_arg
 
             _spec_arg(parser)
+        elif command in MASTER_MAP_OPTIONAL_SPEC:
+            parser.add_argument("--spec", default="{}")
         else:
             parser.add_argument("--spec", required=True)
+        if command in MASTER_MAP_TEMPLATE_COMMANDS:
+            parser.add_argument("--sample", action="store_true", help="use the practice template shelf")
         if command == "save-explanation-draft":
             # Runtime-injected CLI coordinates, never model spec fields.
             parser.add_argument("--completion-operation")
@@ -129,6 +176,7 @@ def _refresh_source(context, spec, actor=None):
         raise FoundryError("source scope requires source/tenant/ledger/organization/period/currency/cutoff fields") from exc
     if not isinstance(spec.get("path"), str) or not spec["path"].strip():
         raise FoundryError("source refresh requires an uploaded file path")
+    _reject_reserved_dataset_kind(spec.get("metadata"))
     # A session files the refresh it would have filed from the snapshots it may read (SourceRefreshService.allowed).
     result = SourceRefreshService(context.task, allowed=set(context.snapshot_ids) if context.session_id else None).refresh_file(
         _uploaded_path(context, spec["path"]), scope=source_scope,
@@ -165,16 +213,100 @@ def _refresh_source(context, spec, actor=None):
     return result
 
 
+def _dispatch_master_map_template(args):
+    from foundry.master_map_templates import MasterMapShelf, public_template, shelf_for
+    from foundry.structure_records import MANAGER, resolve_source
+    from foundry.task import TaskStore
+
+    if getattr(args, "session", None):
+        raise FoundryError(f"{args.cmd} 只能在经理窗口里执行，不能带 --session 调用")
+    if resolve_source(getattr(args, "actor", "") or None) != MANAGER:
+        raise FoundryError("只有经理可以管理项目对照表模板")
+    spec = _json(getattr(args, "spec", "{}") or "{}", "master map template spec")
+    var_root = Path(args.var)
+    if getattr(args, "sample", False):
+        shelf = MasterMapShelf(var_root, sample=True)
+    elif getattr(args, "task", None):
+        task = TaskStore(var_root).get(args.task)
+        shelf = shelf_for(task)
+    elif isinstance(spec.get("sample"), bool):
+        shelf = MasterMapShelf(var_root, sample=spec["sample"])
+    else:
+        shelf = MasterMapShelf(var_root, sample=False)
+
+    if args.cmd == "master-map-template-list":
+        return {
+            "sample": shelf.sample,
+            "templates": [public_template(shelf, header, include_settings=True) for header in shelf.list()],
+        }
+    template_id = str(spec.get("template_id") or "").strip()
+    if not template_id:
+        raise FoundryError(f"{args.cmd} 需要提供 template_id")
+    if args.cmd == "master-map-template-rename":
+        header = shelf.rename(template_id, spec.get("name"), spec.get("scope"))
+        return public_template(shelf, header, include_settings=True)
+    if args.cmd == "master-map-template-disable":
+        disabled = spec.get("disabled", True)
+        if not isinstance(disabled, bool):
+            raise FoundryError("disabled 必须是布尔值")
+        header = shelf.set_disabled(template_id, disabled=disabled)
+        return public_template(shelf, header, include_settings=True)
+    if args.cmd == "master-map-template-delete":
+        return shelf.delete(template_id)
+    if "settings" not in spec:
+        raise FoundryError("master-map-template-settings 需要提供 settings 对象")
+    header = shelf.save_settings(template_id, spec.get("settings"))
+    return public_template(shelf, header, include_settings=True)
+
+
+def _dispatch_master_map_task(args, context):
+    from foundry.master_map import MasterMapStore
+    from foundry.master_map_excel import export_master_map_excel, import_master_map_excel
+
+    store = MasterMapStore(
+        context.task,
+        snapshot_ids=context.snapshot_ids if context.session_id else None,
+        session_id=context.session_id,
+        actor=getattr(args, "actor", "") or None,
+    )
+    if args.cmd == "master-map-state":
+        return store.state(_json(getattr(args, "spec", "{}") or "{}", "master map state spec"))
+    if args.cmd == "master-map-propose":
+        return store.propose(_json_spec(args, "master map propose spec"))
+    if context.session_id:
+        raise FoundryError(f"{args.cmd} 只能在经理窗口里执行，不能带 --session 调用")
+    spec = _json(args.spec, "master map spec")
+    if args.cmd == "master-map-confirm":
+        return store.confirm(spec)
+    if args.cmd == "master-map-import":
+        return import_master_map_excel(store, spec)
+    return export_master_map_excel(store, spec)
+
+
 def dispatch(args):
     if args.cmd not in COMMANDS:
         return False
+    if args.cmd in MASTER_MAP_TEMPLATE_COMMANDS:
+        result = _dispatch_master_map_template(args)
+        print(json.dumps(json_value(result), ensure_ascii=False, allow_nan=False))
+        return True
     context = resolve_context(Path(args.var), session_id=args.session or None, task_id=args.task or None)
     if context.task is None:
         raise FoundryError("finance analysis requires a task")
+    if args.cmd in MASTER_MAP_TASK_COMMANDS:
+        result = _dispatch_master_map_task(args, context)
+        print(json.dumps(json_value(result), ensure_ascii=False, allow_nan=False))
+        return True
     service = FinanceStore(context.task, snapshot_ids=context.snapshot_ids if context.session_id else None,
                            session_id=context.session_id, context_revision=context.context_revision,
                            actor=getattr(args, "actor", "") or None)
-    if args.cmd == "finance-completion-recoveries":
+    if args.cmd == "finance-public-text-verify":
+        from foundry.finance_delivery_verification import verify_public_text
+        result = verify_public_text(service, _json_spec(args, "public text verification spec"))
+    elif args.cmd == "finance-delivery-verify":
+        from foundry.finance_delivery_verification import verify_delivery
+        result = verify_delivery(service, _json_spec(args, "delivery verification spec"))
+    elif args.cmd == "finance-completion-recoveries":
         if context.session_id:
             raise FoundryError("completion recovery requires the task editor")
         from foundry.finance_completion_operations import list_completion_recoveries

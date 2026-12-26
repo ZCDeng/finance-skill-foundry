@@ -33,7 +33,8 @@ export type SampleKind = 'practice' | 'reference' | 'next_month' | 'legacy';
 /** 收费明细 (foundry/billing_detail.py): a 应收明细, 实收明细 or 房产主数据 table, in DuckDB. */
 export type BillingKind = 'receivable' | 'receipt' | 'property';
 export type BillingCommand = 'detail-list' | 'detail-confirm' | 'collection-caliber' | 'collection-caliber-confirm'
-  | 'collection-run' | 'collection-run-read' | 'collection-run-list' | 'collection-state' | 'collection-drill';
+  | 'collection-run' | 'collection-run-read' | 'collection-run-list' | 'collection-state' | 'collection-drill'
+  | 'collection-rollup' | 'collection-rollup-list';
 export interface BillingMapping { mapping: Record<string, string>; by: string; at: string }
 export interface BillingDetail {
   id: string; kind: BillingKind; name: string; created_at: string; added_by?: string;
@@ -514,6 +515,8 @@ export interface Bridge {
   billingCall?(task: string, command: BillingCommand, spec?: Record<string, unknown>): Promise<Answer<unknown>>;
   /** 往下拆: one level, every row, as Excel where the manager picks. */
   billingDrillExport?(task: string, spec: { run: string; figure: DrillFigure; path: (string | null)[]; name: string }): Promise<Answer<{ cancelled: true } | { exported: true; rows: number }>>;
+  masterMapImport?(task: string, spec?: { template_id?: string }): Promise<Answer<{ cancelled: true } | Record<string, unknown>>>;
+  masterMapExport?(task: string, spec?: { version_id?: string; name?: string }): Promise<Answer<{ cancelled: true } | ({ exported: true } & Record<string, unknown>)>>;
   /** Absent when this build has no harness install to embed. */
   harnessStatus?(): Promise<Answer<HarnessStatus>>;
   harnessOpen?(
@@ -650,6 +653,8 @@ export interface AnalysisObject {
 }
 export interface DatasetSnapshot extends AnalysisObject {
   name: string;
+  display_name?: string;
+  display_name_revision?: string;
   kind: string;
   source_hash: string;
   data_hash?: string;
@@ -905,6 +910,9 @@ export type FinanceCommand =
   | 'finance-source-list'
   | 'finance-readiness'
   | 'finance-context-save'
+  | 'finance-profile-confirm'
+  | 'finance-profile-revoke'
+  | 'finance-profile-status'
   | 'finance-map-save'
   | 'finance-metric-save'
   | 'finance-scenario-save'
@@ -968,7 +976,16 @@ export type FinanceCommand =
   | 'workbook-rollforward-preview'
   | 'workbook-rollforward-apply'
   | 'workbook-rollforward-templates'
-  | 'workbook-rollforward-template-save';
+  | 'workbook-rollforward-template-save'
+  | 'master-map-state'
+  | 'master-map-propose'
+  | 'master-map-confirm'
+  | 'master-map-template-list'
+  | 'master-map-template-rename'
+  | 'master-map-template-disable'
+  | 'master-map-template-delete'
+  | 'master-map-template-settings'
+  | 'contract-to-cash-run';
 
 export interface FinanceContextState {
   task_id: string;
@@ -1048,6 +1065,14 @@ export interface FinanceContext extends AnalysisObject {
   source_hashes?: Record<string, string>;
   account_map_id?: string | null;
   diagnostics?: unknown[];
+  reporting_profile?: {
+    schema_version: number; basis: string; basis_version: string; purpose: string;
+    fiscal_year_start: string; early_adoption: boolean | 'unknown';
+    effective_period: { start: string; end: string };
+    functional_currency: string; presentation_currency: string; presentation_unit: string;
+    entity_scope: string; policies: Record<string, string>;
+  };
+  profile_confirmation_id?: string;
 }
 
 export interface FinanceDrilldown {

@@ -171,6 +171,38 @@ def test_a_level_exports_every_row_to_excel(drilled, tmp_path):
         export(drill, "collection_rate_current", [], "out.xlsx")
 
 
+def test_an_export_writes_text_that_looks_like_a_formula_as_text(tmp_path):
+    # A billing export is anyone's typing: a 项目, 房产 or 账单 named like a formula must stay those characters.
+    import zipfile
+
+    task = TaskStore(tmp_path / "var").create(title="往下拆")
+    store = BillingDetailStore(task, actor="manager")
+    receivable, receipt = tmp_path / "应收.csv", tmp_path / "实收.csv"
+    receivable.write_text("应收单号,房产编号,项目,收费项目,账期,应收净额\n"
+                          "\"=HYPERLINK(\"\"http://x\"\",\"\"a\"\")\",+P1,=1+1,@SUM(A1),2026-01,100\n"
+                          "-B2,-P2,+项目,-费,2026-02,50\n", encoding="utf-8")
+    receipt.write_text("收款日期,应收单号,收款金额\n2026-01-10,\"=HYPERLINK(\"\"http://x\"\",\"\"a\"\")\",100\n", encoding="utf-8")
+    ids = {"receivable": store.add("receivable", [receivable], name="应收")["id"], "receipt": store.add("receipt", [receipt], name="实收")["id"]}
+    for detail in ids.values():
+        store.confirm(detail)
+    drill = Drill(store, store.collection_run({**ids, "as_of": "2026-08-31"})["id"])
+    projects, bills = tmp_path / "projects.xlsx", tmp_path / "bills.xlsx"
+    export(drill, "collection_rate_current", [], str(projects))
+    export(drill, "collection_rate_current", ["=1+1", "+P1"], str(bills))
+    for target in (projects, bills):
+        with zipfile.ZipFile(target) as archive:
+            assert "<f>" not in archive.read("xl/worksheets/sheet1.xml").decode("utf-8")
+    sheet = load_workbook(projects).active
+    labels = {cell.value: cell for row in sheet.iter_rows() for cell in row if isinstance(cell.value, str)}
+    for text in ("=1+1", "+项目"):
+        assert labels[text].data_type == "s"
+    assert any(value.startswith("位置：") for value in labels)
+    sheet = load_workbook(bills).active
+    found = {cell.value: cell for row in sheet.iter_rows() for cell in row if isinstance(cell.value, str)}
+    assert found['=HYPERLINK("http://x","a")'].data_type == "s" and found["@SUM(A1)"].data_type == "s"
+    assert found["位置：全部 › =1+1 › +P1"].data_type == "s"
+
+
 def test_the_cli_takes_a_run_apart(drilled, capsys):
     store, _ids, run = drilled
     var = Path(store.task.root).parents[1]

@@ -28,7 +28,17 @@
       "harness": {
         "package": "@deepseek-ai/dsh",
         "version": "0.1.1-rc.2",
-        "entry": "node_modules/@deepseek-ai/dsh/lib/bin.js"
+        "entry": "node_modules/@deepseek-ai/dsh/lib/bin.js",
+        "overrides": {
+          "@deepseek-ai/cordis": "4.0.2",
+          "@deepseek-ai/cordis-plugin-group": "1.0.2",
+          "@deepseek-ai/cordis-plugin-hmr": "1.0.17",
+          "@deepseek-ai/cordis-plugin-include": "1.0.7",
+          "@deepseek-ai/cordis-plugin-loader": "1.0.3",
+          "@deepseek-ai/cordis-plugin-timer": "1.1.4",
+          "@deepseek-ai/cosmokit": "1.8.3",
+          "@deepseek-ai/schemastery": "3.18.2"
+        }
       },
       "profiles": {
         "period": {
@@ -81,6 +91,7 @@
             "analysis-refresh",
             "dataset-add",
             "dataset-read",
+            "dataset-display-rename",
             "method-resource",
             "analysis-save",
             "analysis-run",
@@ -106,6 +117,7 @@
             "month_brief",
             "month_brief_word",
             "finance_context_save",
+            "finance_profile_status",
             "finance_map_save",
             "run_metric",
             "explain_variance",
@@ -128,6 +140,9 @@
             "collection_caliber_propose",
             "collection_run",
             "collection_run_read",
+            "master_map_state",
+            "master_map_propose",
+            "contract_to_cash_run",
             "structure_proposal_list",
             "structure_proposal_confirm",
             "structure_template_list",
@@ -179,6 +194,7 @@
             "list_finance_context",
             "finance_readiness",
             "finance_context_save",
+            "finance_profile_status",
             "run_metric",
             "explain_variance",
             "drilldown_fact",
@@ -201,6 +217,8 @@
             "collection_caliber",
             "collection_run",
             "collection_run_read",
+            "master_map_state",
+            "contract_to_cash_run",
             "structure_proposal_list",
             "structure_template_list",
             "report_template_list",

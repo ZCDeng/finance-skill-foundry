@@ -346,7 +346,7 @@ export function registerIpc(
   const analysisCall = async (rawTask: unknown, command: string, args: string[] = []) =>
     JSON.parse(await runFoundry({ ...binding, task: taskId(rawTask) }, command, args));
   /** Commands that make a new snapshot the root session should be able to see. */
-  const widensTheSession = new Set(['structure-proposal-confirm', 'structure-reject', 'structure-withdraw', 'workbook-rollforward-apply']);
+  const widensTheSession = new Set(['structure-proposal-confirm', 'structure-reject', 'structure-withdraw', 'workbook-rollforward-apply', 'master-map-confirm']);
   let reportHost: Promise<ReportHost> | undefined;
   const reports = () => reportHost ??= import('../reports/host.js').then(({ ReportHost }) => new ReportHost(binding,
     (task, phase) => panes?.window()?.webContents.send(CHANNELS.reportProgress, { task, phase })));
@@ -395,6 +395,9 @@ export function registerIpc(
     'finance-readiness',
     'finance-close-status',
     'finance-context-save',
+    'finance-profile-confirm',
+    'finance-profile-revoke',
+    'finance-profile-status',
     'finance-map-save',
     'finance-metric-save',
     'finance-scenario-save',
@@ -458,7 +461,22 @@ export function registerIpc(
     'workbook-rollforward-apply',
     'workbook-rollforward-templates',
     'workbook-rollforward-template-save',
+    'master-map-state',
+    'master-map-propose',
+    'master-map-confirm',
+    'master-map-template-list',
+    'master-map-template-rename',
+    'master-map-template-disable',
+    'master-map-template-delete',
+    'master-map-template-settings',
+    'contract-to-cash-run',
   ]);
+  const financeActiveWrites = new Set(['master-map-propose', 'master-map-confirm', 'contract-to-cash-run']);
+  // An archived or trashed task can be read, never added to: the same rule as its conversation.
+  const activeTask = async (rawTask: unknown) => {
+    const known = await analysisCall(rawTask, 'task-show');
+    if (String(known.task?.lifecycle_status ?? 'active') !== 'active') throw new FoundryRefusal('归档或回收站任务只能查看，恢复后才能导入、确认或计算。', REFUSED);
+  };
   const financeListCommands = new Set(['list-finance-context', 'finance-source-list', 'finance-readiness', 'finance-close-status', 'finance-completion-recoveries', 'month-brief']);
   ipcMain.handle(CHANNELS.financeCall, (_e, task: unknown, command: unknown, spec: unknown = undefined) =>
     answer(() => {
@@ -470,12 +488,14 @@ export function registerIpc(
       }
       // A whole report document rides in these specs: past the argv room it goes through a private file.
       if (name === 'save-explanation-draft' || name === 'report-review') return draftCall(task, name, spec);
-      return analysisCall(task, name, ['--spec', objectJson(spec)]).then(async (result) => {
-        // A confirmed structure makes a table the conversation should be able to
+      return (async () => {
+        if (financeActiveWrites.has(name)) await activeTask(task);
+        const result = await analysisCall(task, name, ['--spec', objectJson(spec ?? {})]);
+        // A confirmed structure or 项目对照表 makes a snapshot the conversation should be able to
         // reach, the same way adding a file does.
         if (widensTheSession.has(name)) await refreshRootAnalysisSession(taskId(task));
         return result;
-      });
+      })();
     }));
   ipcMain.handle(CHANNELS.financeSourceRefresh, (_e, rawTask: unknown, rawSpec: unknown) =>
     answer(async () => {
@@ -530,13 +550,11 @@ export function registerIpc(
     'collection-run': (spec) => ['--spec', objectJson(spec)],
     'collection-run-read': (spec) => ['--run', detailId(spec.run)],
     'collection-drill': (spec) => ['--spec', objectJson(drillSpec(spec))],
+    'collection-rollup': (spec) => ['--spec', objectJson(spec)],
+    'collection-rollup-list': (spec) => (spec.check ? ['--check'] : []),
   };
   // An archived or trashed task can be read, never added to: the same rule as its conversation.
-  const billingWrites = new Set(['detail-confirm', 'collection-caliber-confirm', 'collection-run']);
-  const activeTask = async (rawTask: unknown) => {
-    const known = await analysisCall(rawTask, 'task-show');
-    if (String(known.task?.lifecycle_status ?? 'active') !== 'active') throw new FoundryRefusal('归档或回收站任务只能查看收费明细，恢复后才能导入、确认或计算。', REFUSED);
-  };
+  const billingWrites = new Set(['detail-confirm', 'collection-caliber-confirm', 'collection-run', 'collection-rollup']);
   ipcMain.handle(CHANNELS.billingCall, (_e, rawTask: unknown, command: unknown, spec: unknown = {}) =>
     answer(async () => {
       const name = String(command ?? '');
@@ -544,9 +562,43 @@ export function registerIpc(
       if (!build) throw new Error('unsupported billing command');
       const args = build(spec && typeof spec === 'object' && !Array.isArray(spec) ? spec as Record<string, unknown> : {});
       if (billingWrites.has(name)) await activeTask(rawTask);
-      return JSON.parse(await runFoundry({ ...binding, task: taskId(rawTask) }, name, args,
+      const result = JSON.parse(await runFoundry({ ...binding, task: taskId(rawTask) }, name, args,
         // The first drill of a run works its bills out once, as long as the run itself.
-        { timeoutMs: name === 'collection-run' || name === 'collection-drill' ? LONG_MS : undefined }));
+        { timeoutMs: name === 'collection-run' || name === 'collection-drill' || name === 'collection-rollup' ? LONG_MS : undefined }));
+      if (name === 'collection-rollup') await refreshRootAnalysisSession(taskId(rawTask));
+      return result;
+    }));
+  ipcMain.handle(CHANNELS.masterMapImport, (_e, rawTask: unknown, rawSpec: unknown = {}) =>
+    answer(async () => {
+      const task = taskId(rawTask);
+      await activeTask(task);
+      const extra = rawSpec && typeof rawSpec === 'object' && !Array.isArray(rawSpec) ? rawSpec as Record<string, unknown> : {};
+      const selected = await chooseFiles('materials.import', {
+        title: '导入项目对照表（Excel）',
+        properties: ['openFile'],
+        filters: [{ name: 'Excel 工作簿', extensions: ['xlsx'] }],
+      });
+      if (selected.canceled || selected.filePaths.length === 0) return { cancelled: true as const };
+      const payload: Record<string, unknown> = { path: selected.filePaths[0] };
+      if (typeof extra.template_id === 'string' && /^[0-9a-f]{32}$/.test(extra.template_id)) payload.template_id = extra.template_id;
+      return analysisCall(task, 'master-map-import', ['--spec', objectJson(payload)]);
+    }));
+  ipcMain.handle(CHANNELS.masterMapExport, (_e, rawTask: unknown, rawSpec: unknown = {}) =>
+    answer(async () => {
+      const task = taskId(rawTask);
+      const raw = rawSpec && typeof rawSpec === 'object' && !Array.isArray(rawSpec) ? rawSpec as Record<string, unknown> : {};
+      const named = typeof raw.name === 'string' && raw.name.trim() ? lineOf(raw.name, 'file name', 200) : '项目对照表';
+      const selected = await dialog.showSaveDialog({
+        title: '导出项目对照表（Excel）',
+        defaultPath: `${named.replace(/\.xlsx$/i, '').replace(/[\\/:*?"<>|]/g, '_')}.xlsx`,
+        filters: [{ name: 'Excel 工作簿', extensions: ['xlsx'] }],
+      });
+      if (selected.canceled || !selected.filePath) return { cancelled: true as const };
+      if (path.extname(selected.filePath).toLowerCase() !== '.xlsx') throw new FoundryRefusal('文件名要以 .xlsx 结尾。', REFUSED);
+      const payload: Record<string, unknown> = { destination: selected.filePath };
+      if (typeof raw.version_id === 'string' && raw.version_id.trim()) payload.version_id = lineOf(raw.version_id, 'version id', 64);
+      const result = await analysisCall(task, 'master-map-export', ['--spec', objectJson(payload)]);
+      return { exported: true as const, ...result };
     }));
   ipcMain.handle(CHANNELS.billingDrillExport, (_e, rawTask: unknown, rawSpec: unknown) =>
     answer(async () => {

@@ -24,6 +24,7 @@ import { DashboardPinContext } from './analysis/dashboardModel.js';
 import { MaterialsFileList, materialsAnchor } from './analysis/MaterialsFileList.js';
 import { SourceRefreshPanel } from './analysis/SourceRefreshPanel.js';
 import { BillingPanel } from './analysis/BillingPanel.js';
+import { ContractToCashPanel } from './analysis/ContractToCashPanel.js';
 import { WorkbookPanel } from './analysis/WorkbookPanel.js';
 import { RollforwardPanel } from './analysis/RollforwardPanel.js';
 import { FinanceWorkbench, type FinanceOutcome, type ScopeRequest } from './analysis/FinanceWorkbench.js';
@@ -38,7 +39,7 @@ import { DisclosureSummary } from '../components/Disclosure.js';
 import { Technical, usePreferences } from '../components/Preferences.js';
 import { Loading, SkeletonCards, SkeletonRows } from '../components/Loading.js';
 import { ReportNav, StepIntro, StepNav, StepNext } from './analysis/StepNav.js';
-import { isOperationsAnalysis, isReportView, isScriptDraft, isSkippable, nextStep, resultStep, sectionOf, stepOf, stepStates, type AnalysisSection, type ReportView, type SkippableStep } from './analysis/steps.js';
+import { isContractToCashAnalysis, isOperationsAnalysis, isReportView, isScriptDraft, isSkippable, nextStep, resultStep, sectionOf, stepOf, stepStates, type AnalysisSection, type ReportView, type SkippableStep } from './analysis/steps.js';
 import { isCollectionHealthRun } from './analysis/CollectionHealthView.js';
 import { SectionIcon } from '../components/SectionIcon.js';
 
@@ -312,11 +313,13 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
   useEffect(() => { if (replacedKey) void boardLoad().catch(() => undefined); }, [replacedKey, boardLoad]);
   // Read while 资料 is open, as the panel did when it lived alone: the summary and each file's row share it.
   const readiness = useReadiness(task && view && place === 'materials' ? task.id : null, view?.datasets);
-  // 回款健康 is 经营分析's: its versions and runs show on step 5, every other analysis on 财务分析.
+  // 回款健康 and 合同到收款 are 经营分析's: each keeps its own version picker so they never mix.
   const operational = useMemo(() => new Set((view?.analyses ?? []).filter((row) => isOperationsAnalysis(row, view?.runs ?? [])).map((row) => row.id)),
     [view?.analyses, view?.runs]);
   const financeAnalyses = view?.analyses.filter((row) => !operational.has(row.id)) ?? [];
   const operationsAnalyses = view?.analyses.filter((row) => operational.has(row.id)) ?? [];
+  const c2cAnalyses = operationsAnalyses.filter((row) => isContractToCashAnalysis(row, view?.runs ?? []));
+  const healthAnalyses = operationsAnalyses.filter((row) => !isContractToCashAnalysis(row, view?.runs ?? []));
   const financeRuns = view?.runs.filter((run) => !operational.has(run.analysis_id)) ?? [];
   const referencedRuns = view?.drafts.at(-1)?.run_ids ?? [];
   const lastSuccessful = view && (referencedRuns.map((id) => financeRuns.find((run) => run.id === id && runPresentationRole(run) === 'business')).find(Boolean)
@@ -324,7 +327,8 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
     ?? [...financeRuns].reverse().find((row) => row.execution_status === 'succeeded' || row.execution_status === 'success'));
   const analysis = financeAnalyses.find((row) => row.id === selectedAnalysis)
     ?? financeAnalyses.find((row) => row.id === lastSuccessful?.analysis_id) ?? financeAnalyses.at(-1);
-  const operationsAnalysis = operationsAnalyses.find((row) => row.id === selectedAnalysis) ?? operationsAnalyses.at(-1);
+  const healthAnalysis = healthAnalyses.find((row) => row.id === selectedAnalysis) ?? healthAnalyses.at(-1);
+  const c2cAnalysis = c2cAnalyses.find((row) => row.id === selectedAnalysis) ?? c2cAnalyses.at(-1);
   // 回款健康 runs on the engine only once each workbook's structure is settled: what 总览 lists as waiting on it. An
   // earlier engine run does not lift it: the files added since wait all the same.
   const structureWaits = progress?.task.id === task?.id ? progress?.todo.filter((item) => item.kind === 'structure') ?? [] : [];
@@ -589,25 +593,29 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
           : <AnalysisEmpty title="先把资料加进来" body="资料里写的期间、组织和单位会列在这里，点一下就能采用。"
             onAddFiles={embedded ? () => void perform(addFiles) : undefined} onChat={() => void chat(question.trim() || undefined)} />)}
         {view && place === 'operations' && <>
-          <div className="analysis-section-heading"><div><h3><SectionIcon icon={Wallet} segment="operations" />回款与现金</h3><p className="analysis-note">收缴率、清欠和收费明细这些业务上的事放在这一步。</p></div>
-            {view.datasets.length && !readOnly ? <AskLink ask="collection-health" label={operationsAnalysis ? '让助手重算回款健康' : '让助手做回款健康分析'} disabled={busy} /> : null}</div>
+          <div className="analysis-section-heading"><div><h3><SectionIcon icon={Wallet} segment="operations" />回款与现金</h3><p className="analysis-note">收缴率、清欠、收费明细与合同到收款这些业务上的事放在这一步。</p></div>
+            {view.datasets.length && !readOnly ? <AskLink ask="collection-health" label={healthAnalysis ? '让助手重算回款健康' : '让助手做回款健康分析'} disabled={busy} /> : null}</div>
           {structureWaits.length && !readOnly ? <p className="analysis-step-flag" role="note">
             <TriangleAlert size={14} strokeWidth={1.5} aria-hidden /><b>表结构待确认</b>
             {engineHealth ? '重算' : ''}回款健康要用财务引擎算，先确认 {structureWaits.length} 份资料的表结构。确认一次，下个月同样形状的表自动采用。
             <Button variant="link" size="sm" type="button" onClick={() => onOpenTarget ? onOpenTarget('structure') : choose('materials')}>去确认表结构</Button>
             <AskLink ask="structure-for-engine" label="让助手整理表结构提议" disabled={busy} />
           </p> : null}
-          {operationsAnalysis && isScriptDraft(operationsAnalysis) ? <p className="analysis-step-flag" role="note">
+          {healthAnalysis && isScriptDraft(healthAnalysis) ? <p className="analysis-step-flag" role="note">
             <TriangleAlert size={14} strokeWidth={1.5} aria-hidden /><b>脚本草稿</b>
             这一版是助手用脚本直接读套表算的，没经过财务引擎：生死线表、敏感性表、看板的情景卡、本月三句话和下月自动重算都只读引擎的结果。
             {!readOnly ? <AskLink ask="collection-health-engine" label="确认表结构后用引擎重算" disabled={busy} /> : null}
           </p> : null}
-          {operationsAnalysis ? resultOf(operationsAnalysis, operationsAnalyses) : null}
-          {operationsAnalysis && dataset ? sourcePreview : null}
+          {healthAnalysis ? resultOf(healthAnalysis, healthAnalyses) : null}
+          {healthAnalysis && dataset ? sourcePreview : null}
           {!view.datasets.length ? <AnalysisEmpty title="先把资料加进来" body="回款健康读月结套表里的收入、毛利率、费用率和应收；加进来后，这里一键把问题交给助手。收缴率也可以直接在下面导入收费明细来算。"
             onAddFiles={embedded && !readOnly ? () => void perform(addFiles) : undefined} onChat={() => void chat(question.trim() || undefined)} /> : null}
           {bridge()?.billingCall ? <BillingPanel taskId={task.id} period={task.period} refreshKey={materialsRefresh} show={billingShow} onShown={() => setBillingShow(undefined)}
             practice={task.sample === 'practice' || task.sample === 'next_month'} readOnly={readOnly} /> : null}
+          {bridge()?.financeCall ? <ContractToCashPanel taskId={task.id} period={task.period} datasets={view.datasets} readOnly={readOnly} refreshKey={materialsRefresh}
+            onCalculated={() => refresh(task.id)} /> : null}
+          {c2cAnalysis ? resultOf(c2cAnalysis, c2cAnalyses) : null}
+          {c2cAnalysis && !healthAnalysis && dataset ? sourcePreview : null}
         </>}
         {view && place === 'workbook' && <WorkbookPanel taskId={task.id} datasets={view.datasets} runs={view.runs} busy={busy}
           contextId={[...view.runs].reverse().find((run) => run.finance_context_id)?.finance_context_id} />}

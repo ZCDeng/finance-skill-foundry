@@ -23,6 +23,8 @@ TABLES = {
     "补充数据模板_物业服务合同台账.xlsx": "合同台账",
     "补充数据模板_人数.xlsx": "人数",
 }
+MASTER_MAP_TEMPLATE = "补充数据模板_项目对照表.xlsx"
+ALL_TEMPLATES = sorted([*TABLES, MASTER_MAP_TEMPLATE])
 
 
 def _cells(path: Path) -> dict:
@@ -33,9 +35,21 @@ def _cells(path: Path) -> dict:
 
 def test_the_bundled_templates_are_what_the_generator_writes(tmp_path):
     subprocess.run([sys.executable, "-I", str(GENERATOR), str(tmp_path)], check=True, capture_output=True)
-    assert template_names() == sorted(TABLES) == sorted(path.name for path in tmp_path.iterdir())
-    for name in TABLES:
+    assert template_names() == ALL_TEMPLATES == sorted(path.name for path in tmp_path.iterdir())
+    for name in ALL_TEMPLATES:
         assert _cells(tmp_path / name) == _cells(templates_dir() / name), f"{name}: regenerate foundry/resources/data_templates"
+
+
+def test_the_master_map_template_has_both_sheets_and_imports_cleanly():
+    from foundry.master_map_excel import parse_master_map_excel
+
+    path = templates_dir() / MASTER_MAP_TEMPLATE
+    book = load_workbook(path)
+    assert book.sheetnames == ["封面与填写说明", "标准项目", "对应关系"]
+    parsed = parse_master_map_excel(path)
+    assert len(parsed["standard_projects"]) == 2
+    assert len(parsed["mappings"]) == 3
+    assert any(m["treatment"] == "exclude" and m["reason"] for m in parsed["mappings"])
 
 
 @pytest.mark.parametrize("name", sorted(TABLES))
@@ -56,6 +70,6 @@ def test_a_template_reads_as_one_table_with_its_cover_left_out(tmp_path, name):
 def test_export_copies_the_templates_and_never_overwrites(tmp_path, capsys):
     target = tmp_path / "模板"
     assert main(["--var", str(tmp_path / "var"), "templates-export", "--dest", str(target)]) == 0
-    assert json.loads(capsys.readouterr().out)["files"] == sorted(TABLES)
+    assert json.loads(capsys.readouterr().out)["files"] == ALL_TEMPLATES
     with pytest.raises(FoundryError, match="new or empty folder"):
         export_templates(target)

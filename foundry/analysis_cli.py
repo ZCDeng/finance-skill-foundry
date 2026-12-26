@@ -16,6 +16,7 @@ COMMANDS = {
     "analysis-state",
     "dataset-add",
     "dataset-read",
+    "dataset-display-rename",
     "analysis-save",
     "analysis-run",
     "analysis-draft",
@@ -54,6 +55,9 @@ def add_parsers(sub):
     )
     p = sub.add_parser("dataset-read")
     p.add_argument("--dataset", required=True)
+    p = sub.add_parser("dataset-display-rename")
+    p.add_argument("--dataset", required=True)
+    p.add_argument("--name", required=True)
     p = sub.add_parser("analysis-save")
     p.add_argument("--spec", required=True)
     p = sub.add_parser("analysis-run")
@@ -129,6 +133,17 @@ def _json_spec(args, label):
 
 
 MAX_SPEC_FILE_BYTES = 32 * 1024 * 1024
+RESERVED_DATASET_KINDS = frozenset({"master_map", "billing_rollup"})
+
+
+def _reject_reserved_dataset_kind(metadata: dict | None) -> None:
+    if not isinstance(metadata, dict):
+        return
+    kind = metadata.get("kind")
+    if isinstance(kind, str) and kind.strip().casefold() in RESERVED_DATASET_KINDS:
+        raise FoundryError(
+            f"metadata.kind={kind.strip()!r} 为系统保留类型（项目对照表快照/收费汇总），只能由系统确认或生成，不能手动上传或伪造"
+        )
 
 
 def _bound(context, bindings):
@@ -381,10 +396,12 @@ def dispatch(args) -> bool:
                 raise FoundryError(
                     "child sessions cannot add snapshots beyond their inherited context; return the output to the parent session"
                 )
+        metadata = _json(args.meta, "metadata")
+        _reject_reserved_dataset_kind(metadata)
         result = service.add_dataset(
             _uploaded_path(context, args.path),
             name=args.name,
-            metadata=_json(args.meta, "metadata"),
+            metadata=metadata,
             allow_duplicate=getattr(args, "allow_duplicate", False),
             allowed=_ceiling(context),
         )
@@ -403,10 +420,12 @@ def dispatch(args) -> bool:
                     context, result, getattr(args, "actor", "") or None
                 ),
             }
-    elif args.cmd == "dataset-read":
+    elif args.cmd in {"dataset-read", "dataset-display-rename"}:
         from foundry.source_refresh import snapshots_in_view
 
         _bound(context, {"dataset": args.dataset})
+        if args.cmd == "dataset-display-rename":
+            service.rename_dataset_display(args.dataset, args.name)
         [result] = snapshots_in_view(service, [service.read_dataset(args.dataset)], _ceiling(context))
     elif args.cmd == "analysis-save":
         spec = _json(args.spec, "analysis spec")

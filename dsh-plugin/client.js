@@ -215,12 +215,18 @@ window.__ModuleLoader__.load({
       'collection_caliber_propose',
       'collection_run',
       'collection_run_read',
+      'master_map_state',
+      'master_map_propose',
+      'contract_to_cash_run',
       'detail-list',
       'detail-propose',
       'collection-caliber',
       'collection-caliber-propose',
       'collection-run',
       'collection-run-read',
+      'master-map-state',
+      'master-map-propose',
+      'contract-to-cash-run',
       'structure_proposal_list',
       'structure_proposal_confirm',
       'structure_template_list',
@@ -419,6 +425,12 @@ window.__ModuleLoader__.load({
       'collection-caliber-propose': 'structure',
       'collection_run': 'calc',
       'collection-run': 'calc',
+      'master_map_state': 'read',
+      'master-map-state': 'read',
+      'master_map_propose': 'structure',
+      'master-map-propose': 'structure',
+      'contract_to_cash_run': 'calc',
+      'contract-to-cash-run': 'calc',
       'finance_adjustment_list': 'read',
       'structure_proposal_list': 'structure',
       'structure_proposal_confirm': 'structure',
@@ -494,6 +506,25 @@ window.__ModuleLoader__.load({
       return '已返回结果；展开查看原始输入和输出。';
     }
 
+    function terminalDeliveryText(toolName, block) {
+      const delivery = block?.meta?.final_delivery;
+      const bindings = delivery?.bindings;
+      if (toolName !== 'save_explanation_draft' || block?.isError !== false
+          || delivery?.schema_version !== 1 || delivery.status !== 'verified'
+          || delivery.channel !== 'tool/result' || typeof delivery.final_response !== 'string'
+          || !delivery.final_response.trim() || !/^[a-f0-9]{64}$/.test(delivery.final_response_sha256)
+          || !['complete', 'awaiting_input', 'needs_review', 'awaiting_manager',
+            'needs_requirements'].includes(bindings?.completion_status)
+          || !['session_id', 'request_key', 'call_id', 'task_id', 'draft_id',
+            'draft_content_hash', 'receipt_id', 'requirements_id'].every(
+            key => typeof bindings[key] === 'string' && bindings[key].length > 0)
+          || !Array.isArray(block.content) || block.content.length !== 1
+          || block.content[0]?.type !== 'text' || block.content[0].text !== delivery.final_response) return null;
+      // Authority comes from the server's live receipt verification. Render its
+      // exact persisted text; do not infer success from a generic tool payload.
+      return delivery.final_response;
+    }
+
     function FinanceStageRow(props) {
       const block = (props && props.block) || null;
       const toolName = (props && props.toolName) || 'finance';
@@ -501,7 +532,7 @@ window.__ModuleLoader__.load({
       const text = settled ? resultText(block) : '';
       const stage = stageOf(toolName);
       const raw = rawToolPayload(toolName, block, text);
-      return jsx.jsxs('details', {
+      const details = jsx.jsxs('details', {
         style: { fontSize: 13, lineHeight: 1.6 },
         open: block?.isError ? true : undefined,
         children: [
@@ -527,6 +558,17 @@ window.__ModuleLoader__.load({
               }),
             ],
           }) : null,
+        ],
+      });
+      const finalText = settled ? terminalDeliveryText(toolName, block) : null;
+      return finalText === null ? details : jsx.jsxs('div', {
+        children: [
+          jsx.jsx('div', {
+            'aria-label': '已保存的最终答复',
+            style: { fontSize: 14, lineHeight: 1.7, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere', marginBottom: 8 },
+            children: finalText,
+          }),
+          details,
         ],
       });
     }
@@ -1217,6 +1259,8 @@ window.__ModuleLoader__.load({
         prompt: '倒推一下：收缴率回到生死线，一年还要多收多少？全年收入预算还差多少，剩下几个月每月要做到多少？' },
       { id: 'sensitivity-grid', section: '经营分析', label: '毛利率和收缴率一起变', skill: 'cash', keywords: ['敏感性', '如果', '毛利率', '收缴率'],
         prompt: '毛利率和收缴率一起变，距生死线会怎样？用敏感性表回答，框出现在的位置。' },
+      { id: 'contract-to-cash', section: '经营分析', label: '合同到收款', skill: 'cash', keywords: ['合同', '应计', '账单', '对照表', '未开'],
+        prompt: '按项目核对本期合同应计费、已开账单、已收、确认收入和预算；各表项目名称对不上的先整理项目对照表让我确认，再算差异。' },
       { id: 'dashboard-cards', section: '汇报', label: '提议看板卡', skill: 'financial-statements', keywords: ['看板', '卡片', '钉住', '只看', '拆开', '排名'],
         prompt: '看看这个任务已经算好的结果，提议几张值得放上看板的卡，说明每张看什么。先放在「助手提议」里，我钉住才算。' },
       { id: 'dashboard-by-city', section: '汇报', label: '按城市公司排名', skill: 'cash', keywords: ['城市公司', '排名', '从低到高', '生死线'],

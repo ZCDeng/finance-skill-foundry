@@ -15,10 +15,12 @@ from pathlib import Path
 
 from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
+from openpyxl.worksheet.datavalidation import DataValidation
 
 AREA = "补充数据模板_在管面积台账.xlsx"
 CONTRACT = "补充数据模板_物业服务合同台账.xlsx"
 HEADCOUNT = "补充数据模板_人数.xlsx"
+MASTER_MAP = "补充数据模板_项目对照表.xlsx"
 
 HEAD = PatternFill("solid", fgColor="EDEDED")
 COMMON = [
@@ -105,7 +107,76 @@ def headcount() -> Workbook:
     return book
 
 
-BUILDERS = {AREA: area, CONTRACT: contract, HEADCOUNT: headcount}
+def master_map() -> Workbook:
+    """Two-sheet template for 项目对照表 (导入到第 5 步「合同到收款」，不加到任务资料)。"""
+    book = Workbook()
+    cover_sheet = book.active
+    cover_sheet.title = "封面与填写说明"
+    lines = [
+        "项目对照表（补充数据模板）",
+        "",
+        "用途",
+        "各系统（合同台账、收费系统、财务核算、预算）里的项目叫法不一致时，用本表记录「标准项目」与各来源的「对应关系」。",
+        "填好后在第 5 步「经营分析 → 合同到收款」点「导入 Excel」生成提议，经经理确认后生效，不要直接加到任务资料里。",
+        "",
+        "填写要求",
+        "1. 不要改工作表名（「标准项目」「对应关系」）和第 1 行表头。",
+        "2. 「标准项目」每行一个标准项目，编号唯一；「对应关系」每行一个来源 key，同一来源 key 只能对应一个标准项目。",
+        "3. 「处理方式」选「对应」时填写标准项目编号；选「不纳入」时必须在「原因或备注」写明原因。",
+        "4. 不要合并单元格，不要写公式，最多 20,000 行；示例行填好自己数据后删掉。",
+    ]
+    for idx, line in enumerate(lines, start=1):
+        cell = cover_sheet.cell(row=idx, column=1, value=line or None)
+        if idx == 1:
+            cell.font = Font(bold=True, size=14)
+        elif line in {"用途", "填写要求"}:
+            cell.font = Font(bold=True)
+    cover_sheet.column_dimensions["A"].width = 100
+
+    def sheet_with_rows(title: str, headers: list[str], rows: list[list[str]]):
+        ws = book.create_sheet(title)
+        for col, header in enumerate(headers, start=1):
+            c = ws.cell(row=1, column=col, value=header)
+            c.font = Font(bold=True)
+            c.fill = HEAD
+            c.alignment = Alignment(wrap_text=True, vertical="center")
+            ws.column_dimensions[c.column_letter].width = max(14, len(header) * 2 + 4)
+        for r_idx, values in enumerate(rows, start=2):
+            for c_idx, value in enumerate(values, start=1):
+                c = ws.cell(row=r_idx, column=c_idx, value=value)
+                c.number_format = "@"
+        ws.freeze_panes = "A2"
+        return ws
+
+    sheet_with_rows(
+        "标准项目",
+        ["标准项目编号", "标准项目名称", "城市公司", "业态", "备注"],
+        [
+            ["P0001", "示例·云海苑", "示例城市公司A", "住宅", "示例行，填完后可删"],
+            ["P0002", "示例·时代广场", "示例城市公司A", "商办", ""],
+        ],
+    )
+    map_ws = sheet_with_rows(
+        "对应关系",
+        ["来源", "来源层级", "系统名称", "来源 key", "来源显示名", "标准项目编号", "处理方式", "原因或备注", "生效起", "生效止"],
+        [
+            ["合同", "项目", "合同台账", "示例·云海苑", "示例·云海苑", "P0001", "对应", "", "", ""],
+            ["收费", "项目", "收费系统", "云海苑物业服务中心", "云海苑物业服务中心", "P0001", "对应", "", "", ""],
+            ["收费", "项目", "收费系统", "售楼处临时案场", "售楼处临时案场", "", "不纳入", "案场非基础物业合同", "", ""],
+        ],
+    )
+    for dv, col in (
+        (DataValidation(type="list", formula1='"合同,收费,收入,预算"', allow_blank=False), "A"),
+        (DataValidation(type="list", formula1='"城市公司,管理处,项目,分期,楼栋"', allow_blank=True), "B"),
+        (DataValidation(type="list", formula1="=标准项目!$A$2:$A$1000", allow_blank=True), "F"),
+        (DataValidation(type="list", formula1='"对应,不纳入"', allow_blank=True), "G"),
+    ):
+        map_ws.add_data_validation(dv)
+        dv.add(f"{col}2:{col}1000")
+    return book
+
+
+BUILDERS = {AREA: area, CONTRACT: contract, HEADCOUNT: headcount, MASTER_MAP: master_map}
 
 
 def main() -> None:

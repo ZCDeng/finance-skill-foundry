@@ -226,11 +226,13 @@ def recipe_of(source, run: dict, *, elsewhere: bool) -> dict:
             raise NotRerun("这次计算用了科目映射，映射在原任务里，带不过来")
         recipe = {
             "engine": "finance", "operation": revision["operation"], "spec": spec, "revision_id": revision["id"],
-            "context": {key: context.get(key) for key in ("id", "name", "scopes", "policies", "account_map_id")},
+            "context": {key: context.get(key) for key in ("id", "name", "scopes", "policies", "account_map_id", "reporting_profile")},
             "bindings": dict(context["bindings"]),
         }
         if revision["operation"] == "scenario":
             scenario = source._read("scenarios", revision["finance_spec"]["scenario_id"])
+            if scenario["kind"] == "contract_to_cash":
+                raise NotRerun("合同到收款按统计日与已确认的对照表计算，换资料后请在「合同到收款」里核对对照表并重算")
             if scenario["kind"] not in RERUN_SCENARIOS or scenario.get("actual_cutoff"):
                 raise NotRerun("这类结果按截止日计算，换资料要你重新指定截止日")
             recipe["scenario"] = {"kind": scenario["kind"], "label": scenario["label"], "inputs": scenario["inputs"]}
@@ -363,6 +365,7 @@ def run_again(target, recipe: dict, bindings: dict[str, str], move: tuple[str, s
         name = f"{name}（按 {move[1] if move else '新资料'} 重算）"[:200]
         saved = target.save_context({
             "name": name, "bindings": bindings, "scopes": scopes, "policies": context.get("policies") or {},
+            **({"reporting_profile": context["reporting_profile"]} if context.get("reporting_profile") else {}),
             **({} if elsewhere else {"account_map_id": context.get("account_map_id"), "parent_id": context["id"]}),
         })
         spec = dict(recipe["spec"])

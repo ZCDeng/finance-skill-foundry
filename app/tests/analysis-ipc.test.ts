@@ -810,4 +810,52 @@ describe('wait timing log', () => {
     await invoke(CHANNELS.timingLog, { kind: 'finance.pnl', outcome: 'ok', waitMs: 2_000 });
     expect((await lines(dir)).map((line) => JSON.parse(line).wait_ms)).toEqual([40, 2_000]);
   });
+
+  it('handles master-map import/export dialogs, rollup calls and active-task write guards', async () => {
+    registerIpc({ varRoot: '/store' });
+    mocks.run.mockImplementation(async (_binding, command) => command === 'task-show'
+      ? JSON.stringify({ task: { lifecycle_status: 'active' } }) : JSON.stringify({ ok: true }));
+
+    // Import Excel chooses file via native dialog and forwards to master-map-import.
+    mocks.chooser.mockResolvedValue({ canceled: false, filePaths: ['/chosen/map.xlsx'] });
+    expect((await invoke(CHANNELS.masterMapImport, task, { template_id: 'b'.repeat(32) })).ok).toBe(true);
+    expect(mocks.run).toHaveBeenLastCalledWith(
+      { varRoot: '/store', task, actor: 'manager' },
+      'master-map-import',
+      ['--spec', JSON.stringify({ path: '/chosen/map.xlsx', template_id: 'b'.repeat(32) })],
+    );
+
+    // Cancel import returns { cancelled: true } without invoking foundry.
+    mocks.run.mockClear();
+    mocks.chooser.mockResolvedValue({ canceled: true, filePaths: [] });
+    expect(await invoke(CHANNELS.masterMapImport, task)).toEqual({ ok: true, value: { cancelled: true } });
+
+    // Export Excel refuses non-.xlsx destination and writes only to dialog path.
+    mocks.saver.mockResolvedValue({ canceled: false, filePath: '/chosen/out.csv' });
+    expect((await invoke(CHANNELS.masterMapExport, task, { name: '海口对照表' })).ok).toBe(false);
+    mocks.saver.mockResolvedValue({ canceled: false, filePath: '/chosen/out.xlsx' });
+    expect((await invoke(CHANNELS.masterMapExport, task, { name: '海口对照表' })).ok).toBe(true);
+    expect(mocks.run).toHaveBeenLastCalledWith(
+      { varRoot: '/store', task, actor: 'manager' },
+      'master-map-export',
+      ['--spec', JSON.stringify({ destination: '/chosen/out.xlsx' })],
+    );
+
+    // Billing rollup & list commands work through billingCall.
+    expect((await invoke(CHANNELS.billingCall, task, 'collection-rollup-list', { check: true })).ok).toBe(true);
+    expect(mocks.run).toHaveBeenLastCalledWith(
+      { varRoot: '/store', task, actor: 'manager' },
+      'collection-rollup-list',
+      ['--check'],
+      { timeoutMs: undefined },
+    );
+
+    // Archived task refuses master-map-confirm, contract-to-cash-run, collection-rollup, masterMapImport.
+    mocks.run.mockImplementation(async (_binding, command) => command === 'task-show'
+      ? JSON.stringify({ task: { lifecycle_status: 'archived' } }) : '{}');
+    expect(await invoke(CHANNELS.financeCall, task, 'master-map-confirm', { version_id: 'v1', content_hash: 'h' })).toMatchObject({ ok: false, refused: true });
+    expect(await invoke(CHANNELS.financeCall, task, 'contract-to-cash-run', { period: { start: '2026-01-01', end: '2026-08-31' } })).toMatchObject({ ok: false, refused: true });
+    expect(await invoke(CHANNELS.billingCall, task, 'collection-rollup', { as_of: '2026-08-31' })).toMatchObject({ ok: false, refused: true });
+    expect(await invoke(CHANNELS.masterMapImport, task)).toMatchObject({ ok: false, refused: true });
+  });
 });

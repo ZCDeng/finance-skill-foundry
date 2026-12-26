@@ -53,20 +53,127 @@ DEFAULT_FIELD_MAP: dict[str, tuple[str, ...]] = {
 }
 
 
+# Keys every normalized fact carries. A requested dimension or filter that names one of
+# these is already there; anything else is an extra field resolve_extra_fields looks up.
+FACT_FIELDS = frozenset({
+    "domain", "dataset_id", "source_row", "source", "source_locator", "ledger", "organization",
+    "period", "currency", "unit", "scenario", "account_code", "account_name", "account_direction",
+    "management_account", "line_type", "amount", "original_amount", "original_unit",
+    "debit_credit", "signed_amount", "posting_status", "source_status", "auxiliaries",
+    "drilldown_available", "trace", "policies",
+})
+# Names a result row already uses for something else. A dimension under one of these would
+# overwrite the row's own field or be read as it.
+RESERVED_FIELDS = frozenset({"source_rows", "evidence", "metric", "comparison_status", "row_type"})
+
+
+def extra_field_names(names: Any) -> list[str]:
+    """The requested dimension/filter names a normalized fact does not already carry."""
+    wanted = [str(name) for name in names or [] if str(name).strip()]
+    reserved = sorted({name for name in wanted if name in RESERVED_FIELDS})
+    if reserved:
+        raise FoundryError(
+            f"dimension or filter {', '.join(reserved)} is a name the result rows already use; "
+            "name the business field instead (for example 项目 or 合同编号)"
+        )
+    return list(dict.fromkeys(name for name in wanted if name not in FACT_FIELDS))
+
+
+def resolve_extra_fields(dataset: dict, policy: dict | None, names: list[str]) -> dict[str, tuple[str, str]]:
+    """Where each extra field's value comes from in this dataset, as (how, key).
+
+    How is `canonical` (a field_map name or alias, read like the fixed fields), `raw` (a column
+    of exactly that name) or `header` (the original header of a column a structure declaration
+    renamed, such as 项目名称 stored as col_B_项目名称). Names this dataset cannot answer are left
+    out; the caller decides whether that is an error. No fuzzy matching: a field either names a
+    column or it does not.
+    """
+    field_map = _field_map(policy or {})
+    aliases = {alias: canonical for canonical, options in field_map.items() for alias in options}
+    rows = dataset.get("rows") or []
+    columns: set[str] = set()
+    for row in rows[:200] if isinstance(rows, list) else []:
+        if isinstance(row, dict):
+            columns.update(str(key) for key in row)
+    headers = _declared_headers(dataset)
+    resolved: dict[str, tuple[str, str]] = {}
+    for name in names:
+        if name in field_map:
+            resolved[name] = ("canonical", name)
+        elif name in aliases:
+            resolved[name] = ("canonical", aliases[name])
+        elif name in columns:
+            resolved[name] = ("raw", name)
+        else:
+            from foundry.structure_proposal import normalize_header
+
+            derived = headers.get(normalize_header(name))
+            if derived and derived in columns:
+                resolved[name] = ("header", derived)
+    return resolved
+
+
+def available_fields(dataset: dict) -> list[str]:
+    """Column names (and original headers) a dimension may name in this dataset, for error text."""
+    rows = dataset.get("rows") or []
+    columns: list[str] = []
+    for row in rows[:200] if isinstance(rows, list) else []:
+        if isinstance(row, dict):
+            columns.extend(str(key) for key in row if str(key) not in columns)
+    return list(dict.fromkeys([*columns, *_declared_headers(dataset)]))
+
+
+def _declared_headers(dataset: dict) -> dict[str, str]:
+    """Original header (normalized) -> the column name a confirmed structure stored it under."""
+    structure = (dataset.get("transformation") or {}).get("structure") or {}
+    declared = (structure.get("declaration") or {}).get("columns") or []
+    from foundry.structure_proposal import normalize_header
+    from foundry.structure_snapshot import _derived_column_name
+
+    out: dict[str, str] = {}
+    for column in declared:
+        if not isinstance(column, dict) or column.get("include") is False:
+            continue
+        derived = _derived_column_name(column)
+        header = column.get("display") or column.get("header")
+        if derived and isinstance(header, str) and header.strip():
+            out.setdefault(normalize_header(header), derived)
+    return out
+
+
+def _extra_value(raw: dict, canonical: dict, field_map: dict, how: str, key: str, index: int) -> Any:
+    if how == "canonical":
+        value = canonical.get(key) if key in canonical else _read(raw, field_map, key)
+        if str(key).startswith("aux_") and value not in (None, ""):
+            parts = [p for p in str(value).replace("；", ";").replace("|", ";").split(";") if p.strip()]
+            if len(parts) > 1:
+                raise FoundryError(
+                    f"row {index} holds several values for {key[4:]} ({value}); a dimension needs one value per row"
+                )
+    else:
+        value = raw.get(key)
+    return None if value in (None, "") else _text(value)
+
+
 def normalize_finance_dataset(
     dataset: dict,
     scope: dict,
     account_map: dict | list[dict] | None = None,
     policy: dict | None = None,
+    extra_fields: dict[str, tuple[str, str]] | None = None,
 ) -> dict:
     """Return normalized finance facts plus diagnostics and control totals.
 
     The function is intentionally side-effect free.  Parent services own source
     loading, mapping-version persistence, and manager approval flows.
+
+    extra_fields (from resolve_extra_fields) carries business fields a calculation groups or
+    filters by onto every fact the row yields, including each line a wide row expands into.
     """
 
     policy = policy or {}
     field_map = _field_map(policy)
+    extra_fields = extra_fields or {}
     diagnostics: list[dict] = []
     rows = dataset.get("rows") or []
     if not isinstance(rows, list) or not all(isinstance(row, dict) for row in rows):
@@ -94,6 +201,10 @@ def normalize_finance_dataset(
             continue
         source_status = _source_status(raw, canonical)
         source_row = _physical_source_row(dataset, canonical.get("source_row"), index)
+        extras = {
+            name: _extra_value(raw, canonical, field_map, how, key, index)
+            for name, (how, key) in extra_fields.items()
+        }
         locator = _row_locator(dataset, source_row, field_map, raw)
         source_ref = {
             "dataset_id": str(dataset.get("id") or dataset.get("dataset_id") or ""),
@@ -194,6 +305,7 @@ def normalize_finance_dataset(
                     "unit_conversion": f"{source_unit or '(blank)'}->{output_unit or '(blank)'}",
                     "account_map_version": mapping_version,
                 },
+                **extras,
             }
             if not row["drilldown_available"]:
                 diagnostics.append(
