@@ -121,7 +121,7 @@ const specTool = (command, description, properties, required = []) => ({
   description,
   parameters: { type: "object", required: ["spec"], additionalProperties: false,
     properties: { spec: { type: "object", required, properties, additionalProperties: true } } },
-  kind: ["finance-profile-status", "drilldown-fact", "open-source-locator", "finance-controls-propose", "finance-controls-list", "workbook-inspect", "workbook-read", "prepare-explanation", "validate-explanation", "finance-background-list", "analysis-requirements-list", "finance-adjustment-list", "report-template-list", "structure-proposal-list", "structure-template-list", "answer-cards"].includes(command) ? "read" : ["run-metric", "explain-variance", "finance-scenario-run", "finance-controls-run", "collection-run"].includes(command) ? "execute" : "edit",
+  kind: ["finance-profile-status", "drilldown-fact", "open-source-locator", "finance-controls-propose", "finance-controls-list", "workbook-inspect", "workbook-read", "prepare-explanation", "validate-explanation", "finance-background-list", "analysis-requirements-list", "finance-adjustment-list", "report-template-list", "structure-proposal-list", "structure-template-list", "answer-cards", "master-map-state"].includes(command) ? "read" : ["run-metric", "explain-variance", "finance-scenario-run", "finance-controls-run", "collection-run", "contract-to-cash-run"].includes(command) ? "execute" : "edit",
   argv: ({ spec }) => [command, "--spec", JSON.stringify(spec)],
 });
 const contextId = text("list_finance_context 或 finance_context_save 返回的当前任务口径版本 id");
@@ -286,8 +286,8 @@ export const FINANCE_TOOLS = {
   workbook_apply: specTool("workbook-apply", "应用已保存且未失效的Excel预览，生成新工作簿并返回路径/哈希。resolutions按冲突单元格声明经理选择keep或apply。原快照不覆盖；不要擅自代替经理决定冲突。", {
     patch_id: text("workbook_preview返回的patch_id"), resolutions: { type: "object", additionalProperties: { type: "string", enum: ["keep", "apply"] } },
   }, ["patch_id"]),
-  finance_scenario_save: specTool("finance-scenario-save", "保存账龄、13周现金、驱动、回款健康或交易确认检查情景。transaction_review以source_bindings绑定真实交易及生效政策的原始单元格，aggregation仅single；检查proposed_entries与注册政策计算的差异。缺来源报input_gap，处理差异报error；结果仍需专业复核，不能直接作为已认证金额或称三表完成。kind=receivables_aging 的 inputs 含 invoices_alias、activity_alias、as_of、scope；账龄支持 inputs.status_filter={field,include,exclude,mapping}，按来源或经理声明映射状态；筛选保留 rows/detail_rows/excluded_detail_rows 的稳定键、as_of、纳入/剔除余额与来源，不能把当前状态声称为截止日历史状态；kind=cash_13_weeks 含 opening_cash、start_date、actual_cutoff、scope 和可选 receipts_alias/payments_alias/scenario.delay_receipts_days。scope明确单一ledger/organization/currency/unit。驱动模型 kind=driver_model，inputs.drivers 声明公式和depends_on；直接values或manager_assumptions只保留未验证算术。可信管理预测使用inputs.template_id=linked_three_statement_management_v1及source_bindings，16项输入和8项boundary.*均绑定真实来源；专业口径与该scenario的八项零边界分别由经理确认。需求dimensions同时写template_id和scenario_id，来源与批准不齐不得称三表完成。回款健康 kind=collection_health，inputs.entities 或 inputs.entity_tables 按单元格取数，算毛利率、期间费用率、生死线收缴率（1−毛利率+期间费用率）及距生死线、近12个月收入、应收天数、应收蓄水率、反推回款率、现金回收比、减值占毛利和拨备结构，以及按去年节奏的全年收入和净利润、LE 偏离和去年减值进度（线性外推只作对照，不进结论）；每行带公式、红黄绿筛查、估算标记和来源单元格，缺输入的指标跳过并列出，不猜。创建子情景只用parent_id、changes和label，保留父输入。没有支付或过账能力。", {
-    context_id: contextId, kind: { type: "string", enum: ["receivables_aging", "cash_13_weeks", "driver_model", "collection_health", "transaction_review"] }, inputs: scenarioInputs, label: text("经理可辨认的情景名称"), parent_id: text("父情景id"), changes: { type: "object", description: "替换指定输入键；如 {scenario:{delay_receipts_days:14}}" },
+  finance_scenario_save: specTool("finance-scenario-save", "保存账龄、13周现金、驱动、回款健康、交易确认检查或合同到收款情景。contract_to_cash按项目对比合同应计费、账单、已收、确认收入和预算，多表计算须绑定经理已确认的项目对照表快照，收费汇总须由经理在第5步生成；依赖未确认口径的列计为估算，不把差异称作漏收。transaction_review以source_bindings绑定真实交易及生效政策的原始单元格，aggregation仅single；检查proposed_entries与注册政策计算的差异。缺来源报input_gap，处理差异报error；结果仍需专业复核，不能直接作为已认证金额或称三表完成。kind=receivables_aging 的 inputs 含 invoices_alias、activity_alias、as_of、scope；账龄支持 inputs.status_filter={field,include,exclude,mapping}，按来源或经理声明映射状态；筛选保留 rows/detail_rows/excluded_detail_rows 的稳定键、as_of、纳入/剔除余额与来源，不能把当前状态声称为截止日历史状态；kind=cash_13_weeks 含 opening_cash、start_date、actual_cutoff、scope 和可选 receipts_alias/payments_alias/scenario.delay_receipts_days。scope明确单一ledger/organization/currency/unit。驱动模型 kind=driver_model，inputs.drivers 声明公式和depends_on；直接values或manager_assumptions只保留未验证算术。可信管理预测使用inputs.template_id=linked_three_statement_management_v1及source_bindings，16项输入和8项boundary.*均绑定真实来源；专业口径与该scenario的八项零边界分别由经理确认。需求dimensions同时写template_id和scenario_id，来源与批准不齐不得称三表完成。回款健康 kind=collection_health，inputs.entities 或 inputs.entity_tables 按单元格取数，算毛利率、期间费用率、生死线收缴率（1−毛利率+期间费用率）及距生死线、近12个月收入、应收天数、应收蓄水率、反推回款率、现金回收比、减值占毛利和拨备结构，以及按去年节奏的全年收入和净利润、LE 偏离和去年减值进度（线性外推只作对照，不进结论）；每行带公式、红黄绿筛查、估算标记和来源单元格，缺输入的指标跳过并列出，不猜。创建子情景只用parent_id、changes和label，保留父输入。没有支付或过账能力。", {
+    context_id: contextId, kind: { type: "string", enum: ["receivables_aging", "cash_13_weeks", "driver_model", "collection_health", "transaction_review", "contract_to_cash"] }, inputs: scenarioInputs, label: text("经理可辨认的情景名称"), parent_id: text("父情景id"), changes: { type: "object", description: "替换指定输入键；如 {scenario:{delay_receipts_days:14}}" },
   }, ["label"]),
   finance_scenario_run: specTool("finance-scenario-run", FINANCE_METHOD_PREFLIGHT + "计算已保存财务情景并生成同源运行与来源依据。账龄以实际截止日核算，不引入未来收款；现金每周连续，延迟收款保留未来计划。账龄输出包含 rows、detail_rows 和 excluded_detail_rows，可用 drilldown_fact 的 section 参数下钻。输出可整理为经理可编辑草稿。", { scenario_id: text("finance_scenario_save 返回的id"), question: text("业务问题") }, ["scenario_id"]),
   list_finance_context: {
@@ -462,6 +462,36 @@ export const FINANCE_TOOLS = {
     parameters: { type: "object", required: ["run_id"], additionalProperties: false, properties: { run_id: text("collection_run 返回的 id") } },
     kind: "read", argv: (input) => ["collection-run-read", "--run", input.run_id],
   },
+  master_map_state: specTool("master-map-state", "读取本任务的项目对照表状态：当前版本（无/待确认/已确认）、各来源匹配统计、未匹配金额、已选模板摘要与分页对应行。支持 filter（all/pending/candidate/conflict/unmatched/absent/excluded/mapped）、source、search、offset、limit（默认 100）。只读，不列出其他任务的 key；范围外来源只返回计数。", {
+    filter: text("可选状态筛选：all/pending/candidate/conflict/unmatched/absent/excluded/mapped"),
+    source: text("可选来源筛选：contract/billing/income/budget"),
+    search: text("可选关键词"),
+    offset: { type: "integer", minimum: 0 },
+    limit: { type: "integer", minimum: 1, maximum: 500 },
+    template_id: text("可选：查看指定对照表模板摘要"),
+  }),
+  master_map_propose: specTool("master-map-propose", "提议一份项目对照表：传 sources（各来源的资料 id、key 列、可选名称/城市/金额列）和可选 template_id，或直接传 standard_projects 与 mappings。助手只能提议，由经理在第 5 步「经营分析 → 合同到收款」确认后才生效；未处理的 key 确认后计为未匹配并展示未匹配金额。子会话不可调用。", {
+    sources: { type: "array", items: { type: "object" }, description: "各来源定义：[{source: contract|billing|income|budget, dataset_id, key_column, name_column?, city_column?, amount_column?, source_level?, system_name?}]" },
+    template_id: text("可选：显式指定套用的项目对照表模板 id"),
+    standard_projects: { type: "array", items: { type: "object" } },
+    mappings: { type: "array", items: { type: "object" } },
+    note: text("提议说明"),
+  }),
+  contract_to_cash_run: specTool("contract-to-cash-run", "按项目计算「合同应计费 → 账单 → 已收 → 确认收入 → 预算」：检查多表所需项目对照表已由经理确认、收费汇总已由经理登记，保存上下文与情景并运行。本工具不替经理生成收费汇总，缺汇总时请经理在第 5 步生成；四类金额与合同在同一张表同一行时不需要对照表。回答结果时必须同时说清四个环节、覆盖项目数、未匹配金额和使用了默认口径的项；差异写「差异待核」，不要称作「漏收」。", {
+    period: { type: "object", required: ["start", "end"], properties: { start: text("期间起 YYYY-MM-DD"), end: text("期间止 YYYY-MM-DD") } },
+    as_of: text("收款统计日 YYYY-MM-DD，默认同 period.end"),
+    bindings: { type: "object", additionalProperties: text("已授权资料 id") },
+    contracts: { type: "object", description: "合同资料与列：{alias|dataset_id, columns:{contract_id?,project,city?,area?,price?,annual_amount?,annual_amount_unit?,fee_mode?,start,end,vacancy_rate?,price_clause?}}" },
+    measures: { type: "object", description: "billed/collected/income/budget 四类：{alias|dataset_id|source_kind:'billing_rollup', key_column?, amount_column, gross_column?, relief_column?, period_column?, cumulative?:{start,end}, unit?:'元'|'万元', tax_included?, basis?:'bill'|'cash'|'unconfirmed', budget_period?:'period'|'annual', level?:'project'|'city'}" },
+    map_dataset_id: text("可选：已确认项目对照表快照资料 id，多表省略时自动取本任务最新已确认版"),
+    output_unit: { type: "string", enum: ["元", "万元"] },
+    proration: { type: "string", enum: ["daily", "monthly"] },
+    vacancy: { type: "object", description: "{mode:'charge'|'none'|'ratio', charge_ratio?}" },
+    tax_rate: text("可选税率小数，如 0.06；未确认时不比较收入"),
+    fee_ratio: text("可选酬金制酬金比例，如 0.1"),
+    tolerance: { type: "object", description: "{ratio:'0.005', minimum:'100'}" },
+    label: text("本次计算名称"),
+  }, ["period", "contracts"]),
   structure_proposal_list: specTool("structure-proposal-list", "读取已加载工作簿的表结构提议：每张表判为可作数据表或排除、表头行、列角色、借贷列配对与方向、要排除的分节小计行、需向下填充的列、标题里读到的期间单位币种。blocked_reason 非空的表不能确认，unreadable_columns 表示它确实是张表但一列都没识别出来——复述给经理，不要放进确认清单。看板之类的展示页默认排除（presentation_sheet）；带 adoptable=true 的说明上面读到了表，经理同意采用时把它的 decision 改为 table 再提交。只读。不传 dataset_id 时列出本任务所有待确认文件。", {
     dataset_id: text("analysis-state 里的工作簿资料 id"),
   }),
