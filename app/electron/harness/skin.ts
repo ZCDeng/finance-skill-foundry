@@ -1,52 +1,52 @@
 /**
- * Native harness theme bridge.
+ * Native harness theme bridge (BoardUI neutral + accent parity with `src/styles/tokens.css`).
  *
- * The embedded DSH page owns its behavior and layout. This file only maps the
- * pinned runtime's theme tokens and a few inspected chrome edges to FA Foundry's
- * semantic palette.
+ * The embedded DSH page owns its behavior and layout. This file maps the pinned
+ * runtime's theme tokens and inspected chrome edges to FA Foundry's BoardUI
+ * semantic palette, preserving offline fonts and financial warning/negative guardrails.
  */
 
 export const LIGHT_THEME = {
-  bg: '#f5f6f8',
+  bg: '#ffffff',
   surface: '#ffffff',
-  surfaceStrong: '#edeff3',
-  ink: '#1c2232',
-  muted: '#5b6176',
-  line: '#20294c1f',
-  lineHover: '#20294c59',
-  focus: '#8a6729',
-  selected: '#8a6729',
-  onSelected: '#f9fafb',
-  selectionSurface: '#eef0f4',
-  warning: '#a3372b',
-  warningFill: '#c96a5c1f',
+  surfaceStrong: '#f7f7f7',
+  ink: '#0a0a0a',
+  muted: '#595959',
+  line: '#e5e5e5',
+  lineHover: '#cccccc',
+  focus: '#2563eb',
+  selected: '#1454e0',
+  onSelected: '#ffffff',
+  selectionSurface: '#ebebeb',
+  warning: '#b91c1c',
+  warningFill: '#dc26261a',
   // The figures on a card the assistant draws in its answer: a negative, and the four lights of a screening.
   negative: '#94463d',
-  warningLine: '#c96a5c',
-  levelWatch: '#a35f1f',
-  levelOk: '#4f7553',
-  markAbsent: '#6b6b6b',
+  warningLine: '#dc2626',
+  levelWatch: '#9a5310',
+  levelOk: '#2f6b3a',
+  markAbsent: '#595959',
 } as const;
 
 export const DARK_THEME = {
-  bg: '#0f1117',
-  surface: '#1a1d26',
-  surfaceStrong: '#14171f',
-  ink: '#f3f4f7',
-  muted: '#a4a9b8',
-  line: '#ffffff1f',
-  lineHover: '#ffffff52',
-  focus: '#bfa36c',
-  selected: '#e2c180',
-  onSelected: '#1a1d26',
-  selectionSurface: '#262a35',
-  warning: '#eb9a8c',
-  warningFill: '#eb9a8c1f',
+  bg: '#121212',
+  surface: '#1e1e1e',
+  surfaceStrong: '#171717',
+  ink: '#fafafa',
+  muted: '#a3a3a3',
+  line: '#2e2e2e',
+  lineHover: '#4a4a4a',
+  focus: '#60a5fa',
+  selected: '#60a5fa',
+  onSelected: '#121212',
+  selectionSurface: '#262626',
+  warning: '#f87171',
+  warningFill: '#f871711f',
   negative: '#d9a097',
-  warningLine: '#eb9a8c',
-  levelWatch: '#e0a46a',
-  levelOk: '#9cc0a0',
-  markAbsent: '#9a9a9a',
+  warningLine: '#f87171',
+  levelWatch: '#fdba74',
+  levelOk: '#86efac',
+  markAbsent: '#a3a3a3',
 } as const;
 
 /** The body attribute written by the pinned DSH ThemePresenter for dark mode. */
@@ -64,10 +64,10 @@ export const SETTINGS_CLOSE_CLASS = 'VOzbGW_close';
 export const QUESTION_CLASS_PREFIX = 'Mbwy4a_';
 const question = (name: string) => `.${QUESTION_CLASS_PREFIX}${name}`;
 
-/** The dark-theme focus gold, matching the host's `--fnd-focus`. */
+/** The dark-theme focus accent, matching the host's `--fnd-focus`. */
 export const EDGE = DARK_THEME.focus;
 
-/** The light-theme focus gold, matching the host's `--fnd-focus`. */
+/** The light-theme focus accent, matching the host's `--fnd-focus`. */
 export const EDGE_LIGHT = LIGHT_THEME.focus;
 
 /** The dark neutral edge used before hover or focus. */
@@ -84,6 +84,34 @@ export const LINE_HOVER_LIGHT = LIGHT_THEME.lineHover;
 
 /** What the hero says once its whale has been replaced by this product's mark. */
 export const HERO_HEADLINE = 'FA Foundry harness';
+
+/** Dynamic accent override CSS for the embedded DSH pane (e.g. when user picks `fa-gold` or a custom hex). */
+export function harnessAccentSkin(accent: string): string {
+  const presets: Record<string, { lightSelected: string; lightFocus: string; darkSelected: string; darkFocus: string }> = {
+    'fa-gold': { lightSelected: '#74541f', lightFocus: '#8a6729', darkSelected: '#e2c180', darkFocus: '#cca253' },
+    indigo: { lightSelected: '#4f39f6', lightFocus: '#615fff', darkSelected: '#a3b3ff', darkFocus: '#7c86ff' },
+    emerald: { lightSelected: '#007a55', lightFocus: '#009966', darkSelected: '#5ee9b5', darkFocus: '#00d492' },
+    teal: { lightSelected: '#00786f', lightFocus: '#009689', darkSelected: '#46ecd5', darkFocus: '#00d5be' },
+    violet: { lightSelected: '#7008e7', lightFocus: '#7f22fe', darkSelected: '#c4b4ff', darkFocus: '#a684ff' },
+    rose: { lightSelected: '#c70036', lightFocus: '#ec003f', darkSelected: '#ffa1ad', darkFocus: '#ff637e' },
+    amber: { lightSelected: '#973c00', lightFocus: '#bb4d00', darkSelected: '#ffd230', darkFocus: '#ffb900' },
+  };
+  if (!accent || accent === 'blue') return '';
+  const preset = presets[accent];
+  if (preset) {
+    return `
+body { --foundry-native-selected:${preset.lightSelected}; --foundry-native-focus:${preset.lightFocus}; }
+body[${DSH_DARK_ATTRIBUTE}] { --foundry-native-selected:${preset.darkSelected}; --foundry-native-focus:${preset.darkFocus}; }
+`;
+  }
+  if (/^#[0-9a-f]{6}$/i.test(accent)) {
+    return `
+body { --foundry-native-selected:${accent}; --foundry-native-focus:${accent}; }
+body[${DSH_DARK_ATTRIBUTE}] { --foundry-native-selected:${accent}; --foundry-native-focus:${accent}; }
+`;
+  }
+  return '';
+}
 
 export const HARNESS_SKIN = `
 :root {
@@ -188,6 +216,7 @@ body, button, input, select {
 [data-foundry-frame] [${COMPOSER_CARD_ATTRIBUTE}] {
   border-color: var(--foundry-native-line) !important;
   box-shadow: none !important;
+  transition: border-color 150ms ease !important;
 }
 
 [data-foundry-frame] [${COMPOSER_CARD_ATTRIBUTE}]:hover {
@@ -219,9 +248,7 @@ body, button, input, select {
 }
 
 /*
- * The assistant's point-and-pick question: this window's card rather than the runtime's bubble. The runtime already
- * draws it from the palette above; what is left is the shape (the window's 12/8 px radii, no floating shadow, like
- * the composer it replaces), the gold of a picked option and of 推荐, and the 12 px floor of this window's type.
+ * The assistant's point-and-pick question: harmonized with BoardUI surface geometry and accent.
  */
 ${question('card')} {
   border-radius: 12px !important;

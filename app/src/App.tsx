@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import './styles/base.css';
 
 import { Shell, type Screen } from './components/Shell.js';
+import { FoundryCommandPalette } from './components/FoundryCommandPalette.js';
 import { Workspace, type WorkspaceRect } from './components/Workspace.js';
 import { SampleBanner } from './components/SampleBanner.js';
 import {
@@ -76,7 +77,8 @@ export function App() {
   const [screen, setScreen] = useState<Screen>(() => (api?.overview ? 'overview' : 'analysis'));
   // 设置 › 打开应用时进入: once the saved choice is read, a manager who starts in the workspace goes there,
   // unless they already went somewhere in the moment it took.
-  const { preferences, loaded: preferencesLoaded, available: settingsAvailable } = usePreferences();
+  const { preferences, loaded: preferencesLoaded, available: settingsAvailable, set: savePreferences } = usePreferences();
+  const [paletteOpen, setPaletteOpen] = useState(false);
   const startApplied = useRef(false);
   useEffect(() => {
     if (!preferencesLoaded || startApplied.current) return;
@@ -1118,6 +1120,8 @@ export function App() {
       }}
       onSettings={settingsAvailable ? () => { setOpened(null); setScreen('settings'); } : undefined}
       onGuide={inWorkspace || screen === 'overview' ? () => { const from = screen; firstRunShown.current = true; setScreen('analysis'); openGuideAt(from === 'overview' ? 'overview' : ''); } : undefined}
+      onOpenPalette={() => setPaletteOpen(true)}
+      todoCount={overview?.todo_count ?? 0}
       overview={Boolean(api?.overview)}
       covered={preview !== null && (screen === 'deliverables' || screen === 'tasks' || locatorPreview)}
       strip={
@@ -1277,6 +1281,36 @@ export function App() {
           onSample={api.taskSample ? () => { setScreen('analysis'); void openSampleTask().catch((failure: unknown) => setProblem(failure instanceof Error ? failure.message : String(failure))); } : undefined}
         />
       ) : null}
+      <FoundryCommandPalette
+        isOpen={paletteOpen}
+        onOpenChange={setPaletteOpen}
+        tasks={tasks}
+        currentTask={bound}
+        canOverview={Boolean(api?.overview)}
+        canSettings={settingsAvailable}
+        canSample={Boolean(api?.taskSample)}
+        onScreen={(next) => {
+          if (next !== 'deliverables') setOpened(null);
+          setScreen(next);
+        }}
+        onPickTask={pickAnalysisTask}
+        onNewTask={() => {
+          pickAnalysisTask('');
+          requestAnimationFrame(() => document.getElementById('analysis-question')?.focus());
+        }}
+        onOpenStep={bound ? (step) => openFromOverview(bound, step) : undefined}
+        onGuide={() => {
+          const from = screen;
+          firstRunShown.current = true;
+          setScreen('analysis');
+          openGuideAt(from === 'overview' ? 'overview' : '');
+        }}
+        onSample={api?.taskSample ? () => {
+          setScreen('analysis');
+          void openSampleTask().catch((failure: unknown) => setProblem(failure instanceof Error ? failure.message : String(failure)));
+        } : undefined}
+        onAccent={settingsAvailable ? (accent) => { void savePreferences({ accent }).catch(() => undefined); } : undefined}
+      />
     </Shell>
   );
 }

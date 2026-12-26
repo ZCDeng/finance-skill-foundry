@@ -358,7 +358,7 @@ describe('where the warning colour is drawn', () => {
     for (const state of ['aria-selected', 'aria-pressed']) {
       for (const hover of hovers) {
         const chain = hover.slice(0, hover.lastIndexOf(':'));
-        const property = hover.slice(hover.lastIndexOf(':') + 1).replace(/\[.*$/, '');
+        const property = hover.slice(hover.lastIndexOf(':') + 1).replace(/-.*$/, '-');
         const override = chip.find((name) => name.startsWith(`${state}:${chain}:${property}`));
         expect(override, `${state} over ${hover}`).toBeDefined();
         expect(override).toMatch(/var\(--fnd-(ink|selection-surface)\)/);
@@ -799,10 +799,10 @@ describe('the shape, type and spacing scales', () => {
   const values = (property: RegExp) =>
     sheets.flatMap(([file, css]) => [...css.matchAll(property)].map((match) => [file, match[0]] as const));
 
-  it('rounds corners only with the four radius tokens, or a 1–2px tick', () => {
+  it('rounds corners only with the five radius tokens, or a 1–2px tick', () => {
     expect(sheets.length).toBeGreaterThanOrEqual(7);
     for (const [file, rule] of values(/border-radius:\s*[^;}]+/g)) {
-      expect(rule, file).toMatch(/border-radius:\s*(var\(--fnd-radius-(mark|control|container|pill)(,[^)]*)?\)|0|[12]px|50%|inherit)\s*$/);
+      expect(rule, file).toMatch(/border-radius:\s*(var\(--fnd-radius-(mark|control|container|card|pill)(,[^)]*)?\)|0|[12]px|50%|inherit)\s*$/);
     }
   });
 

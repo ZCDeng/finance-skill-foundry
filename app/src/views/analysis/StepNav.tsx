@@ -1,11 +1,25 @@
 import { Fragment, type KeyboardEvent, type ReactNode } from 'react';
-import { ArrowRight, CircleAlert, CircleCheck, CircleDashed, CircleMinus, CircleSlash, TriangleAlert } from 'lucide-react';
+import {
+  RiAlertLine,
+  RiArrowRightLine,
+  RiCheckboxBlankCircleLine,
+  RiCheckboxCircleLine,
+  RiErrorWarningLine,
+  RiIndeterminateCircleLine,
+  RiProhibitedLine,
+} from '@remixicon/react';
 import { Button } from '../../components/ui/button.js';
 import { Tabs, TabsList, TabsTrigger } from '../../components/ui/tabs.js';
 import { REPORT_VIEWS, STEPS, STEP_INTROS, STEP_WORDS, isSkippable, unreconciled, type ReportView, type Step, type StepState } from './steps.js';
 
 /** Each state's mark, here and on 总览's 本月进度. */
-export const STEP_ICONS = { done: CircleCheck, todo: CircleSlash, attention: CircleAlert, not_started: CircleDashed, skipped: CircleMinus } as const;
+export const STEP_ICONS = {
+  done: RiCheckboxCircleLine,
+  todo: RiProhibitedLine,
+  attention: RiErrorWarningLine,
+  not_started: RiCheckboxBlankCircleLine,
+  skipped: RiIndeterminateCircleLine,
+} as const;
 const ICONS = STEP_ICONS;
 const numberOf = (step: Step) => STEPS.findIndex((item) => item.step === step) + 1;
 const labelOf = (step: Step) => STEPS.find((item) => item.step === step)!.label;
@@ -44,7 +58,7 @@ export function StepNav({ step, states, onStep, tools }: {
             <TabsTrigger id={`analysis-tab-${id}`} value={id} data-state-step={states[id]}
               aria-label={`${index + 1} ${label}，${STEP_WORDS[states[id]]}`} title={`${index + 1} ${label} · ${STEP_WORDS[states[id]]}`}
               onClick={() => onStep(id)} onKeyDown={roving(ids, step === 'methods' ? ids[0] : step, onStep, 'analysis-tab-')}>
-              <Icon className="analysis-steps__mark" size={14} strokeWidth={1.75} aria-hidden />
+              <Icon className="analysis-steps__mark" size={14} aria-hidden="true" />
               <b className="analysis-steps__number">{index + 1}</b>
               <em className="analysis-steps__label">{label}</em>
             </TabsTrigger>
@@ -69,14 +83,8 @@ export function ReportNav({ view, counts, onView }: { view: ReportView; counts: 
   </Tabs>;
 }
 
-/**
- * The top of every step: what it is for in one sentence and where it stands. A step after 范围 can be marked
- * 本期不做 (and taken back); the marked step stays open to read and use. Below, what the step stands on: 勾稽 not
- * done or not done this period (未经月结勾稽), and, for the two analyses, a scope not yet confirmed.
- */
 export function StepIntro({ step, states, canSkip, onSkip, onScope }: {
   step: Step; states: Record<Step, StepState>;
-  /** The mark can be kept: a build that saves 设置, on a task that is not archived. */
   canSkip: boolean;
   onSkip(skip: boolean): void;
   onScope(): void;
@@ -92,7 +100,7 @@ export function StepIntro({ step, states, canSkip, onSkip, onScope }: {
           {skipped ? '恢复这一步' : '本期不做'}</Button> : null}
       </div>
     </div>
-    {unreconciled(step, states) ? <p className="analysis-step-flag"><TriangleAlert size={14} strokeWidth={1.5} aria-hidden />
+    {unreconciled(step, states) ? <p className="analysis-step-flag"><RiAlertLine size={14} aria-hidden="true" />
       <b>未经月结勾稽</b>第 3 步勾稽{states.close === 'skipped' ? '本期不做' : '还没到「可提交经理复核」'}，这里用到的套表数字没有经过勾稽。</p> : null}
     {(step === 'results' || step === 'operations') && states.scope !== 'done' && !skipped
       ? <p className="analysis-note analysis-step-gate">计算按第 2 步的范围算，先确认范围。<Button variant="link" size="sm" type="button" onClick={onScope}>去确认范围</Button></p> : null}
@@ -103,6 +111,6 @@ export function StepIntro({ step, states, canSkip, onSkip, onScope }: {
 export function StepNext({ next, onStep }: { next: Step | null; onStep(step: Step): void }) {
   if (!next) return null;
   return <div className="analysis-step-next">
-    <Button variant="outline" type="button" onClick={() => onStep(next)}>下一步：{numberOf(next)} {labelOf(next)}<ArrowRight size={14} strokeWidth={1.5} aria-hidden /></Button>
+    <Button variant="outline" type="button" onClick={() => onStep(next)}>下一步：{numberOf(next)} {labelOf(next)}<RiArrowRightLine size={14} aria-hidden="true" /></Button>
   </div>;
 }

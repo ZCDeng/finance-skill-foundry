@@ -1,5 +1,5 @@
 import { useContext, useState } from 'react';
-import { Pin } from 'lucide-react';
+import { RiPushpinLine } from '@remixicon/react';
 import { Button } from '../../components/ui/button.js';
 import { DashboardPinContext, type CardDraft } from './dashboardModel.js';
 import { errorText } from './shared.js';
@@ -26,7 +26,7 @@ export function PinButton({ draft }: { draft: CardDraft | null | undefined }) {
   };
   return <span className="fnd-pin">
     <Button type="button" variant="outline" size="sm" disabled={pending} onClick={() => void pin()}>
-      <Pin size={14} strokeWidth={1.5} aria-hidden />钉到看板</Button>
+      <RiPushpinLine size={14} aria-hidden />钉到看板</Button>
     {said ? <span className="fnd-pin__said" role="status">{said}</span> : null}
   </span>;
 }

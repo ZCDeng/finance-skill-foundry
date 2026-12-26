@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Calculator, Download, FileSpreadsheet, RefreshCw, TriangleAlert, Upload } from 'lucide-react';
+import { RiAlertLine, RiCalculatorLine, RiDownload2Line, RiFileExcel2Line, RiRefreshLine, RiUpload2Line } from '@remixicon/react';
 import { bridge, type BillingDetail, type DatasetSnapshot } from '../../bridge.js';
 import { Button } from '../../components/ui/button.js';
 import { Checkbox } from '../../components/ui/checkbox.js';
@@ -502,7 +502,7 @@ export function ContractToCashPanel({
     <div className="analysis-section-heading">
       <div>
         <span className="fnd-with-help">
-          <h3><SectionIcon icon={FileSpreadsheet} segment="operations" />合同到收款</h3>
+          <h3><SectionIcon icon={RiFileExcel2Line} segment="operations" />合同到收款</h3>
           <HelpLink article="contract-to-cash" label="合同到收款与项目对照表" />
         </span>
         <p className="analysis-note">按项目核对合同应计费、账单、已收、确认收入和预算；各表项目名称不一致时先确认项目对照表。</p>
@@ -583,7 +583,7 @@ export function ContractToCashPanel({
       </ul> : null}
 
       {!singleTableMode && counts && counts.pending > 500 ? <p className="analysis-step-flag" role="note">
-        <TriangleAlert size={14} strokeWidth={1.5} aria-hidden />
+        <RiAlertLine size={14} aria-hidden />
         待处理共 {counts.pending} 条，建议用「导出 Excel → 线下填好 → 导入 Excel」批量完成。
       </p> : null}
 
@@ -687,10 +687,10 @@ export function ContractToCashPanel({
             {busy === '确认对照表' ? '确认中…' : '确认对照表'}
           </Button>
           <Button variant="outline" type="button" disabled={Boolean(busy)} onClick={() => void importExcel()}>
-            <Upload size={14} aria-hidden />导入 Excel
+            <RiUpload2Line size={14} aria-hidden />导入 Excel
           </Button>
           <Button variant="outline" type="button" disabled={Boolean(busy)} onClick={() => void exportExcel()}>
-            <Download size={14} aria-hidden />导出 Excel
+            <RiDownload2Line size={14} aria-hidden />导出 Excel
           </Button>
           <AskLink ask="master-map-organize" label="让助手整理" disabled={Boolean(busy)} />
         </div>
@@ -709,7 +709,7 @@ export function ContractToCashPanel({
         <div className="analysis-actions">
           {hasSavedSettings && !settingsOpen && !readOnly ? <>
             <Button type="button" disabled={Boolean(busy)} onClick={() => void runContractToCash()}>
-              <RefreshCw size={14} aria-hidden />{busy === '计算合同到收款' ? '计算中…' : '按这个设置重算'}
+              <RiRefreshLine size={14} aria-hidden />{busy === '计算合同到收款' ? '计算中…' : '按这个设置重算'}
             </Button>
             <Button variant="outline" size="sm" type="button" onClick={() => setSettingsOpen(true)}>修改设置</Button>
           </> : null}
@@ -788,7 +788,7 @@ export function ContractToCashPanel({
 
         {!readOnly ? <div className="analysis-actions">
           <Button type="button" disabled={Boolean(busy) || !contractDatasetId} onClick={() => void runContractToCash()}>
-            <Calculator size={14} aria-hidden />{busy === '计算合同到收款' ? '计算中…' : '开始计算合同到收款'}
+            <RiCalculatorLine size={14} aria-hidden />{busy === '计算合同到收款' ? '计算中…' : '开始计算合同到收款'}
           </Button>
           <AskLink ask="contract-to-cash" label="让助手提议设置" disabled={Boolean(busy)} />
         </div> : null}

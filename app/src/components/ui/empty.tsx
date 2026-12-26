@@ -1,33 +1,34 @@
 import type { ComponentProps } from 'react';
-import { Slot } from 'radix-ui';
-
-import { cn } from '@/lib/utils.js';
+import { cx } from '@/utils/cx.js';
+import { Slot } from '@/components/boardui/foundations/slot.js';
 import '../components.css';
 
-/*
- * shadcn's Empty anatomy (empty / empty-header / empty-title / empty-description /
- * empty-content) on the FA empty-state classes: left-aligned, muted, no card.
- * Pass asChild to EmptyTitle to keep the page's heading level.
- */
 function Empty({ className, ...props }: ComponentProps<'div'>) {
-  return <div data-slot="empty" className={cn('fnd-empty', className)} {...props} />;
+  return (
+    <div
+      data-slot="empty"
+      className={cx('fnd-empty rounded-2xl border border-dashed border-border-button-default bg-background-secondary-default/40 p-6', className)}
+      {...props}
+    />
+  );
 }
 
 function EmptyHeader({ className, ...props }: ComponentProps<'div'>) {
-  return <div data-slot="empty-header" className={cn('fnd-empty__header', className)} {...props} />;
+  return <div data-slot="empty-header" className={cx('fnd-empty__header', className)} {...props} />;
 }
 
 function EmptyTitle({ className, asChild = false, ...props }: ComponentProps<'div'> & { asChild?: boolean }) {
-  const Comp = asChild ? Slot.Root : 'div';
-  return <Comp data-slot="empty-title" className={cn('fnd-empty__title', className)} {...props} />;
+  const classes = cx('fnd-empty__title text-headline-semibold text-text-primary', className);
+  if (asChild) return <Slot data-slot="empty-title" className={classes} {...props} />;
+  return <div data-slot="empty-title" className={classes} {...props} />;
 }
 
 function EmptyDescription({ className, ...props }: ComponentProps<'p'>) {
-  return <p data-slot="empty-description" className={cn('fnd-empty__description', className)} {...props} />;
+  return <p data-slot="empty-description" className={cx('fnd-empty__description text-body-regular text-text-secondary', className)} {...props} />;
 }
 
 function EmptyContent({ className, ...props }: ComponentProps<'div'>) {
-  return <div data-slot="empty-content" className={cn('fnd-empty__content', className)} {...props} />;
+  return <div data-slot="empty-content" className={cx('fnd-empty__content', className)} {...props} />;
 }
 
 export { Empty, EmptyHeader, EmptyTitle, EmptyDescription, EmptyContent };

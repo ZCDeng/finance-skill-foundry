@@ -600,6 +600,7 @@ export type WaitOutcome = import('../electron/ipc/contract').WaitOutcome;
 export type WaitEntry = import('../electron/timing').WaitEntry;
 export type Appearance = import('../electron/appearance').Appearance;
 export type Preferences = import('../electron/preferences').Preferences;
+export type AccentPreference = import('../electron/preferences').AccentPreference;
 
 /**
  * Times one user wait: from the call, made on the click, to the end of `work`,

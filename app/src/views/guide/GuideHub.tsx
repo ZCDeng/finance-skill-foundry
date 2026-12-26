@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRight, BookOpen, CircleHelp, MessageSquare, Search, X } from 'lucide-react';
+import { RiArrowRightLine, RiBookOpenLine, RiCloseLine, RiMessage3Line, RiQuestionLine, RiSearchLine } from '@remixicon/react';
 import { Button } from '../../components/ui/button.js';
 import { Input } from '../../components/ui/input.js';
 import { NativeSelect, NativeSelectOption } from '../../components/ui/native-select.js';
@@ -20,7 +20,7 @@ export function openGuide(article?: string) {
 /** A small 「?」 that opens the article explaining the block beside it. */
 export function HelpLink({ article, label }: { article: string; label: string }) {
   return <Button variant="ghost" size="icon" type="button" className="fnd-help-link size-[22px]" aria-label={`使用指南：${label}`} title={`使用指南：${label}`}
-    onClick={() => openGuide(article)}><CircleHelp size={14} strokeWidth={1.5} aria-hidden /></Button>;
+    onClick={() => openGuide(article)}><RiQuestionLine size={14} aria-hidden /></Button>;
 }
 
 /**
@@ -29,7 +29,7 @@ export function HelpLink({ article, label }: { article: string; label: string })
  */
 export function AskLink({ ask, label, about, disabled }: { ask: AskId; label: string; about?: string; disabled?: boolean }) {
   return <Button variant="link" size="sm" type="button" className="fnd-ask-link" disabled={disabled} title={askText(ask, about)}
-    onClick={() => askAssistant(ask, about)}><MessageSquare size={14} strokeWidth={1.5} aria-hidden />{label}</Button>;
+    onClick={() => askAssistant(ask, about)}><RiMessage3Line size={14} aria-hidden />{label}</Button>;
 }
 
 /** The four quality words the 文稿质量检查 panel shows, drawn so no step reads as implying the next. */
@@ -42,7 +42,7 @@ export function StatusLegend() {
 
 /**
  * 使用指南 in one column: the contents as a drop-down at the top, grouped by section, then a search, then the
- * article, which is the column's only scroll area. Search hits list above the article.
+ * article, which is the column's only scroll area. RiSearchLine hits list above the article.
  *
  * It sits where the conversation sits, so the workspace it explains stays visible beside
  * it. Opening a place from an article moves the workspace there and never runs anything.
@@ -130,8 +130,8 @@ export function GuideHub({ article: requested, request = 0, canOpen = true, task
     <div className="fnd-guide-hub" role="region" aria-label="使用指南"
       onKeyDown={(event) => { if (event.key === 'Escape') { event.preventDefault(); onClose(); } }}>
       <div className="fnd-guide-hub__head">
-        <h2><BookOpen size={16} strokeWidth={1.5} aria-hidden /> 使用指南</h2>
-        <Button variant="ghost" size="icon" type="button" aria-label="关闭使用指南" onClick={onClose}><X size={16} strokeWidth={1.5} aria-hidden /></Button>
+        <h2><RiBookOpenLine size={16} aria-hidden /> 使用指南</h2>
+        <Button variant="ghost" size="icon" type="button" aria-label="关闭使用指南" onClick={onClose}><RiCloseLine size={16} aria-hidden /></Button>
       </div>
       <NativeSelect aria-label="指南目录" value={current} onChange={(event) => choose(event.target.value)}>
         {GUIDE_SECTIONS.map((section) => {
@@ -142,10 +142,10 @@ export function GuideHub({ article: requested, request = 0, canOpen = true, task
         })}
       </NativeSelect>
       <label className="fnd-guide-hub__search">
-        <Search size={14} strokeWidth={1.5} aria-hidden />
+        <RiSearchLine size={14} aria-hidden />
         <Input aria-label="搜索使用指南" placeholder="搜索，例如：收缴率、期间、损坏 Excel、未阅" value={query} onChange={(event) => { setQuery(event.target.value); setShown(''); }} />
       </label>
-      <div className="fnd-guide-hub__body" ref={body}>
+      <div className="fnd-guide-hub__body fnd-scroll-fade" ref={body}>
         {/* Present from the start so a change is announced, not inserted with its words. */}
         <span className="sr-only" role="status">{query.trim() ? found.length ? `找到 ${found.length} 篇` : `没有找到「${query.trim()}」相关的说明。` : shown}</span>
         {query.trim() ? <nav aria-label="搜索结果" className="fnd-guide-hub__results">
@@ -212,7 +212,7 @@ export function GuideHub({ article: requested, request = 0, canOpen = true, task
                 <Button variant="outline" type="button" disabled={Boolean(running)} aria-busy={running === at || undefined} onClick={() => run(at, act)}>
                   {running === at ? (block.kind === 'reference' ? '正在打开参考结果…' : '正在准备 9 月练习任务…')
                     : block.kind === 'reference' ? block.label : '建 9 月练习任务'}
-                  {running === at ? null : <ArrowRight size={14} strokeWidth={1.5} aria-hidden />}</Button>
+                  {running === at ? null : <RiArrowRightLine size={14} aria-hidden />}</Button>
                 {block.kind === 'reference' && running === at ? <span className="analysis-note">参考结果还没生成完时要等一会儿，大约一分钟。</span> : null}
                 {runError?.at === at ? <span role="alert" className="analysis-message analysis-message--error">{runError.text}</span> : null}
               </span>;
@@ -225,7 +225,7 @@ export function GuideHub({ article: requested, request = 0, canOpen = true, task
             </span>;
             return <span key={index} className="fnd-guide-hub__open">
               <Button variant="outline" type="button" disabled={!canOpen} onClick={() => onOpen(block.target)}>
-                {block.label}<ArrowRight size={14} strokeWidth={1.5} aria-hidden /></Button>
+                {block.label}<RiArrowRightLine size={14} aria-hidden /></Button>
               {canOpen ? null : <span className="analysis-note">先打开一个可编辑的任务，才能跳到这里。</span>}
             </span>;
           })}

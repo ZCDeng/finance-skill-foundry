@@ -1,12 +1,7 @@
-import {
-  GraduationCap,
-  MessagesSquare,
-  PlayCircle,
-  TriangleAlert,
-} from 'lucide-react';
+import { RiAlertLine, RiChat3Line, RiGraduationCapLine, RiPlayCircleLine } from '@remixicon/react';
 
 import { APP_NAME } from '../components/Shell.js';
-import { WaitLoop } from '../components/WaitLoop.js';
+import { AgentThinking } from '../components/boardui/application/agent-thinking.js';
 import type { HarnessStatus, TaskDetail, TaskRow } from '../bridge.js';
 import { NativeSelect } from '../components/ui/native-select.js';
 import { formatPeriod } from '../lib/period.js';
@@ -28,16 +23,16 @@ export interface OpenSession {
  * store calls them method skills, `method/` holds four of them, and each period
  * runs against one. So the button says 写方法 and the hint says what it is for.
  */
-const INTENTS: { id: Intent; label: string; hint: string; Icon: typeof PlayCircle }[] = [
-  { id: 'analysis', label: '继续分析', hint: '读取资料、比较、测算与改稿', Icon: PlayCircle },
+const INTENTS: { id: Intent; label: string; hint: string; Icon: typeof RiPlayCircleLine }[] = [
+  { id: 'analysis', label: '继续分析', hint: '读取资料、比较、测算与改稿', Icon: RiPlayCircleLine },
   {
     id: 'author',
     label: '写方法',
     hint: 'standard · 把这类分析怎么做定下来, 以后每期照着跑',
-    Icon: GraduationCap,
+    Icon: RiGraduationCapLine,
   },
-  { id: 'period', label: '开始本期', hint: 'period · 开窗 导入 锁 出稿', Icon: PlayCircle },
-  { id: 'followup', label: '追问', hint: 'f3 · 只有 query-locked', Icon: MessagesSquare },
+  { id: 'period', label: '开始本期', hint: 'period · 开窗 导入 锁 出稿', Icon: RiPlayCircleLine },
+  { id: 'followup', label: '追问', hint: 'f3 · 只有 query-locked', Icon: RiChat3Line },
 ];
 
 const ROLE_LABEL: Record<Intent, string> = { analysis: '财务分析', author: '写方法', period: '期间', followup: '追问' };
@@ -180,7 +175,7 @@ export function WiringTrouble({ status }: { status: HarnessStatus | null }) {
   return (
     <div className="fnd-refusal" style={{ marginBottom: 18 }}>
       <span className="fnd-row">
-        <TriangleAlert size={14} strokeWidth={1.5} aria-hidden />
+        <RiAlertLine size={14} aria-hidden />
         <span className="fnd-title">工作台没有装好</span>
       </span>
       <p style={{ marginTop: 8 }}>{status.consequence}</p>
@@ -205,8 +200,7 @@ export function WiringTrouble({ status }: { status: HarnessStatus | null }) {
 export function Booting() {
   return (
     <div className="fnd-booting">
-      <WaitLoop delay={0} />
-      <p className="fnd-muted">{APP_NAME} 正在启动</p>
+      <AgentThinking variant="infinity" tone="accent" label={`${APP_NAME} 正在启动`} showTimer={false} />
     </div>
   );
 }

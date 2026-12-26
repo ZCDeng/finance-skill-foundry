@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { AlertTriangle, Check, RotateCcw, Table2, X } from 'lucide-react';
+import { RiAlertLine, RiArrowGoBackLine, RiCheckLine, RiCloseLine, RiTable2 } from '@remixicon/react';
 import { bridge } from '../../bridge.js';
 import { Button } from '../../components/ui/button.js';
 import { WaitLoop } from '../../components/WaitLoop.js';
@@ -229,7 +229,7 @@ export function StructureProposalCard({ taskId, datasetName, proposal, busy, onS
     if (!sheet.adoptable) return null;
     return (
       <Button type="button" variant="outline" size="sm" disabled={locked} onClick={() => adopt(sheet.sheet)}>
-        <Table2 size={14} strokeWidth={1.5} aria-hidden />当作数据表
+        <RiTable2 size={14} aria-hidden />当作数据表
       </Button>
     );
   }
@@ -460,12 +460,12 @@ export function StructureProposalCard({ taskId, datasetName, proposal, busy, onS
           </p>
           {undecided(sheet) && (
             <p role="status" className="analysis-structure-blocked">
-              <AlertTriangle size={14} strokeWidth={1.5} aria-hidden /> 这张表的借贷方向还没定，选定后才能确认。
+              <RiAlertLine size={14} aria-hidden /> 这张表的借贷方向还没定，选定后才能确认。
             </p>
           )}
           {!hasIncludedColumn(sheet) && (
             <p role="status" className="analysis-structure-blocked">
-              <AlertTriangle size={14} strokeWidth={1.5} aria-hidden /> 至少保留一列，或取消采用这张表。
+              <RiAlertLine size={14} aria-hidden /> 至少保留一列，或取消采用这张表。
             </p>
           )}
         </div>
@@ -492,7 +492,7 @@ export function StructureProposalCard({ taskId, datasetName, proposal, busy, onS
       <div className="analysis-structure-actions">
         <Button type="button" disabled={locked || selected.length === 0 || blocking.length > 0}
           onClick={() => void confirm()}>
-          <Check size={15} strokeWidth={1.5} aria-hidden />确认表结构
+          <RiCheckLine size={15} aria-hidden />确认表结构
         </Button>
         {working && <span role="status" className="analysis-note"><WaitLoop />正在按确认的结构整理数据…</span>}
         {blocking.length > 0 && (
@@ -553,7 +553,7 @@ export function StructurePendingStrip({ taskId, datasetName, confirmation, busy,
       </p>
       {adopted.length > 0 && (
         <p role="status" className="analysis-structure-blocked">
-          <AlertTriangle size={14} strokeWidth={1.5} aria-hidden />
+          <RiAlertLine size={14} aria-hidden />
           {adopted.join('、')} 原本是看板或封面页，这次当作数据表计算了；不该算的话请{fromTemplate ? '撤销套用' : '拒绝'}。
         </p>
       )}
@@ -561,13 +561,13 @@ export function StructurePendingStrip({ taskId, datasetName, confirmation, busy,
       {working && <p role="status" className="analysis-note"><WaitLoop />正在保存你的决定…</p>}
       <div className="analysis-structure-actions">
         <Button type="button" disabled={locked} onClick={() => void settle('structure-acknowledge')}>
-          <Check size={15} strokeWidth={1.5} aria-hidden />追认
+          <RiCheckLine size={15} aria-hidden />追认
         </Button>
         <Button type="button" variant="outline" disabled={locked}
           onClick={() => void settle(fromTemplate ? 'structure-withdraw' : 'structure-reject')}>
           {fromTemplate
-            ? <><RotateCcw size={15} strokeWidth={1.5} aria-hidden />撤销套用</>
-            : <><X size={15} strokeWidth={1.5} aria-hidden />拒绝</>}
+            ? <><RiArrowGoBackLine size={15} aria-hidden />撤销套用</>
+            : <><RiCloseLine size={15} aria-hidden />拒绝</>}
         </Button>
       </div>
     </section>

@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
-import { CalendarDays, Check, ChevronDown, ChevronLeft, ChevronRight, X } from 'lucide-react';
+import { RiArrowDownSLine, RiArrowLeftSLine, RiArrowRightSLine, RiCalendarLine, RiCheckLine, RiCloseLine } from '@remixicon/react';
 import { Calendar } from './ui/calendar.js';
 import { Command, CommandInput, CommandItem, CommandList } from './ui/command.js';
 import { Field, FieldDescription, FieldError, FieldLabel, FieldTitle } from './ui/field.js';
@@ -97,7 +97,7 @@ function usePickerFocus(inputRef: RefObject<HTMLInputElement | null>) {
   const clickedAway = useRef(false);
   return {
     onInteractOutside: () => { clickedAway.current = true; },
-    onCloseAutoFocus: (event: Event) => {
+    onCloseAutoFocus: (event: { preventDefault(): void }) => {
       event.preventDefault();
       if (!clickedAway.current) inputRef.current?.focus();
       clickedAway.current = false;
@@ -149,7 +149,7 @@ export function AccountingPeriodInput({ label, value, onChange, placeholder = 'Y
               if (event.key === 'Escape') { setDraft(value); setOpen(false); }
               if (event.key === 'ArrowDown' && !disabled) { event.preventDefault(); setOpen(true); }
             }} />
-            <PopoverTrigger asChild><button type="button" className="fnd-control-icon fnd-control-icon--calendar" disabled={disabled} aria-label={`${label}打开年月选择`}><CalendarDays size={14} aria-hidden /></button></PopoverTrigger></div></PopoverAnchor>
+            <PopoverTrigger asChild><button type="button" className="fnd-control-icon fnd-control-icon--calendar" disabled={disabled} aria-label={`${label}打开年月选择`}><RiCalendarLine size={14} aria-hidden /></button></PopoverTrigger></div></PopoverAnchor>
           <div className="fnd-period-shortcuts">
             <Button type="button" variant="outline" size="chip" disabled={disabled} onClick={() => shortcut(previousPeriod(baseShortcut))} aria-pressed={value === previousPeriod(baseShortcut)} aria-label={`${label}设为${shortcutBaseLabel ? `${shortcutBaseLabel}上期` : '上期'}`}>上期</Button>
             <Button type="button" variant="outline" size="chip" disabled={disabled} onClick={() => shortcut(lastYearPeriod(baseShortcut))} aria-pressed={value === lastYearPeriod(baseShortcut)} aria-label={`${label}设为${shortcutBaseLabel ? `${shortcutBaseLabel}上年同期` : '上年同期'}`}>上年同期</Button>
@@ -167,9 +167,9 @@ export function AccountingPeriodInput({ label, value, onChange, placeholder = 'Y
           if (event.key === 'Enter' && event.target === event.currentTarget) { event.preventDefault(); chooseMonth(activeMonth); }
         }}>
         <div className="fnd-date-picker__head">
-          <button type="button" onClick={() => setCursor((value) => ({ ...value, year: value.year - 1 }))} aria-label="上一年"><ChevronLeft size={16} aria-hidden /></button>
+          <button type="button" onClick={() => setCursor((value) => ({ ...value, year: value.year - 1 }))} aria-label="上一年"><RiArrowLeftSLine size={16} aria-hidden /></button>
           <strong>{year} 年</strong>
-          <button type="button" onClick={() => setCursor((value) => ({ ...value, year: value.year + 1 }))} aria-label="下一年"><ChevronRight size={16} aria-hidden /></button>
+          <button type="button" onClick={() => setCursor((value) => ({ ...value, year: value.year + 1 }))} aria-label="下一年"><RiArrowRightSLine size={16} aria-hidden /></button>
         </div>
         <div className="fnd-month-grid">
           {Array.from({ length: 12 }, (_, index) => index + 1).map((month) => {
@@ -207,7 +207,7 @@ export function DateInput({ label, value, onChange, placeholder = 'YYYY-MM-DD', 
     <Popover open={open} onOpenChange={setOpen}>
       <div className="fnd-date-picker">
         <PopoverAnchor asChild><div className="fnd-date-field">
-          <CalendarDays size={14} aria-hidden />
+          <RiCalendarLine size={14} aria-hidden />
           <Input ref={inputRef} id={id} aria-label={ariaLabel ?? label} aria-describedby={fieldDescribedBy(id, help ?? '支持未来日期，预算和资金预测会用到。', error)} aria-invalid={error ? true : undefined} value={draft} placeholder={placeholder}
             inputMode="numeric" disabled={disabled} onChange={(event) => {
               const next = event.target.value;
@@ -218,7 +218,7 @@ export function DateInput({ label, value, onChange, placeholder = 'YYYY-MM-DD', 
               if (event.key === 'Escape') { setDraft(value); setOpen(false); }
               if (event.key === 'ArrowDown' && !disabled) { event.preventDefault(); setOpen(true); }
             }} />
-          <PopoverTrigger asChild><button type="button" className="fnd-date-field__toggle" disabled={disabled} aria-label={`${label}打开日期选择`}><ChevronDown size={14} aria-hidden /></button></PopoverTrigger>
+          <PopoverTrigger asChild><button type="button" className="fnd-date-field__toggle" disabled={disabled} aria-label={`${label}打开日期选择`}><RiArrowDownSLine size={14} aria-hidden /></button></PopoverTrigger>
         </div></PopoverAnchor>
       </div>
       {/* The calendar moves focus to the chosen (or today's) day itself; arrows, PageUp/PageDown and Enter are its own. */}
@@ -335,10 +335,10 @@ export function SearchableSelect({ label, value, options, onChange, placeholder 
         <PopoverTrigger asChild><button ref={triggerRef} id={id} type="button" className="fnd-combobox__button" title={compact ? visibleLabel : undefined} aria-label={ariaLabel ?? label} aria-describedby={fieldDescribedBy(id, help, invalid && `当前选择已失效：${value}。请清空或重新选择。`)} aria-invalid={invalid || undefined}
           aria-haspopup="listbox" disabled={disabled} onKeyDown={triggerKeys}>
           {compact && <span className="fnd-combobox__prefix">{label}</span>}
-          <span>{invalid ? visibleLabel : triggerText ?? (visibleLabel || placeholder)}</span><ChevronDown size={14} aria-hidden />
+          <span>{invalid ? visibleLabel : triggerText ?? (visibleLabel || placeholder)}</span><RiArrowDownSLine size={14} aria-hidden />
         </button></PopoverTrigger>
         {(value && (clearable || allowEmptyLabel || invalid)) ? <button type="button" className="fnd-combobox__clear" aria-label={`清空${label}`} disabled={disabled}
-          onClick={() => onChange('')}><X size={13} aria-hidden /></button> : null}
+          onClick={() => onChange('')}><RiCloseLine size={13} aria-hidden /></button> : null}
       </div>
       <SelectPopover compact={compact} label={label} query={query} setQuery={setQuery} result={filtered} value={value} feedback={feedback} emptyLabel={emptyLabel}
         placeholder={placeholder} truncatedLabel={truncatedLabel} onPick={pick} />
@@ -367,10 +367,10 @@ export function MultiSelect({ label, values, options, onChange, placeholder = '�
       <div className="fnd-combobox">
         <PopoverTrigger asChild><button ref={triggerRef} id={id} type="button" className="fnd-combobox__button" aria-label={ariaLabel ?? label} aria-describedby={fieldDescribedBy(id, help, missing.length ? `部分已选项已失效：${missing.join('、')}。请移除后继续。` : undefined)} aria-invalid={missing.length ? true : undefined}
           aria-haspopup="listbox" disabled={disabled} onKeyDown={triggerKeys}>
-          <span>{visibleLabel}</span><ChevronDown size={14} aria-hidden />
+          <span>{visibleLabel}</span><RiArrowDownSLine size={14} aria-hidden />
         </button></PopoverTrigger>
         {values.length ? <button type="button" className="fnd-combobox__clear" aria-label={`清空${label}`} disabled={disabled}
-          onClick={() => onChange([])}><X size={13} aria-hidden /></button> : null}
+          onClick={() => onChange([])}><RiCloseLine size={13} aria-hidden /></button> : null}
         {missing.length ? <button type="button" className="fnd-combobox__repair" aria-label={`移除${label}失效项`} disabled={disabled}
           onClick={() => onChange(values.filter((value) => options.some((option) => option.value === value)))}>移除失效项</button> : null}
       </div>
@@ -410,33 +410,9 @@ function selectFeedback(loading?: boolean, loadError?: string, unconfigured?: bo
 }
 
 /**
- * cmdk highlights the first option on open but only names it in the input's
- * aria-activedescendant after the first arrow key. Keep the input pointed at
- * the highlighted option so a screen reader hears where Enter lands.
- */
-function useActiveOptionAnnounced(root: HTMLElement | null) {
-  useEffect(() => {
-    if (!root) return undefined;
-    const sync = () => {
-      const input = root.querySelector('[cmdk-input]');
-      const active = root.querySelector('[cmdk-item][aria-selected="true"]');
-      if (!input) return;
-      if (!active) input.removeAttribute('aria-activedescendant');
-      else if (input.getAttribute('aria-activedescendant') !== active.id) input.setAttribute('aria-activedescendant', active.id);
-    };
-    sync();
-    const observer = new MutationObserver(sync);
-    observer.observe(root, { subtree: true, childList: true, attributes: true, attributeFilter: ['aria-selected', 'aria-activedescendant'] });
-    return () => observer.disconnect();
-  }, [root]);
-}
-
-/**
- * shadcn Combobox: Popover + Command (cmdk). Filtering stays ours (label, then
- * code, then meta; capped list), so cmdk only keeps the active option, arrow
- * keys, Enter and aria-activedescendant. Enter waits for IME composition.
- * cmdk's aria-selected marks the highlighted row, so multi-select options carry
- * their chosen state in aria-checked instead.
+ * BoardUI Combobox: Popover + Command. Filtering stays ours (label, then code,
+ * then meta; capped list), while Command keeps the active option, arrow keys,
+ * Enter, pointer-movement hover, and aria-activedescendant. Enter waits for IME composition.
  */
 function SelectPopover({ label, query, setQuery, result, value, multi, compact, feedback, emptyLabel, placeholder, truncatedLabel, onPick }: {
   label: string; query: string; setQuery(value: string): void; result: FilteredOptions; value: string | string[];
@@ -444,12 +420,10 @@ function SelectPopover({ label, query, setQuery, result, value, multi, compact, 
   onPick(option: SelectOption): void;
 }) {
   const composing = useRef(false);
-  const [commandRoot, setCommandRoot] = useState<HTMLDivElement | null>(null);
-  useActiveOptionAnnounced(commandRoot);
   const chosen = (option: SelectOption) => Array.isArray(value) ? value.includes(option.value) : option.value === value;
   const options = result.options;
   return <PopoverContent className={`fnd-combobox__popover${compact ? ' fnd-combobox__popover--compact' : ''}`} aria-label={label}>
-    <Command ref={setCommandRoot} shouldFilter={false} label={`${label}搜索`} onKeyDown={(event) => {
+    <Command shouldFilter={false} label={`${label}搜索`} onKeyDown={(event) => {
       if (event.key === 'Enter' && composing.current) event.preventDefault();
     }}>
       <CommandInput aria-label={`${label}搜索`} value={query} onValueChange={setQuery} placeholder={placeholder ?? '搜索名称或编码'}
@@ -459,7 +433,7 @@ function SelectPopover({ label, query, setQuery, result, value, multi, compact, 
           <CommandList label={label}>
             {options.map((option, index) => <CommandItem key={`${option.value}:${index}`} value={String(index)} disabled={option.disabled}
               data-checked={chosen(option) ? 'true' : undefined} aria-checked={multi ? chosen(option) : undefined} onSelect={() => onPick(option)}>
-              <span>{option.label}</span>{option.meta ? <small>{option.meta}</small> : null}{chosen(option) ? <Check size={14} aria-label="已选" /> : null}
+              <span>{option.label}</span>{option.meta ? <small>{option.meta}</small> : null}{chosen(option) ? <RiCheckLine size={14} aria-label="已选" /> : null}
             </CommandItem>)}
           </CommandList>
           {result.truncated ? <p className="fnd-combobox__truncated" role="status">{truncatedLabel ?? `已显示前 ${options.length} 项，共 ${result.total} 项；继续输入名称或编码可访问其余项。`}</p> : null}

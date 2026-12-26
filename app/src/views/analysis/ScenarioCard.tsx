@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { RotateCcw } from 'lucide-react';
+import { RiArrowGoBackLine } from '@remixicon/react';
 import { Button } from '../../components/ui/button.js';
 import { ElasticSlider } from '../../components/ElasticSlider.js';
 import { DecimalInput } from '../../components/FinancialControls.js';
@@ -48,7 +48,7 @@ export function ScenarioCard({ base, context }: { base: ScenarioBase; context: F
       {at.collected !== null && <div><dt>一年回款比现在</dt><dd><Figure text={`${signed(at.collected, 0)} ${unit}`} /></dd></div>}
     </dl>
     {moved !== null && <Button type="button" size="sm" variant="ghost" className="dashboard-scenario__reset" onClick={() => { setMoved(null); setTyped(''); }}>
-      <RotateCcw size={14} strokeWidth={1.5} aria-hidden />回到这次计算的收缴率</Button>}
+      <RiArrowGoBackLine size={14} aria-hidden />回到这次计算的收缴率</Button>}
     <dl className="dashboard-scenario__base">
       <div><dt>毛利率</dt><dd>{source(base.margin, '毛利率')}</dd></div>
       <div><dt>期间费用率</dt><dd>{source(base.expense, '期间费用率')}</dd></div>

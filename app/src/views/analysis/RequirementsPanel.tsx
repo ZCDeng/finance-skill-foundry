@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AlertCircle, MessageSquare, Plus, Save, Trash2 } from 'lucide-react';
+import { RiAddLine, RiDeleteBinLine, RiErrorWarningLine, RiMessage3Line, RiSave3Line } from '@remixicon/react';
 import { bridge, type Answer, type FinanceContextState } from '../../bridge.js';
 import { AccountingPeriodInput, FieldShell, SearchableSelect, TextField, type SelectOption } from '../../components/FinancialControls.js';
 import { Button } from '../../components/ui/button.js';
@@ -549,7 +549,7 @@ export function RequirementsPanel({ taskId, contextId, draftRequirementsId, anal
     {/* The fold it opens from carries the title; this line says what it is and where it stands. */}
     <p className="analysis-note">登记用户问题、财务范围和必答指标；保存只生成新版本。{current ? `当前版本 ${shortId(current.id)}。` : records.length ? `${records.length} 个历史版本。` : '尚未保存。'}</p>
     {loading ? <p role="status" className="analysis-note">正在读取本次分析要求…</p> : null}
-    {scopeChangedForDraft ? <p role="status" className="analysis-message"><AlertCircle size={14} aria-hidden />范围已变：当前要求 {shortId(current?.id)}，这份旧稿绑定的是 {shortId(draftRequirementsId)}。</p> : null}
+    {scopeChangedForDraft ? <p role="status" className="analysis-message"><RiErrorWarningLine size={14} aria-hidden />范围已变：当前要求 {shortId(current?.id)}，这份旧稿绑定的是 {shortId(draftRequirementsId)}。</p> : null}
     {!api?.financeCall ? <p role="alert" className="analysis-message analysis-message--error">当前窗口没有可用的财务分析接口。</p> : null}
     <fieldset className="analysis-fieldset" disabled={loading || saving || !api?.financeCall}>
       <label>用户问题<Textarea aria-label="用户问题" className="analysis-code" rows={3} value={question}
@@ -571,7 +571,7 @@ export function RequirementsPanel({ taskId, contextId, draftRequirementsId, anal
           <TextField label="账簿" value={String(scope.ledger ?? '')} onChange={(value) => setScopeField('ledger', value)} placeholder="例如：经营总账" />
         </div>
       </details>
-      <div className="analysis-section-heading"><h4>必答指标</h4><Button variant="outline" type="button" onClick={addItem}><Plus size={14} aria-hidden />添加指标</Button></div>
+      <div className="analysis-section-heading"><h4>必答指标</h4><Button variant="outline" type="button" onClick={addItem}><RiAddLine size={14} aria-hidden />添加指标</Button></div>
       {items.length ? <div className="analysis-history-list">
         {items.map((item, index) => <RequirementItemEditor key={item.id} item={item} index={index} support={supportByItem.get(item.id)} supportStale={isSupportStale(item)} onChange={(patch) => setItem(item.id, patch)}
           onDimensionsValidity={(valid) => setItemDimensionsValidity(item.id, valid)} onRemove={() => removeItem(item.id)} />)}
@@ -590,8 +590,8 @@ export function RequirementsPanel({ taskId, contextId, draftRequirementsId, anal
     {error ? <p role="alert" className="analysis-message analysis-message--error">{error}</p> : null}
     {message ? <p role="status" className="analysis-message">{message}</p> : null}
     <div className="analysis-actions">
-      <Button type="button" disabled={!canSave || saving} onClick={() => void save()}><Save size={14} aria-hidden />保存要求新版</Button>
-      <Button variant="outline" type="button" disabled={saving} onClick={discuss}><MessageSquare size={14} aria-hidden />与助手讨论范围</Button>
+      <Button type="button" disabled={!canSave || saving} onClick={() => void save()}><RiSave3Line size={14} aria-hidden />保存要求新版</Button>
+      <Button variant="outline" type="button" disabled={saving} onClick={discuss}><RiMessage3Line size={14} aria-hidden />与助手讨论范围</Button>
     </div>
   </section>;
 }
@@ -698,14 +698,14 @@ function RequirementItemEditor({ item, index, support, supportStale, onChange, o
     {!dimensions ? <p role="alert" className="analysis-message analysis-message--error">维度必须是 JSON object。</p> : null}
     {support ? <RequirementSupportHint support={support} stale={supportStale} /> : null}
     <div className="analysis-actions"><span className="analysis-note">要求 {index + 1} · {requirementTitle(item)}</span>
-      <Button variant="outline" type="button" onClick={onRemove}><Trash2 size={14} strokeWidth={1.5} aria-hidden />删除要求</Button></div>
+      <Button variant="outline" type="button" onClick={onRemove}><RiDeleteBinLine size={14} aria-hidden />删除要求</Button></div>
     <TechnicalInfo rows={[['要求编号', item.id], ['指标键', item.metric]]} />
   </article>;
 }
 
 function RequirementSupportHint({ support, stale }: { support: RequirementSupportItem; stale: boolean }) {
   if (stale) {
-    return <p role="status" className="analysis-message"><AlertCircle size={14} aria-hidden />条件已修改，保存后重新检查资料匹配。</p>;
+    return <p role="status" className="analysis-message"><RiErrorWarningLine size={14} aria-hidden />条件已修改，保存后重新检查资料匹配。</p>;
   }
   if (support.status === 'requires_execution') {
     return <p className="analysis-note">{support.next_action || `已识别为 ${support.canonical_metric || '可分析指标'}，保存后即可计算。`}</p>;
@@ -716,5 +716,5 @@ function RequirementSupportHint({ support, stale }: { support: RequirementSuppor
     unrecognized: '暂未识别这项分析能力，可继续自由编辑。',
     unverified: '这项要求还没有检查依据，保存后可重新检查。',
   }[support.status] ?? '保存后重新检查这项要求。');
-  return <p role="status" className="analysis-message"><AlertCircle size={14} aria-hidden />{missing}{action}</p>;
+  return <p role="status" className="analysis-message"><RiErrorWarningLine size={14} aria-hidden />{missing}{action}</p>;
 }

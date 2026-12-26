@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { bridge, type Feature, type Preferences } from '../bridge.js';
+import { applyAccentPreference } from './boardui/theme/accent.js';
 
 /**
  * 设置's app-wide choices, read once at the shell and handed down. Technical details (ids, digests, scripts, raw
@@ -18,11 +19,11 @@ export type PreferencesState = {
 };
 
 const AS_BEFORE: Preferences = {
-  technical: true, brief_open: true, start: 'overview', samples_read: [], skipped_steps: {}, people: [], current_person: '', tried: [], tips_open: true,
+  technical: true, brief_open: true, start: 'overview', accent: 'blue', samples_read: [], skipped_steps: {}, people: [], current_person: '', tried: [], tips_open: true,
 };
 /** What a build that can keep the choices starts from until the saved file is read (electron/preferences.ts). */
 const DEFAULTS: Preferences = {
-  technical: false, brief_open: true, start: 'overview', samples_read: [], skipped_steps: {}, people: [], current_person: '', tried: [], tips_open: true,
+  technical: false, brief_open: true, start: 'overview', accent: 'blue', samples_read: [], skipped_steps: {}, people: [], current_person: '', tried: [], tips_open: true,
 };
 
 const PreferencesContext = createContext<PreferencesState>({ preferences: AS_BEFORE, available: false, loaded: true, set: async () => {} });
@@ -32,6 +33,9 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const available = Boolean(api?.preferencesGet && api.preferencesSet);
   const [preferences, setPreferences] = useState<Preferences>(available ? DEFAULTS : AS_BEFORE);
   const [loaded, setLoaded] = useState(!available);
+  useEffect(() => {
+    applyAccentPreference(preferences.accent ?? 'blue');
+  }, [preferences.accent]);
   useEffect(() => {
     if (!available) return;
     let live = true;

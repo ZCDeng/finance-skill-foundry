@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { ClipboardCopy, GitCompareArrows, ListChecks, Play, Scale, SearchCheck } from 'lucide-react';
+import { RiClipboardLine, RiGitPullRequestLine, RiListCheck2, RiPlayLine, RiScales3Line, RiSearchEyeLine } from '@remixicon/react';
 import { bridge, type Answer } from '../../bridge.js';
 import { SearchableSelect, TextField } from '../../components/FinancialControls.js';
 import { Badge } from '../../components/ui/badge.js';
@@ -113,15 +113,15 @@ export function ControlsPanel({ taskId, refreshKey, busy, onChanged }: { taskId:
     <section className="analysis-controls-card" aria-label="勾稽控制">
       <div className="analysis-section-heading">
         <div>
-          <span className="fnd-with-help"><h3 id="analysis-controls-heading" tabIndex={-1}><SectionIcon icon={Scale} segment="close" />勾稽控制</h3><HelpLink article="controls" label="勾稽控制与差异处置" /></span>
+          <span className="fnd-with-help"><h3 id="analysis-controls-heading" tabIndex={-1}><SectionIcon icon={RiScales3Line} segment="close" />勾稽控制</h3><HelpLink article="controls" label="勾稽控制与差异处置" /></span>
           <p className="analysis-note">检查合计是否等于分项、两处取数是否一致。</p>
           {/* Controls that need a little arithmetic are drafted by the assistant and still wait for the manager. */}
           <p className="analysis-note">应收滚动、应收天数这类要按公式重算的控制由助手起草，你确认后才计入月结。<AskLink ask="formula-controls" label="让助手起草" disabled={locked} /></p>
         </div>
         <div className="analysis-actions">
-          <Button variant="outline" type="button" disabled={locked} onClick={() => void propose()}><SearchCheck size={15} strokeWidth={1.5} aria-hidden />找建议控制</Button>
-          <Button variant="outline" type="button" disabled={locked || declaring} onClick={() => { setDeclaring(true); setMessage(''); }}><GitCompareArrows size={15} strokeWidth={1.5} aria-hidden />添加两处取数对比</Button>
-          <Button variant="outline" type="button" disabled={locked || !summary?.confirmed} onClick={() => void run()}><Play size={15} strokeWidth={1.5} aria-hidden />重新运行</Button>
+          <Button variant="outline" type="button" disabled={locked} onClick={() => void propose()}><RiSearchEyeLine size={15} aria-hidden />找建议控制</Button>
+          <Button variant="outline" type="button" disabled={locked || declaring} onClick={() => { setDeclaring(true); setMessage(''); }}><RiGitPullRequestLine size={15} aria-hidden />添加两处取数对比</Button>
+          <Button variant="outline" type="button" disabled={locked || !summary?.confirmed} onClick={() => void run()}><RiPlayLine size={15} aria-hidden />重新运行</Button>
         </div>
       </div>
 
@@ -152,7 +152,7 @@ export function ControlsPanel({ taskId, refreshKey, busy, onChanged }: { taskId:
           </li>)}
         </ul>
         <div className="analysis-actions">
-          <Button type="button" onClick={() => void confirmPicked()}><ListChecks size={15} strokeWidth={1.5} aria-hidden />确认选中的 {Object.values(picked).filter(Boolean).length} 条</Button>
+          <Button type="button" onClick={() => void confirmPicked()}><RiListCheck2 size={15} aria-hidden />确认选中的 {Object.values(picked).filter(Boolean).length} 条</Button>
           <Button variant="outline" type="button" onClick={() => setSuggestions(null)}>先不确认</Button>
         </div>
       </fieldset> : null}
@@ -160,7 +160,7 @@ export function ControlsPanel({ taskId, refreshKey, busy, onChanged }: { taskId:
       {issues.length > 0 ? <div className="analysis-controls-issues">
         <div className="analysis-section-heading"><h4>差异与处置 · {issues.filter((row) => row.issue?.blocking).length} 项挡住月结</h4>
           <div className="analysis-actions">
-            <Button variant="outline" size="sm" type="button" disabled={locked} onClick={() => void copySheet()}><ClipboardCopy size={14} strokeWidth={1.5} aria-hidden />复制确认单</Button>
+            <Button variant="outline" size="sm" type="button" disabled={locked} onClick={() => void copySheet()}><RiClipboardLine size={14} aria-hidden />复制确认单</Button>
             <Button variant="outline" size="sm" type="button" disabled={locked} onClick={() => void copyTable()}>复制为表格</Button>
           </div></div>
         <ul className="analysis-controls-list">

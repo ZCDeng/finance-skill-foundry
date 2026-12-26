@@ -12,8 +12,12 @@
 .analysis-edit-grid [data-slot='textarea'],
 .analysis-draft [data-slot='input'],
 .analysis-draft [data-slot='textarea'] { flex: none; width: 100%; }
-.analysis-composer { border: 1px solid var(--fnd-line); border-radius: var(--fnd-radius-container); padding: 24px 24px 20px; background: var(--fnd-surface); }
-.analysis-composer:has(.analysis-question-input:focus-visible) { border-color: var(--fnd-focus); }
+.analysis-composer {
+  border: 1px solid var(--fnd-line); border-radius: var(--fnd-radius-container); padding: 20px 24px;
+  background: var(--fnd-surface); box-shadow: var(--shadow-xs);
+  transition: border-color 150ms ease, box-shadow 150ms ease;
+}
+.analysis-composer:has(.analysis-question-input:focus-visible) { border-color: var(--fnd-focus); box-shadow: 0 0 0 3px var(--color-background-accent-subtle); }
 .analysis-question-label { display: block; font-size: var(--fnd-size-small); color: var(--fnd-muted); margin-bottom: 6px; }
 .analysis-question-input { min-height: 76px; border: 0; background: transparent; padding: 4px 0; line-height: 1.7; resize: vertical; }
 .analysis-question-input:focus-visible { outline: none; }
@@ -165,7 +169,7 @@
 .analysis-result-area > .analysis-result { grid-column: 1; grid-row: 1; }
 /* The frame keeps the border and the surface; only the body scrolls, so its scroll fade (components.css) dims
    the text and never the frame or the result behind it. The heading stays put above the body. */
-.analysis-evidence { display: flex; flex-direction: column; min-width: 0; max-height: min(640px, calc(100dvh - 180px)); border: 1px solid var(--fnd-line); border-radius: var(--fnd-radius-container); background: var(--fnd-surface); overflow: hidden; overflow-wrap: anywhere; }
+.analysis-evidence { display: flex; flex-direction: column; min-width: 0; max-height: min(640px, calc(100dvh - 180px)); border: 1px solid var(--fnd-line); border-radius: var(--fnd-radius-container); background: var(--fnd-surface); box-shadow: var(--shadow-sm); overflow: hidden; overflow-wrap: anywhere; }
 .analysis-evidence > .analysis-section-heading { flex: none; padding: 16px 20px 12px; }
 .analysis-evidence-body { display: flex; flex-direction: column; gap: 16px; min-height: 0; padding: 8px 20px 20px; overflow: auto; overscroll-behavior: contain; }
 .analysis-evidence h3 { font-size: var(--fnd-size-h3); }

@@ -1,7 +1,7 @@
 ---
 name: FA Foundry
-description: 以任务、持续对话与真实成果组织的财务经理工作台。
-colors: {fnd-bg: '#f5f6f8', fnd-surface: '#ffffff', fnd-surface-strong: '#edeff3', fnd-ink: '#1c2232', fnd-muted: '#5b6176', fnd-line: '#20294c1f', fnd-accent: '#1c2232', fnd-on-accent: '#f9fafb', fnd-selection-surface: '#eef0f4', fnd-line-hover: '#20294c59', fnd-focus: '#8a6729', fnd-selected: '#8a6729', fnd-on-selected: '#f9fafb', fnd-warning: '#a3372b', fnd-warning-line: '#c96a5c', fnd-warning-fill: '#c96a5c1f', fnd-negative: '#94463d', fnd-level-ok: '#4f7553', fnd-level-watch: '#a35f1f', fnd-level-watch-fill: '#a35f1f1f', fnd-bg-dark: '#0f1117', fnd-surface-dark: '#1a1d26', fnd-surface-strong-dark: '#14171f', fnd-ink-dark: '#f3f4f7', fnd-muted-dark: '#a4a9b8', fnd-line-dark: '#ffffff1f', fnd-accent-dark: '#f3f4f7', fnd-on-accent-dark: '#1a1d26', fnd-selection-surface-dark: '#262a35', fnd-line-hover-dark: '#ffffff52', fnd-focus-dark: '#bfa36c', fnd-selected-dark: '#e2c180', fnd-on-selected-dark: '#1a1d26', fnd-warning-dark: '#eb9a8c', fnd-warning-line-dark: '#eb9a8c', fnd-warning-fill-dark: '#eb9a8c1f', fnd-negative-dark: '#d9a097', fnd-level-ok-dark: '#9cc0a0', fnd-level-watch-dark: '#e0a46a', fnd-level-watch-fill-dark: '#e0a46a1f'}
+description: 以任务、持续对话与真实成果组织的财务经理工作台（基于 BoardUI MIT 体系重构）。
+colors: {fnd-bg: '#ffffff', fnd-surface: '#ffffff', fnd-surface-strong: '#f7f7f7', fnd-ink: '#0a0a0a', fnd-muted: '#595959', fnd-line: '#e5e5e5', fnd-accent: '#1454e0', fnd-on-accent: '#ffffff', fnd-selection-surface: '#ebebeb', fnd-line-hover: '#cccccc', fnd-focus: '#2563eb', fnd-selected: '#1454e0', fnd-on-selected: '#ffffff', fnd-warning: '#b91c1c', fnd-warning-line: '#dc2626', fnd-warning-fill: '#dc26261a', fnd-negative: '#94463d', fnd-level-ok: '#2f6b3a', fnd-level-watch: '#9a5310', fnd-level-watch-fill: '#d977061f', fnd-bg-dark: '#121212', fnd-surface-dark: '#1e1e1e', fnd-surface-strong-dark: '#171717', fnd-ink-dark: '#fafafa', fnd-muted-dark: '#a3a3a3', fnd-line-dark: '#2e2e2e', fnd-accent-dark: '#3b82f6', fnd-on-accent-dark: '#ffffff', fnd-selection-surface-dark: '#262626', fnd-line-hover-dark: '#4a4a4a', fnd-focus-dark: '#60a5fa', fnd-selected-dark: '#60a5fa', fnd-on-selected-dark: '#121212', fnd-warning-dark: '#f87171', fnd-warning-line-dark: '#f87171', fnd-warning-fill-dark: '#f871711f', fnd-negative-dark: '#d9a097', fnd-level-ok-dark: '#86efac', fnd-level-watch-dark: '#fdba74', fnd-level-watch-fill-dark: '#fdba741f'}
 typography:
   headline: {fontFamily: '''Noto Sans SC'', ''PingFang SC'', system-ui, sans-serif', fontSize: 24px, fontWeight: 600, lineHeight: 32px}
   task-title: {fontFamily: '''Noto Sans SC'', ''PingFang SC'', system-ui, sans-serif', fontSize: 20px, fontWeight: 600, lineHeight: 28px}
@@ -16,15 +16,15 @@ typography:
   composer: {fontFamily: '''Noto Sans SC'', sans-serif', fontSize: 16px, lineHeight: 28px}
   brand: {fontFamily: '''Asap Sharp'', ''Noto Sans SC'', sans-serif', fontSize: 22px, fontWeight: 700, lineHeight: 1}
   figure: {fontFamily: '''IBM Plex Mono'', ''Noto Sans SC'', ''PingFang SC'', system-ui, sans-serif', fontSize: 14px, fontWeight: 400, lineHeight: 22px}
-rounded: {mark: 6px, control: 8px, container: 12px, pill: 9999px}
+rounded: {mark: 8px, control: 10px, container: 16px, card: 24px, pill: 9999px}
 spacing: {control-gap: 8px, compact: 8px, small: 12px, grid-gap: 20px, workspace-gap: 20px, gutter: 24px, section-gap: 32px}
 components:
-  button-primary: {backgroundColor: '{colors.fnd-accent}', textColor: '{colors.fnd-on-accent}', typography: '{typography.body}', rounded: '{rounded.control}', padding: 0 14px, height: 36px}
-  button-secondary: {backgroundColor: transparent, textColor: '{colors.fnd-ink}', typography: '{typography.body}', rounded: '{rounded.control}', padding: 0 14px, height: 36px}
+  button-primary: {backgroundColor: '{colors.fnd-accent}', textColor: '{colors.fnd-on-accent}', typography: '{typography.body}', rounded: '{rounded.control}', padding: 0 12px, height: 36px}
+  button-secondary: {backgroundColor: transparent, textColor: '{colors.fnd-ink}', typography: '{typography.body}', rounded: '{rounded.control}', padding: 0 12px, height: 36px}
   input: {backgroundColor: '{colors.fnd-surface}', textColor: '{colors.fnd-ink}', typography: '{typography.body}', rounded: '{rounded.control}', padding: 0 12px, height: 36px}
-  nav-current: {backgroundColor: '{colors.fnd-selection-surface}', textColor: '{colors.fnd-selected}', typography: '{typography.body}', rounded: '{rounded.control}', padding: 0 16px, height: 36px}
+  nav-current: {backgroundColor: '{colors.fnd-selection-surface}', textColor: '{colors.fnd-selected}', typography: '{typography.body}', rounded: '{rounded.control}', padding: 0 12px, height: 36px}
   chip: {backgroundColor: transparent, textColor: '{colors.fnd-ink}', typography: '{typography.label}', rounded: '{rounded.pill}', padding: 4px 10px}
-  card: {backgroundColor: '{colors.fnd-surface}', textColor: '{colors.fnd-ink}', rounded: '{rounded.mark}', padding: 20px 20px}
+  card: {backgroundColor: '{colors.fnd-surface}', textColor: '{colors.fnd-ink}', rounded: '{rounded.container}', padding: 20px 24px}
   card-compact: {backgroundColor: '{colors.fnd-surface}', textColor: '{colors.fnd-ink}', rounded: '{rounded.container}', padding: 16px}
   workspace-tab: {backgroundColor: transparent, textColor: '{colors.fnd-muted}', typography: '{typography.small}', padding: 12px 0}
   disclosure: {backgroundColor: transparent, textColor: '{colors.fnd-ink}', typography: '{typography.body}', rounded: '{rounded.mark}', padding: 5px 8px 5px 32px}
@@ -34,18 +34,27 @@ components:
 
 ## Overview
 
-**Creative North Star: "财务经理的任务工作台"**
+**Creative North Star: "基于 BoardUI 的财务经理任务工作台"**
 
-沿用 FA 标识、中性色与金色定位。业务问题、计算值与文稿承担主要层级；财务经理可以持续讨论并查看成果，专业判断和方法复用保留为用户可控动作。此名称概括已有产品定位，未新增品牌概念、comp 承诺或长期工作流偏好。
+2026-12-26 完成全站 UI、交互与动效升级，全面切换至 **BoardUI MIT 开源体系**（[BoardUI/boardui](https://github.com/BoardUI/boardui)，详见 [LICENSE](app/src/components/boardui/LICENSE.txt)）：采用中性纯净画布、动态强调色引擎（默认 BoardUI 蓝，可在设置页一键切换为经典 **FA 琥珀金** 或任意预设 / 自定义 `#rrggbb`）、左悬浮可折叠导航栏 + 全局 `⌘K` 命令面板、`react-aria-components` 无障碍原语、`@remixicon/react` 线性图标与 `motion` 细腻微交互；同时**完整保留** FA Foundry 的财务专业护栏：离线字体（Noto Sans SC、IBM Plex Mono、Asap Sharp）、会计括号与等宽小数对齐、独立于警示砖红的负数暗红、筛查灯、数字来源溯源与纸面打印规范。
 
-本记录合并既有设计约定，描述 2026-09-08 的实际界面。样式来源为 [tokens](app/src/styles/tokens.css)、[base](app/src/styles/base.css)、[公共控件](app/src/components/components.css)、[工作区](app/src/components/Workspace.tsx)和[成果样式](app/src/views/analysis.css)；产品事实见 [PRODUCT.md](PRODUCT.md)。
+样式来源为 [boardui-theme](app/src/styles/boardui-theme.css)、[boardui-typography](app/src/styles/boardui-typography.css)、[boardui-motion](app/src/styles/boardui-motion.css)、[tokens](app/src/styles/tokens.css)、[base](app/src/styles/base.css)、[公共控件](app/src/components/components.css)、[工作区](app/src/components/Workspace.tsx)和[成果样式](app/src/views/analysis.css)；产品事实见 [PRODUCT.md](PRODUCT.md)。
 
 **Key Characteristics:**
 
 - FA 图形与 Asap Sharp 品牌字；离线 Noto Sans SC 中文工作界面；离线 IBM Plex Mono 财务数字。
-- 中性平面、细分隔线、有限容器与金色交互定位。
-- 持续对话与成果并排，空间不足时使用同任务专注视图。
-- 按真实参数、来源、版本和状态呈现结果与文稿。
+- BoardUI 中性层级表面（浅色 `#ffffff`/`#f7f7f7`/`#ebebeb`，深色 `#121212`/`#171717`/`#262626`）+ 动态 OKLCH 强调色引擎（`blue` 默认、`fa-gold` 经典预设、其余色系及自定义 Hex，持久化至 `preferences.json` 并同步嵌入式 DSH 对话层）。
+- 悬浮可折叠左侧导航栏（`244px ↔ 60px`，`--fnd-radius-card` 24px 圆角与 `shadow-sidebar`）+ 全局 `⌘K` 命令面板（`FoundryCommandPalette`）；持续对话与六步成果并排，窄窗下自动收窄侧栏优先让出工作区空间。
+- 全量清除 `radix-ui`、`lucide-react`、`cmdk`、`react-day-picker` 历史依赖，原语层全部建立在 BoardUI + React Aria + Remix Icons + `@internationalized/date` 之上。
+- 按真实参数、来源、版本和状态呈现结果与文稿，导出 Word / PDF / HTML / 一页纸保持既定纸面规范不变。
+
+## BoardUI 体系重构与动效约定（2026-12-26）
+
+- **令牌与动态强调色引擎**：[boardui-theme.css](app/src/styles/boardui-theme.css) 提供 BoardUI 中性面与语义令牌，[accent.ts](app/src/components/boardui/theme/accent.ts) 在运行时生成完整 OKLCH 强调色阶（50–950）与对比安全文字色（浅色 `accent-text` 与深色 `accent-300`），通过 [theme-bridge.tsx](app/src/components/boardui/theme/theme-bridge.tsx) 注入 `document.documentElement[data-accent]`，并同步映射到 `--fnd-accent` / `--fnd-selected` / `--fnd-focus`。默认 `blue`，设置页「显示 → 主题强调色」提供 `BoardUI 蓝`、`FA 琥珀金`（`fa-gold`）、靛蓝、青绿、紫、玫瑰与自定义 `#rrggbb` 输入。
+- **应用壳与全局命令面板**：顶部主导航条替换为左侧悬浮导航栏 [FoundrySidebar.tsx](app/src/components/FoundrySidebar.tsx)（展开 244px、折叠 60px，内置顶部 `⌘K` 快速入口、总览 / 工作区 / 成果库主导航、底部指南 / 主题切换 / 设置）；工作区在窗口宽度 `< 1600px` 时自动折叠为 60px 图标条，确保 `1080×720` 与 `1440×900` 下双栏对话与成果区空间充裕。按下 `⌘K` / `Ctrl+K` 呼出 [FoundryCommandPalette.tsx](app/src/components/FoundryCommandPalette.tsx)（支持搜索页面、最近任务、当前任务六步、新建任务与快速切换 `BoardUI 蓝` / `FA 琥珀金`），打开任何弹层或命令面板时均经 `useNativeCover` 临时收起 Electron 原生对话视图，避免原生 WebContentsView 遮挡浮层。
+- **动效与主题切换**：外观开关 [ThemeSwitch.tsx](app/src/components/ThemeSwitch.tsx) 支持基于点击坐标的圆形扩散 View Transition（`applyAppearanceWithTransition`，不支持或开启减少动态效果时瞬切）；按钮采用 BoardUI `button-press-motion`（`scale(0.985)` 微按压），浮层与命令面板采用 150ms `scale(0.95) + blur(2px)` 柔焦淡入；工作台启动等待升级为 BoardUI `AgentThinking`（`variant="infinity"`，`tone="accent"`），继续支持 `prefers-reduced-motion` 静帧降级。
+- **嵌入式 DSH 对话层同步换肤**：[skin.ts](app/electron/harness/skin.ts) 将深浅主题色板 1:1 对齐 BoardUI `tokens.css`，新增 `harnessAccentSkin(accent)`；[pane.ts](app/electron/harness/pane.ts) 记录 `cssKey` 并在动态换肤时先 `removeInsertedCSS` 再重注，避免样式叠加；[register.ts](app/electron/ipc/register.ts) 在窗口启动与用户修改强调色时通过 `host.applyAccent` 实时同步对话窗格。
+- **五档圆角体系**：`--fnd-radius-mark`（8px）、`--fnd-radius-control`（10px）、`--fnd-radius-container`（16px）、`--fnd-radius-card`（24px，用于悬浮侧栏、总览驾驶舱主卡、初次使用入口卡、汇报大卡）、`--fnd-radius-pill`（9999px），全部页面 CSS 继续受 `tokens.test.ts` 的令牌圆角、九档字号与 4px 间距网格自动化检查约束。
 
 ## Colors
 
@@ -147,11 +156,11 @@ Noto Sans SC 用于中文正文、标题、输入和控件，完整 WOFF2 随壳
 
 **验证边界。** 已核对最终整窗图与[流程](build/ui-workspace-review/final/verification.json)、[比较补拍](build/ui-workspace-review/final/comparison-recapture.json)、[原生检查](build/verification/native-workspace-final.json)、[产物记录](build/verification/ui-final-artifacts.json)：26 项原生检查和 6 项界面流程通过，资料为合成 fixture，真实 provider 调用为 0。真实模型接收/流式响应、物理 macOS 中文候选窗、完整屏幕阅读器流程未验收。[最终 ship](docs/reviews/2026-09-06-ui-finish-review.md)仅覆盖 F1–F4 修复评分；详细实现与限制见 [UI 实施记录](docs/plans/2026-09-06-ui-execution-log.md)。
 
-### shadcn 原语（2026-10-04）
+### 原语层：BoardUI + React Aria（2026-12-26 取代原 shadcn / Radix）
 
-底座保持 Radix（`radix-ui` 统一包），不迁到 Base UI；组件从 shadcn 结构出发，视觉只读 `--fnd-*` token，不跑 `shadcn apply` 覆盖。
+底座已从 Radix（`radix-ui`）+ `lucide-react` + `cmdk` + `react-day-picker` 完整迁移至 **BoardUI MIT 原语**（`app/src/components/boardui/`）+ `react-aria-components` + `@remixicon/react` + `@internationalized/date` + `motion`；`app/src/components/ui/` 保留兼容导出契约并全部由 BoardUI / React Aria 驱动，不再引用任何已卸载旧依赖。
 
-`shadcn-bridge.css` 按 shadcn skill 的映射表把 shadcn 变量全部指向 `--fnd-*`：任务栏对应 `--sidebar-*`；圆角逐级钉死（`rounded-sm` 小、`rounded-md` 控件、`rounded-lg`/`rounded-xl` 容器、`rounded-4xl` 胶囊），不再出现 xl 比 lg 小的倒置；`shadow-sm/md/lg` 对应三档阴影；`font-mono` 是数字字体，`font-heading` 是中文界面字体。
+`shadcn-bridge.css` 与 `boardui-theme.css` 共同完成语义映射：任务栏对应 `--sidebar-*`；五档圆角逐级对齐（`mark` 8px、`control` 10px、`container` 16px、`card` 24px、`pill` 9999px）；阴影使用 BoardUI `shadow-2xs/xs/sm/dropdown/modal/sidebar` 与 `--fnd-shadow-*`；`font-mono` 是离线数字字体 IBM Plex Mono，`font-heading` 是离线中文界面字体 Noto Sans SC。
 
 - **字段结构。** `FieldShell` 使用 Field 结构（`field`、`field-label`、`field-description`、`field-error` 四个 data-slot），错误时字段带 `data-invalid`、控件带 `aria-invalid`，类名仍为 `fnd-control*`。
 - **选择框。** 一律用 NativeSelect：仍是原生 `select`，菜单由系统绘制，能盖在原生视图之上；外层只加 16px 下拉箭头，字段状态与输入框相同（高 36px、`fnd-field`）。任务栏的选择框沿用 `fnd-picker` 尺寸。页面样式不再单独给 `select` 写边框和内边距。

@@ -1,6 +1,7 @@
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
-import { FolderOpen, UserPlus } from 'lucide-react';
-import { bridge, type Preferences } from '../bridge.js';
+import { RiCheckLine, RiFolderOpenLine, RiPaletteLine, RiSettings4Line, RiUserAddLine } from '@remixicon/react';
+import { bridge, type AccentPreference, type Preferences } from '../bridge.js';
+import { FEATURED_ACCENTS } from '../components/boardui/theme/accent.js';
 import { usePreferences } from '../components/Preferences.js';
 import { ThemeSwitch } from '../components/ThemeSwitch.js';
 import { Button } from '../components/ui/button.js';
@@ -11,13 +12,9 @@ import './settings.css';
 
 type Person = Preferences['people'][number];
 const ROLE_WORDS: Record<Person['role'], string> = { manager: '经理', analyst: '财务分析', reviewer: '复核人' };
-/** As many as electron/preferences.ts keeps. */
 const MAX_PEOPLE = 20;
+const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 
-/**
- * 设置: what the manager chooses for the app as a whole, on this computer. One page, reached from the gear in the
- * header or ⌘/Ctrl + ,. The model and its key stay in the conversation pane's own gear, where the harness keeps them.
- */
 export function Settings({ onWorkspace }: { onWorkspace(): void }) {
   const api = bridge();
   const { preferences, available, set } = usePreferences();
@@ -29,7 +26,6 @@ export function Settings({ onWorkspace }: { onWorkspace(): void }) {
     void api.appInfo().then((answer) => { if (live && answer.ok) setInfo(answer.value); }).catch(() => {});
     return () => { live = false; };
   }, [api]);
-  /** Saves a change; says why not and answers false when it was not kept. */
   const change = (patch: Parameters<typeof set>[0]): Promise<boolean> => {
     setProblem('');
     return set(patch).then(() => true, (failure: unknown) => {
@@ -45,7 +41,7 @@ export function Settings({ onWorkspace }: { onWorkspace(): void }) {
 
   return <div className="fnd-settings">
     <div className="fnd-settings__head">
-      <h1 className="fnd-settings__title">设置</h1>
+      <h1 className="fnd-settings__title"><RiSettings4Line size={20} aria-hidden="true" />设置</h1>
       <p className="fnd-muted">这些选择只在这台电脑上生效。</p>
     </div>
     {!available ? <p className="fnd-settings__notice" role="note">当前安装版还不能保存设置，更新后即可使用。</p> : null}
@@ -54,6 +50,13 @@ export function Settings({ onWorkspace }: { onWorkspace(): void }) {
     <Section title="通用">
       <Row label="外观" note="跟随系统、浅色或深色。">
         <ThemeSwitch />
+      </Row>
+      <Row label="强调色" note="默认使用 BoardUI 蓝，也可切换 FA 琥珀金或输入自定义十六进制色值。负数暗红与警示红始终独立。">
+        <AccentPicker
+          value={preferences.accent ?? 'blue'}
+          disabled={!available}
+          onChange={(accent) => { void change({ accent }); }}
+        />
       </Row>
       <Row label="打开应用时进入" note="总览看本月进度和待办；工作区直接进入任务和对话。">
         {(id) => <NativeSelect id={id} className="fnd-settings__select" value={preferences.start} disabled={!available}
@@ -86,7 +89,7 @@ export function Settings({ onWorkspace }: { onWorkspace(): void }) {
     <Section title="数据与存储">
       <Row label="数据目录" note={info ? <span className="fnd-settings__path">{info.data_folder}</span> : '任务、资料快照、计算记录和文稿都存在这里，只在这台电脑上。'}>
         {api?.appRevealData ? <Button variant="outline" size="sm" type="button" onClick={reveal}>
-          <FolderOpen size={14} strokeWidth={1.5} aria-hidden />在访达中显示</Button> : null}
+          <RiFolderOpenLine size={14} aria-hidden="true" />在访达中显示</Button> : null}
       </Row>
     </Section>
 
@@ -96,23 +99,80 @@ export function Settings({ onWorkspace }: { onWorkspace(): void }) {
   </div>;
 }
 
-/**
- * 使用者 on this computer: a name, what they do and the 署名 a record is signed with, and who is signing now. Disposing
- * of a difference and its review fill that 署名 in, where it can still be changed; a board card's 认可 and the one-page
- * board record it. There is no password: this is who signed, not who may.
- */
+function AccentPicker({
+  value,
+  disabled,
+  onChange,
+}: {
+  value: AccentPreference;
+  disabled: boolean;
+  onChange(next: AccentPreference): void;
+}) {
+  const [hexDraft, setHexDraft] = useState(HEX_COLOR.test(value) ? value : '');
+  useEffect(() => {
+    setHexDraft(HEX_COLOR.test(value) ? value : '');
+  }, [value]);
+
+  const commitHex = () => {
+    const clean = hexDraft.trim();
+    if (HEX_COLOR.test(clean)) onChange(clean.toLowerCase() as AccentPreference);
+  };
+
+  return (
+    <div className="fnd-settings__accents">
+      <div className="fnd-settings__swatches" role="radiogroup" aria-label="强调色预设">
+        {FEATURED_ACCENTS.map((preset) => {
+          const active = value === preset.id;
+          return (
+            <button
+              key={preset.id}
+              type="button"
+              role="radio"
+              aria-checked={active}
+              aria-label={preset.label}
+              title={preset.label}
+              disabled={disabled}
+              data-active={active ? 'true' : undefined}
+              className="fnd-settings__swatch"
+              style={{ backgroundColor: preset.swatch }}
+              onClick={() => onChange(preset.id as AccentPreference)}
+            >
+              {active ? <RiCheckLine size={12} aria-hidden="true" /> : null}
+            </button>
+          );
+        })}
+      </div>
+      <div className="fnd-settings__hex">
+        <RiPaletteLine size={14} aria-hidden="true" />
+        <Input
+          aria-label="自定义强调色"
+          placeholder="#2b7fff"
+          value={hexDraft}
+          disabled={disabled}
+          maxLength={7}
+          className="fnd-settings__hex-input"
+          onChange={(event) => {
+            const next = event.target.value;
+            setHexDraft(next);
+            if (HEX_COLOR.test(next.trim())) onChange(next.trim().toLowerCase() as AccentPreference);
+          }}
+          onBlur={commitHex}
+          onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); commitHex(); } }}
+        />
+      </div>
+    </div>
+  );
+}
+
 function People({ available, people, current, change }: {
   available: boolean; people: Person[]; current: string; change(patch: Partial<Preferences>): Promise<boolean>;
 }) {
-  // The person being changed, or 'new' for one being added; null while the list is only read.
   const [editing, setEditing] = useState<string | null>(null);
   const signing = people.some((person) => person.id === current) ? current : '';
   const save = (person: Person) => {
     const known = people.some((row) => row.id === person.id);
     change({ people: known ? people.map((row) => (row.id === person.id ? person : row)) : [...people, person],
-      // The first person added signs from then on; nobody has to pick them as well.
       ...(!known && !people.length ? { current_person: person.id } : {}) })
-      // A form that was not saved stays open with what was typed in it.
       .then((saved) => { if (saved) setEditing(null); });
   };
   const remove = (person: Person) => void change({ people: people.filter((row) => row.id !== person.id), ...(person.id === current ? { current_person: '' } : {}) });
@@ -135,7 +195,7 @@ function People({ available, people, current, change }: {
     {editing === 'new' ? <PersonForm onSave={save} onCancel={() => setEditing(null)} />
       : people.length < MAX_PEOPLE ? <Row label={people.length ? '再加一个人' : '还没有使用者'} note={people.length ? undefined : '加上自己，以后署名不用每次手填。'}>
         <Button variant="outline" size="sm" type="button" disabled={!available || editing !== null} onClick={() => setEditing('new')}>
-          <UserPlus size={14} strokeWidth={1.5} aria-hidden />添加使用者</Button>
+          <RiUserAddLine size={14} aria-hidden="true" />添加使用者</Button>
       </Row> : null}
   </>;
 }
@@ -177,7 +237,6 @@ function Section({ title, children }: { title: string; children: ReactNode }) {
   </section>;
 }
 
-/** One choice: what it is and what it does on the left, the control on the right, labelled by the left. */
 function Row({ label, note, children }: { label: string; note?: ReactNode; children?: ReactNode | ((id: string) => ReactNode) }) {
   const id = useId();
   const control = typeof children === 'function' ? children(id) : children;

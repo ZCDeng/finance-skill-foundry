@@ -22,7 +22,7 @@ import { followupDraft, residentHandoffScript, snapshotDraftsScript, restoreDraf
 import { cardNonceScript, readCardAction, type CardAction } from './cardAction.js';
 import { noticePatch, readNotice } from './notice.js';
 import { Pane } from './pane.js';
-import { HARNESS_SKIN } from './skin.js';
+import { HARNESS_SKIN, harnessAccentSkin } from './skin.js';
 
 export interface HostOptions {
   /** The runtime entry, `<install>/node_modules/@deepseek-ai/dsh/lib/bin.js`. */
@@ -80,6 +80,8 @@ export class HarnessHost {
   private draftSnapshotPersisting = false;
   private base: string | null = null;
   private starting: Promise<string> | null = null;
+  private baseSkin = '';
+  private accent = 'blue';
 
   constructor(private readonly opts: HostOptions) {}
 
@@ -369,11 +371,18 @@ export class HarnessHost {
     } catch {
       // Without it a card's figures fall back to the text face; nothing else depends on it.
     }
-    this.pane.skin(font + HARNESS_SKIN);
+    this.baseSkin = font + HARNESS_SKIN;
+    this.pane.skin(this.baseSkin + harnessAccentSkin(this.accent));
     const origin = await this.start();
     await this.pane.attach(window, origin);
     this.paneOrigin = origin;
     await this.restoreDraftSnapshot(origin);
+  }
+
+  /** Live-update the embedded DSH pane's accent variables when the manager switches theme accent. */
+  applyAccent(accent: string): void {
+    this.accent = accent;
+    if (this.baseSkin) this.pane.skin(this.baseSkin + harnessAccentSkin(accent));
   }
 
   /** Show or hide the page by giving it a rectangle or none. */

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Copy, MessageSquare } from 'lucide-react';
+import { RiFileCopyLine, RiMessage3Line } from '@remixicon/react';
 import { Figure } from '../../components/Figure.js';
 import { Button } from '../../components/ui/button.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../../components/ui/popover.js';
@@ -65,8 +65,8 @@ export function FigureSource({ text, info, hang = false, exact = false, pin }: {
         <pre>{info.method.text}</pre>
       </details>}
       <div className="fnd-source-card__actions">
-        <Button type="button" variant="outline" size="sm" onClick={copy}><Copy size={14} strokeWidth={1.5} aria-hidden />{copied ? '已复制' : '复制来源'}</Button>
-        <Button type="button" variant="outline" size="sm" onClick={() => askWith(askAboutFigure(info))}><MessageSquare size={14} strokeWidth={1.5} aria-hidden />问助手解释</Button>
+        <Button type="button" variant="outline" size="sm" onClick={copy}><RiFileCopyLine size={14} aria-hidden />{copied ? '已复制' : '复制来源'}</Button>
+        <Button type="button" variant="outline" size="sm" onClick={() => askWith(askAboutFigure(info))}><RiMessage3Line size={14} aria-hidden />问助手解释</Button>
         <PinButton draft={pin} />
       </div>
       <p className="fnd-source-card__note">问助手只填进对话框，改好再发送。</p>

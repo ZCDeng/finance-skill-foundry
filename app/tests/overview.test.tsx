@@ -209,7 +209,7 @@ describe('总览 reads the current task\'s own results', () => {
     select: { match: { entity, metric_key: 'collection_gap', scenario: '本期' }, column: 'value' } });
   const riskLine = { key: 'risk', label: '风险', text: '大连风险最高。', parts: [{ text: '大连风险最高。' }] };
   function mountReads(cards: object[] | null, preferences: Partial<Preferences> = {}, line: object = riskLine, statePatch: Partial<AnalysisState> = {}) {
-    let saved: Preferences = { technical: false, brief_open: true, start: 'overview', samples_read: [], skipped_steps: {}, people: [], current_person: '', tried: [], tips_open: true, ...preferences };
+    let saved: Preferences = { technical: false, brief_open: true, start: 'overview', accent: 'blue', samples_read: [], skipped_steps: {}, people: [], current_person: '', tried: [], tips_open: true, ...preferences };
     const preferencesSet = vi.fn(async (patch: Partial<Preferences>) => ok(saved = { ...saved, ...patch }));
     const state = { task_id: august.id, datasets: [{ id: 'd'.repeat(32), name: '套表' }], analyses: [], runs: [run], drafts: [], methods: [], ...statePatch };
     (globalThis as unknown as { foundry: Partial<Bridge> }).foundry = {
@@ -450,7 +450,7 @@ describe('总览 in the app', () => {
   });
 
   it('opens on the workspace when 设置 says so, and ⌘, opens 设置 from there', async () => {
-    const preferences = { technical: false, brief_open: true, start: 'workspace' as const, samples_read: [], skipped_steps: {}, people: [], current_person: '', tried: [], tips_open: true };
+    const preferences: Preferences = { technical: false, brief_open: true, start: 'workspace', accent: 'blue', samples_read: [], skipped_steps: {}, people: [], current_person: '', tried: [], tips_open: true };
     const api = {
       tasks: vi.fn(async () => ok([july, august])),
       task: vi.fn(async (id: string) => ok({ task: id === august.id ? august : july, windows: [], deliverables: [], sessions: [] })),

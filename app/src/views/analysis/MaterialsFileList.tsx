@@ -1,5 +1,5 @@
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from 'react';
-import { ChevronDown, TriangleAlert } from 'lucide-react';
+import { RiAlertLine, RiArrowDownSLine } from '@remixicon/react';
 import { when, type DatasetSnapshot, type ReadinessDataset } from '../../bridge.js';
 import { Button } from '../../components/ui/button.js';
 import { formatPeriod } from '../../lib/period.js';
@@ -46,7 +46,7 @@ function Toggle({ expanded, controls, name, onClick, disabled, children }: {
   expanded: boolean; controls: string; name: string; onClick(): void; disabled?: boolean; children: ReactNode;
 }) {
   return <Button type="button" variant="outline" className="analysis-file-toggle" aria-expanded={expanded} aria-controls={controls}
-    aria-label={name} disabled={disabled} onClick={onClick}>{children}<ChevronDown size={14} strokeWidth={1.5} aria-hidden /></Button>;
+    aria-label={name} disabled={disabled} onClick={onClick}>{children}<RiArrowDownSLine size={14} aria-hidden /></Button>;
 }
 
 /** Moves focus once the row has re-rendered: to what the selector finds, else to the row's file name. */
@@ -122,7 +122,7 @@ export function MaterialsFileList({ taskId, datasets, readiness, busy, preview, 
     if (!issues.length) return { word: '无提示' };
     const warnings = issues.filter((issue) => issue.severity === 'warning').length;
     return {
-      word: <>{issues.length} 类提示{warnings ? <span className="analysis-file-state-warning"><TriangleAlert size={13} strokeWidth={1.5} aria-hidden />其中 {warnings} 类需留意</span> : null}</>,
+      word: <>{issues.length} 类提示{warnings ? <span className="analysis-file-state-warning"><RiAlertLine size={13} aria-hidden />其中 {warnings} 类需留意</span> : null}</>,
       action: <Toggle expanded={Boolean(opened[id]?.health)} controls={rowId(id, 'health')} name={`查看公式体检提示：${dataset.name}`}
         onClick={() => toggle(id, 'health')}>查看</Toggle>,
     };

@@ -16,3 +16,8 @@ if (typeof window !== 'undefined' && !window.ResizeObserver) {
     disconnect() {}
   } as typeof ResizeObserver;
 }
+
+if (typeof globalThis.CSS === 'undefined' || typeof globalThis.CSS.escape !== 'function') {
+  const escapeCss = (value: string) => String(value).replace(/([^\w-])/g, '\\$1');
+  globalThis.CSS = { ...(globalThis.CSS ?? {}), escape: escapeCss } as typeof CSS;
+}

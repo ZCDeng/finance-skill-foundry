@@ -30,16 +30,15 @@ describe('DisclosureSummary (DESIGN.md 折叠段落)', () => {
     expect(summary.querySelectorAll('[aria-hidden="true"]')).toHaveLength(1);
   });
 
-  it('draws one hidden Lucide chevron on the product stroke, no text triangles', () => {
+  it('draws one hidden Remix Icon chevron, no text triangles', () => {
     render(<details><DisclosureSummary>来源明细 · 12 行</DisclosureSummary></details>);
     const summary = screen.getByText('来源明细 · 12 行', { selector: 'summary' });
     const icons = summary.querySelectorAll('svg');
     expect(icons).toHaveLength(1);
     const [icon] = icons;
-    expect(icon.classList.contains('lucide-chevron-right')).toBe(true);
+    expect(icon.classList.contains('fnd-disclosure-summary__icon')).toBe(true);
     expect(icon.getAttribute('aria-hidden')).toBe('true');
     expect(icon.getAttribute('width')).toBe('16');
-    expect(icon.getAttribute('stroke-width')).toBe('1.5');
     expect(summary.textContent).not.toMatch(/[▶▸►▾▼]/);
   });
 

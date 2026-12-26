@@ -1,0 +1,390 @@
+/*
+ * BoardUI Motion Language, Elevation Utilities & Table/Skeleton Primitives (MIT).
+ * Every style rule sits cleanly inside @layer base / @layer components / @utility
+ * so Tailwind v4 cascade ordering remains deterministic.
+ */
+
+@keyframes ai-chat-text-shimmer {
+  from { background-position: 200% center; }
+  to { background-position: -100% center; }
+}
+
+@keyframes number-fade {
+  from { opacity: 0.35; }
+  to { opacity: 1; }
+}
+
+@keyframes row-grow-in {
+  from { grid-template-rows: 0fr; }
+  to { grid-template-rows: 1fr; }
+}
+
+@keyframes row-slide-in {
+  from { translate: 0 -100%; }
+}
+
+@keyframes row-fade-in {
+  from { opacity: 0; filter: blur(2px); }
+}
+
+@keyframes row-collapse-out {
+  from { grid-template-rows: 1fr; }
+  to { grid-template-rows: 0fr; }
+}
+
+@keyframes row-slide-out {
+  to { translate: 0 -100%; }
+}
+
+@keyframes row-fade-out {
+  to { opacity: 0; filter: blur(2px); }
+}
+
+@keyframes label-out {
+  from { transform: translateY(0); opacity: 1; }
+  to { transform: translateY(-10px); opacity: 0; }
+}
+
+@keyframes label-in {
+  from { transform: translateY(10px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+
+@keyframes check-draw {
+  from { stroke-dashoffset: 1; }
+  to { stroke-dashoffset: 0; }
+}
+
+@keyframes bar-rise {
+  from { transform: scaleY(0); }
+  to { transform: scaleY(1); }
+}
+
+@keyframes cell-pop {
+  from { opacity: 0; transform: scale(0.5); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+@keyframes bui-agent-thinking-star {
+  0%, 100% { transform: scale(0); opacity: 0; }
+  40% { transform: scale(1); opacity: 1; }
+  60% { transform: scale(0.8); opacity: 0.9; }
+}
+
+@keyframes bui-agent-thinking-dash {
+  to { stroke-dashoffset: -100; }
+}
+
+@keyframes bui-composer-loader-dash {
+  from { stroke-dashoffset: 0; }
+  to { stroke-dashoffset: -100; }
+}
+
+@keyframes bui-progress-sweep {
+  from { translate: -100% 0; }
+  to { translate: 250% 0; }
+}
+
+@keyframes bui-skeleton-sheen {
+  from { translate: -600px 0; }
+  to { translate: max(100cqw, 640px) 0; }
+}
+
+@keyframes bui-skeleton-pulse {
+  50% { opacity: 0.55; }
+}
+
+/* Dark shadow utilities follow live CSS variables under .dark */
+@utility shadow-sm {
+  &:where(.dark .shadow-sm) { --tw-shadow: var(--shadow-sm); }
+}
+@utility shadow-md {
+  &:where(.dark .shadow-md) { --tw-shadow: var(--shadow-md); }
+}
+@utility shadow-lg {
+  &:where(.dark .shadow-lg) { --tw-shadow: var(--shadow-lg); }
+}
+@utility shadow-xl {
+  &:where(.dark .shadow-xl) { --tw-shadow: var(--shadow-xl); }
+}
+@utility shadow-card {
+  &:where(.dark .shadow-card) { --tw-shadow: var(--shadow-card); }
+}
+@utility shadow-dropdown {
+  &:where(.dark .shadow-dropdown) { --tw-shadow: var(--shadow-dropdown); }
+}
+@utility shadow-sidebar {
+  &:where(.dark .shadow-sidebar) { --tw-shadow: var(--shadow-sidebar); }
+}
+
+/* BoardUI tactile button utilities */
+@utility button-press-motion {
+  transition:
+    background-color var(--button-transition-ms) ease,
+    border-color var(--button-transition-ms) ease,
+    box-shadow var(--button-transition-ms) ease,
+    color var(--button-transition-ms) ease,
+    transform 420ms cubic-bezier(0.4, 0, 0.2, 1);
+
+  &:active:not(:disabled):not([aria-disabled='true']) {
+    transform: scale(0.985);
+    transition-duration: 150ms, 150ms, 150ms, 150ms, 200ms;
+  }
+
+  &:disabled,
+  &[aria-disabled='true'] {
+    transform: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    transition: none;
+    transform: none;
+  }
+}
+
+@utility bg-button-primary {
+  position: relative;
+  isolation: isolate;
+  background-image: var(--gradient-button-primary-default);
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    border-radius: inherit;
+    background-image: var(--gradient-button-primary-hover);
+    opacity: 0;
+    transition: opacity var(--button-transition-ms) ease;
+  }
+  &:hover:not(:disabled):not([aria-disabled='true'])::before {
+    opacity: 1;
+  }
+  &:active:not(:disabled):not([aria-disabled='true']) {
+    background-image: var(--gradient-button-primary-active);
+  }
+  &:active:not(:disabled):not([aria-disabled='true'])::before {
+    opacity: 0;
+  }
+  &:disabled,
+  &[aria-disabled='true'] {
+    background-image: var(--gradient-button-primary-disabled);
+  }
+  &:disabled::before,
+  &[aria-disabled='true']::before {
+    display: none;
+  }
+}
+
+@utility bg-button-danger {
+  position: relative;
+  isolation: isolate;
+  background-image: var(--gradient-button-danger-default);
+
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    border-radius: inherit;
+    background-image: var(--gradient-button-danger-hover);
+    opacity: 0;
+    transition: opacity var(--button-transition-ms) ease;
+  }
+  &:hover:not(:disabled):not([aria-disabled='true'])::before {
+    opacity: 1;
+  }
+  &:active:not(:disabled):not([aria-disabled='true']) {
+    background-image: var(--gradient-button-danger-active);
+  }
+  &:active:not(:disabled):not([aria-disabled='true'])::before {
+    opacity: 0;
+  }
+  &:disabled,
+  &[aria-disabled='true'] {
+    background-image: var(--gradient-button-danger-disabled);
+  }
+  &:disabled::before,
+  &[aria-disabled='true']::before {
+    display: none;
+  }
+}
+
+@layer base {
+  ::view-transition-old(root),
+  ::view-transition-new(root) {
+    animation: none;
+    mix-blend-mode: normal;
+  }
+  ::view-transition-old(root) { z-index: 1; }
+  ::view-transition-new(root) { z-index: 2; }
+
+  .theme-transitioning,
+  .theme-transitioning * {
+    transition: none !important;
+  }
+}
+
+@layer components {
+  .animate-number-fade { animation: number-fade 220ms ease-out; }
+  .animate-row-grow-in { animation: row-grow-in 400ms ease-out; }
+  .animate-row-slide-in { animation: row-slide-in 400ms ease-out, row-fade-in 240ms ease-out; }
+  .animate-row-collapse-out { animation: row-collapse-out 225ms ease-in forwards; }
+  .animate-row-slide-out { animation: row-slide-out 225ms ease-in forwards, row-fade-out 160ms ease-in forwards; }
+  .animate-label-out { animation: label-out 220ms ease-out forwards; }
+  .animate-label-in { animation: label-in 220ms ease-out; }
+  .animate-bar-rise { transform-origin: bottom; animation: bar-rise 360ms cubic-bezier(0.22, 1, 0.36, 1) both; }
+  .animate-cell-pop { animation: cell-pop 380ms ease-out both; }
+  .animate-check-draw {
+    stroke-dasharray: 1;
+    stroke-dashoffset: 1;
+    animation: check-draw 200ms cubic-bezier(0.65, 0, 0.35, 1) forwards;
+  }
+
+  /* Agent Thinking & Shimmer */
+  .bui-agent-thinking-label {
+    color: transparent;
+    background-image: linear-gradient(
+      100deg,
+      color-mix(in oklab, var(--bui-agent-thinking-tone, var(--color-text-secondary)) 55%, transparent) 30%,
+      var(--bui-agent-thinking-tone, var(--color-text-primary)) 50%,
+      color-mix(in oklab, var(--bui-agent-thinking-tone, var(--color-text-secondary)) 55%, transparent) 70%
+    );
+    background-position: 200% center;
+    background-size: 300% 100%;
+    background-clip: text;
+    -webkit-background-clip: text;
+    animation: ai-chat-text-shimmer 2.6s linear infinite;
+    will-change: background-position;
+  }
+
+  .bui-agent-thinking-star {
+    transform: scale(0);
+    animation-name: bui-agent-thinking-star;
+    animation-timing-function: ease-in-out;
+    animation-iteration-count: infinite;
+  }
+
+  .bui-agent-thinking-comet {
+    animation-name: bui-agent-thinking-dash;
+    animation-timing-function: linear;
+    animation-iteration-count: infinite;
+  }
+
+  /* Skeleton sweep */
+  .bui-skeleton {
+    --bui-skeleton-sheen: rgb(255 255 255 / 0.72);
+    overflow: hidden;
+    isolation: isolate;
+    container-type: inline-size;
+  }
+  .dark .bui-skeleton {
+    --bui-skeleton-sheen: rgb(255 255 255 / 0.075);
+  }
+  .bui-skeleton::after {
+    content: '';
+    position: absolute;
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: 600px;
+    background: linear-gradient(
+      90deg in oklab,
+      transparent 0%,
+      color-mix(in oklab, var(--bui-skeleton-sheen) 12%, transparent) 20%,
+      color-mix(in oklab, var(--bui-skeleton-sheen) 55%, transparent) 37%,
+      var(--bui-skeleton-sheen) 50%,
+      color-mix(in oklab, var(--bui-skeleton-sheen) 55%, transparent) 63%,
+      color-mix(in oklab, var(--bui-skeleton-sheen) 12%, transparent) 80%,
+      transparent 100%
+    );
+    translate: -600px 0;
+    animation: bui-skeleton-sheen 1.9s linear infinite;
+    will-change: translate;
+  }
+
+  /* BoardUI Table primitive */
+  .bui-table {
+    width: 100%;
+    border-collapse: collapse;
+    text-align: start;
+  }
+  .bui-table th {
+    padding: 8px 12px;
+    text-align: start;
+    vertical-align: middle;
+    font-size: var(--fnd-size-small);
+    font-weight: 500;
+    color: var(--color-text-secondary);
+    white-space: nowrap;
+    background-color: var(--color-background-secondary-default);
+    border-top: 1px solid var(--color-separator-border);
+    border-bottom: 1px solid var(--color-separator-border);
+    outline: none;
+  }
+  .bui-table td {
+    padding: 12px 12px;
+    vertical-align: middle;
+    font-size: var(--fnd-size-body);
+    color: var(--color-text-primary);
+    outline: none;
+  }
+  .bui-table tbody tr:not(:last-child) {
+    border-bottom: 1px solid var(--color-separator-border);
+  }
+  .bui-table tbody tr {
+    transition: background-color 150ms ease;
+  }
+  .bui-table tbody tr:hover {
+    background-color: var(--color-background-primary-hover);
+  }
+  .bui-table.bui-table-sm th,
+  .bui-table.bui-table-sm td {
+    padding: 8px 12px;
+    font-size: var(--fnd-size-small);
+  }
+  .bui-table-scroller {
+    scrollbar-width: none;
+    overscroll-behavior-x: contain;
+  }
+  .bui-table-scroller::-webkit-scrollbar {
+    display: none;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .animate-number-fade,
+    .animate-row-grow-in,
+    .animate-row-slide-in,
+    .animate-row-collapse-out,
+    .animate-row-slide-out,
+    .animate-label-out,
+    .animate-label-in,
+    .animate-bar-rise,
+    .animate-cell-pop,
+    .bui-agent-thinking-comet,
+    .bui-composer-loader-rect {
+      animation: none !important;
+    }
+    .animate-check-draw {
+      animation: none;
+      stroke-dashoffset: 0;
+    }
+    .bui-agent-thinking-label {
+      color: var(--bui-agent-thinking-tone, var(--color-text-secondary));
+      background-image: none;
+      animation: none;
+    }
+    .bui-agent-thinking-star {
+      animation: none;
+      transform: none;
+      opacity: 0.7;
+    }
+    .bui-skeleton::after {
+      display: none;
+    }
+    .bui-skeleton {
+      animation: bui-skeleton-pulse 2s ease-in-out infinite;
+    }
+  }
+}

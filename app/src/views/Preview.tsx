@@ -1,4 +1,4 @@
-import { Eye, X } from 'lucide-react';
+import { RiCloseLine, RiEyeLine } from '@remixicon/react';
 
 import { type PreviewSpec, type TaskRow } from '../bridge.js';
 import { TechnicalInfo } from './analysis/TechnicalInfo.js';
@@ -28,7 +28,7 @@ export function PreviewBar({
 }) {
   return (
     <div className="fnd-taskbar">
-      <Eye size={13} strokeWidth={1.5} aria-hidden />
+      <RiEyeLine size={13} aria-hidden />
       <span className="fnd-title">表格预览</span>
       <span className="fnd-taskbar__sep">/</span>
       <span className="fnd-muted">{task?.title ?? '当前任务'}</span>
@@ -41,7 +41,7 @@ export function PreviewBar({
       </span>
       <span className="fnd-taskbar__spacer" />
       <button type="button" className="fnd-start" onClick={onClose}>
-        <X size={13} strokeWidth={1.5} aria-hidden />
+        <RiCloseLine size={13} aria-hidden />
         关闭预览
       </button>
     </div>

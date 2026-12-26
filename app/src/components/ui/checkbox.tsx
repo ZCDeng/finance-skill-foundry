@@ -1,29 +1,71 @@
-import type { ComponentProps } from 'react';
-import { CheckIcon } from 'lucide-react';
-import { Checkbox as CheckboxPrimitive } from 'radix-ui';
+import { useState, type ComponentProps } from 'react';
+import { CheckboxGlyph } from '@/components/boardui/base/checkbox/checkbox-glyph.js';
+import { cx } from '@/utils/cx.js';
 
-import { cn } from '@/lib/utils.js';
+export type CheckedState = boolean | 'indeterminate';
 
-function Checkbox({ className, ...props }: ComponentProps<typeof CheckboxPrimitive.Root>) {
+export interface CheckboxProps extends Omit<ComponentProps<'button'>, 'onChange' | 'defaultChecked'> {
+  checked?: CheckedState;
+  defaultChecked?: CheckedState;
+  onCheckedChange?: (checked: boolean) => void;
+}
+
+/**
+ * BoardUI animated checkbox (`CheckboxGlyph` + `check-draw` stroke + accent gradient)
+ * exposed as a native button[role="checkbox"] so wrapping `<label><Checkbox />text</label>`
+ * works identically in browsers and jsdom.
+ */
+function Checkbox({
+  className,
+  checked,
+  defaultChecked = false,
+  onCheckedChange,
+  disabled,
+  onClick,
+  ...props
+}: CheckboxProps) {
+  const [uncontrolled, setUncontrolled] = useState<CheckedState>(defaultChecked);
+  const current = checked ?? uncontrolled;
+  const isSelected = current === true;
+  const isIndeterminate = current === 'indeterminate';
+  const [hovered, setHovered] = useState(false);
+
   return (
-    <CheckboxPrimitive.Root
+    <button
+      type="button"
+      role="checkbox"
       data-slot="checkbox"
-      className={cn(
-        'peer inline-grid size-4 shrink-0 place-content-center cursor-pointer',
-        'rounded-[4px] border border-[var(--fnd-line-hover)] bg-[var(--fnd-surface)] text-primary-foreground',
-        'transition-[border-color,background-color] duration-(--fnd-duration) ease-(--fnd-easing)',
-        'data-[state=checked]:border-primary data-[state=checked]:bg-primary',
-        'aria-invalid:border-[var(--fnd-warning-line)]',
-        'focus-visible:outline-1 focus-visible:outline-offset-1 focus-visible:outline-[var(--fnd-focus)]',
-        'disabled:cursor-default disabled:opacity-45',
+      data-state={isIndeterminate ? 'indeterminate' : isSelected ? 'checked' : 'unchecked'}
+      aria-checked={isIndeterminate ? 'mixed' : isSelected}
+      disabled={disabled}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onClick={(event) => {
+        onClick?.(event);
+        if (event.defaultPrevented || disabled) return;
+        const next = !isSelected;
+        if (checked === undefined) setUncontrolled(next);
+        onCheckedChange?.(next);
+      }}
+      className={cx(
+        'peer inline-flex size-4 shrink-0 cursor-pointer items-center justify-center rounded-[5px] border-0 bg-transparent p-0',
+        'outline-none focus-visible:ring-2 focus-visible:ring-offset-1 focus-visible:ring-border-focus-ring',
+        'disabled:cursor-not-allowed disabled:opacity-50',
         className,
       )}
       {...props}
     >
-      <CheckboxPrimitive.Indicator data-slot="checkbox-indicator" className="grid place-content-center text-current">
-        <CheckIcon className="size-3.5" strokeWidth={2} aria-hidden />
-      </CheckboxPrimitive.Indicator>
-    </CheckboxPrimitive.Root>
+      <CheckboxGlyph
+        size="sm"
+        state={{
+          isSelected,
+          isIndeterminate,
+          isDisabled: Boolean(disabled),
+          isHovered: hovered,
+          isFocusVisible: false,
+        }}
+      />
+    </button>
   );
 }
 
