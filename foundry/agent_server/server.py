@@ -21,6 +21,11 @@ from .protocol import PublicReply, answer_input, encode_event
 SEATS = {"analysis": "analysis", "period": "period", "followup": "f3", "author": "author"}
 
 
+def provider_identity(config) -> str:
+    base = (config.get("baseUrl") or "").strip().rstrip("/")
+    return f"{config.get('providerId') or ''}:{config.get('type') or ''}:{base}"
+
+
 def build_agent(root, session, seat, workspace, config, steering, state, slots=None):
     from foundry.tool_contracts import tools_for_seat
     from .agent import create_agent
@@ -32,7 +37,7 @@ def build_agent(root, session, seat, workspace, config, steering, state, slots=N
 
     def make_model():
         model = install_token_counter(build_model(config))
-        model.foundry_provider = config.get("providerId") or (config["type"], config.get("baseUrl"))
+        model.foundry_provider = provider_identity(config)
         return model
 
     mode = roster_mode(seat, config["contextWindow"])
@@ -122,7 +127,7 @@ class Conversations:
             slots = capabilities["totalSlots"] or slots
         if slots:
             return self.endpoints.setdefault(endpoint.base_url, InferenceSlots(slots))
-        return None
+        return self.endpoints.get(endpoint.base_url)
 
     async def create(self, request):
         return web.json_response(await asyncio.to_thread(register, self.root, await request.json()))
