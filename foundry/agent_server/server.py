@@ -175,14 +175,36 @@ class Conversations:
             self.active.pop(sid, None)
 
     async def stream(self, response, ctx, seat, path, saved, data, steering):
+        disconnected = False
+
+        async def send(frame):
+            nonlocal disconnected
+            if disconnected:
+                return
+            try:
+                await response.write(frame)
+            except ConnectionError:
+                disconnected = True
+                raise
+
         async def emit(event):
+            frame = encode_event(event)
             saved["events"].append(event)
-            await response.write(encode_event(event))
+            await send(frame)
+
+        def abort_state(current_agent):
+            if current_agent is not None:
+                from agentscope.agent import Agent
+
+                list(Agent.interrupt_reply(current_agent.state, getattr(current_agent, "name", seat)))
+                saved["pending"] = []
+                saved["state"] = current_agent.state.model_dump(mode="json")
 
         reply = PublicReply()
         acquired = None
+        agent = None
         try:
-            await response.write(encode_event({"type": "start"}))
+            await send(encode_event({"type": "start"}))
             config = data["model"]
             from agentscope.message import UserMsg
             from agentscope.state import AgentState
@@ -208,18 +230,29 @@ class Conversations:
                     await emit(event)
             saved["pending"] = reply.pending
             saved["state"] = agent.state.model_dump(mode="json")
-        except (asyncio.CancelledError, ConnectionResetError):
-            await emit({"type": "stopped"})
+        except (asyncio.CancelledError, ConnectionError):
+            abort_state(agent)
+            try:
+                await emit({"type": "stopped"})
+            except ConnectionError:
+                pass
         except Exception as exc:
+            abort_state(agent)
             # Provider exceptions may contain a request including credentials.
-            await emit({"type": "error", "code": type(exc).__name__,
-                        "message": "回复未完成，请检查模型配置与任务状态"})
+            try:
+                await emit({"type": "error", "code": type(exc).__name__,
+                            "message": "回复未完成，请检查模型配置与任务状态"})
+            except ConnectionError:
+                pass
         finally:
             if acquired:
                 await acquired.leave()
             if path.parent.is_dir():
                 await asyncio.to_thread(write_json_atomic, path, saved)
-        await response.write(encode_event({"type": "end", "pending": len(saved["pending"])}))
+        try:
+            await send(encode_event({"type": "end", "pending": len(saved["pending"])}))
+        except ConnectionError:
+            pass
 
 
 def create_app(root: Path, token: str):
