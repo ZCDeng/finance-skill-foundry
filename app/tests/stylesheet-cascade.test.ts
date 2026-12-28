@@ -83,8 +83,7 @@ function rules(css: string): [string, string][] {
 
 describe('disclosures (DESIGN.md 折叠段落)', () => {
   it('no longer has --fnd-disclosure', () => {
-    const compact = fileURLToPath(new URL('../harness-client/compact.css', import.meta.url));
-    const holders = [...sheets(SRC), compact].filter((path) => readFileSync(path, 'utf8').includes('--fnd-disclosure'));
+    const holders = sheets(SRC).filter((path) => readFileSync(path, 'utf8').includes('--fnd-disclosure'));
     expect(holders).toEqual([]);
   });
 

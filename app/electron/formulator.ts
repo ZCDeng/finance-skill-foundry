@@ -1,7 +1,7 @@
 import type { BrowserWindow } from 'electron';
 
 import { type Binding, type FoundryEnv, runFoundryJson, runFoundry } from './foundry.js';
-import { Pane } from './harness/pane.js';
+import { Pane } from './formulator-pane.js';
 
 /**
  * Data Formulator, as a leased reader on one locked window (KTD3).

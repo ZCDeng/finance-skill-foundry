@@ -12,7 +12,6 @@ import {
   normalizeHex,
   rampForAccent,
 } from '../src/components/boardui/theme/accent.js';
-import { DSH_DARK_ATTRIBUTE, harnessAccentSkin } from '../electron/harness/skin.js';
 
 afterEach(() => {
   applyAccentPreference(DEFAULT_ACCENT_HUE);
@@ -66,20 +65,5 @@ describe('BoardUI accent engine', () => {
     } finally {
       window.removeEventListener(ACCENT_CHANGE_EVENT, listener);
     }
-  });
-
-  it('builds dynamic DSH embedded harness accent overrides for presets and custom hex only', () => {
-    expect(harnessAccentSkin('blue')).toBe('');
-    expect(harnessAccentSkin('')).toBe('');
-    expect(harnessAccentSkin('invalid')).toBe('');
-
-    const goldCss = harnessAccentSkin('fa-gold');
-    expect(goldCss).toContain('--foundry-native-selected:#74541f');
-    expect(goldCss).toContain(`body[${DSH_DARK_ATTRIBUTE}]`);
-    expect(goldCss).toContain('--foundry-native-selected:#e2c180');
-
-    const customCss = harnessAccentSkin('#112233');
-    expect(customCss).toContain('--foundry-native-selected:#112233');
-    expect(customCss).toContain('--foundry-native-focus:#112233');
   });
 });
