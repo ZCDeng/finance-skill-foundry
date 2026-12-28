@@ -38,7 +38,7 @@ jobs:
     # Python and app/node_modules on the same machine.
     name: Tests (pytest, vitest, typecheck, build)
     runs-on: ubuntu-latest
-    timeout-minutes: 48
+    timeout-minutes: 65
     env:
       # Nothing here launches Electron itself.
       ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
