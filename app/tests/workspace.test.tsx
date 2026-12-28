@@ -70,7 +70,9 @@ describe('one task workspace', () => {
     const separator = screen.getByRole('separator', { name: '调整对话宽度' });
     const before = Number(separator.getAttribute('aria-valuenow'));
     fireEvent.keyDown(separator, { key: 'ArrowRight' });
-    expect(Number(separator.getAttribute('aria-valuenow'))).toBeGreaterThan(before);
+    expect(Number(separator.getAttribute('aria-valuenow'))).toBeLessThan(before);
+    fireEvent.keyDown(separator, { key: 'ArrowLeft' });
+    expect(Number(separator.getAttribute('aria-valuenow'))).toBe(before);
     fireEvent.keyDown(separator, { key: 'Home' });
     expect(separator.getAttribute('aria-valuenow')).toBe('400');
   });

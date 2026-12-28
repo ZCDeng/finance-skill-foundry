@@ -1088,13 +1088,15 @@ describe('looking at a workbook without leaving the window', () => {
     expect(closed).toBe(1);
   });
 
-  it('allows native views to cover the column when requested', async () => {
+  it('keeps workbook previews in React and reserves native cover for Formulator', async () => {
     const { Shell } = await import('../src/components/Shell.js');
-    const { container } = render(
+    const { container, rerender } = render(
       <Shell screen="deliverables" onScreen={() => {}} covered>
         <p>x</p>
       </Shell>,
     );
+    expect(container.querySelector('.fnd-shell')?.getAttribute('data-embedded')).toBe('no');
+    rerender(<Shell screen="formulator" onScreen={() => {}}><p>x</p></Shell>);
     expect(container.querySelector('.fnd-shell')?.getAttribute('data-embedded')).toBe('yes');
   });
 });

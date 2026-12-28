@@ -33,6 +33,7 @@ export class AgentHost {
         'agent-serve', '--var', this.options.varRoot, '--host', '127.0.0.1', '--port', '0',
       ], {env, stdio: ['ignore', 'pipe', 'ignore']});
       this.child = child;
+      let ready = false;
       const timer = setTimeout(() => {
         child.kill();
         reject(new Error('对话服务启动超时。'));
@@ -49,6 +50,7 @@ export class AgentHost {
           void client.stream<{parent: string; record: AgentEvent}>('children', undefined, ({parent, record}) => {
             if (this.opened.has(parent)) this.options.publish(parent, record);
           }).catch(() => { /* Persisted child events are reloaded on reconnect. */ });
+          ready = true;
           resolve(client);
         } catch { /* The CLI can emit startup diagnostics before the handshake. */ }
       });
@@ -58,7 +60,7 @@ export class AgentHost {
         if (this.child === child) {
           this.connection = undefined;
           this.child = undefined;
-          this.options.onExit();
+          if (ready) this.options.onExit();
         }
         reject(new Error('本地对话服务已退出。'));
       });

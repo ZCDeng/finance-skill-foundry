@@ -4,6 +4,7 @@ import { RiCheckLine, RiFolderOpenLine, RiPaletteLine, RiSettings4Line, RiUserAd
 import { bridge, type AccentPreference, type Preferences } from '../bridge.js';
 import { FEATURED_ACCENTS } from '../components/boardui/theme/accent.js';
 import { usePreferences } from '../components/Preferences.js';
+import { DisclosureSummary } from '../components/Disclosure.js';
 import { ThemeSwitch } from '../components/ThemeSwitch.js';
 import { Button } from '../components/ui/button.js';
 import { Input } from '../components/ui/input.js';
@@ -353,7 +354,7 @@ function ModelSettings({onWorkspace}: {onWorkspace(): void}) {
       <datalist id="foundry-models">{found.map(name => <option key={name} value={name}/>)}</datalist>
       <Row label="上下文窗口" note="32K 起按阶段加载工具，64K 起开放完整分析。">{id => <Input id={id} type="number" min={1} value={row.contextWindow} onChange={e => update({contextWindow:Number(e.target.value)})}/>}</Row>
       <Row label="支持推理">{id => <Switch id={id} checked={row.supportsThinking} onCheckedChange={on=>update({supportsThinking:on})}/>}</Row>
-      <details><summary className="px-4 py-2 cursor-pointer">高级协议设置</summary>
+      <details><DisclosureSummary>高级协议设置</DisclosureSummary>
         <Row label="自定义请求头" note="留空保留，输入 {} 清空。">{id => <Input id={id} type="password" autoComplete="off" value={headers} onChange={e=>setHeaders(e.target.value)}/>}</Row>
         <Row label="输出上限字段">{id => <NativeSelect id={id} value={String(edit.compat.maxTokensField ?? 'max_tokens')} onChange={e=>change({compat:{...edit.compat,maxTokensField:e.target.value}})}>
           <option>max_tokens</option><option>max_completion_tokens</option>

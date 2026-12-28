@@ -54,11 +54,10 @@ describe('where the runtime is', () => {
     expect(availableMethodSkillDir(HERE)).toBe(methodSkillDir(HERE));
   });
 
-  it('names the method skill root to the harness when it is available', () => {
-    const main = read('../electron/main.ts');
-    expect(main).toContain('const bundledSkillDir = availableMethodSkillDir(here)');
-    expect(main).toContain('bundledSkillDir: bundledSkillDir ?? undefined');
-    expect(main).toContain('bundled method skills unavailable');
+  it('loads methods from the frozen kit and never scans the user skill directory', () => {
+    const builtins = read('../../foundry/agent_server/builtins.py');
+    expect(builtins).toContain('LocalSkillLoader(str(method_root()), scan_subdir=True)');
+    expect(builtins).not.toContain('Path.home()');
   });
 
   it('looks for the staged copy inside the runtime tree', () => {
@@ -82,9 +81,10 @@ describe('where the frozen CLI is', () => {
     // everyday case for pointing a dev run at a checkout's virtualenv. Worth
     // knowing it shadows the bundled binary rather than being ignored.
     const main = read('../electron/main.ts');
-    const order = main.slice(main.indexOf('function foundryBin('));
+    const order = main.slice(main.indexOf('function nameFoundry('));
     expect(order.indexOf('process.env.FOUNDRY_BIN')).toBeLessThan(order.indexOf('packedFoundryBin'));
-    expect(order.indexOf('packedFoundryBin')).toBeLessThan(order.indexOf("'foundry'"));
+    expect(order).toContain('if (here.packaged || existsSync(packed)) process.env.FOUNDRY_BIN = packed');
+    expect(read('../electron/agent/host.ts')).toContain("process.env.FOUNDRY_BIN ?? 'foundry'");
   });
 
   it('names it on this process, so the window itself can reach the store', () => {
