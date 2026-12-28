@@ -65,6 +65,20 @@ describe('a figure\'s source', () => {
     expect(info.references?.[0].focus_range).toBe('C10');
   });
 
+  it('limits native links to the clicked column when the result has per-column evidence', () => {
+    const book = { ...pack, source_hash: 'c'.repeat(64), source_file: 'source.xlsx' };
+    const ref = (address: string) => ({ source_locator: {
+      dataset_id: book.id, source_hash: book.source_hash, sheet: '费用', excel_range: `费用!${address}`,
+    } });
+    const result = { source_rows: [ref('D2'), ref('D3'), ref('D18')], source: '费用!D2',
+      evidence: { revenue: [ref('D2')], expense: [ref('D18')], cost: [] } };
+    const links = (part: string) => figureSource({ ...context(), datasets: [book] }, result,
+      { metric: '华东', part, value: '20' }).references?.map((link) => link.focus_range);
+    expect(links('费用')).toEqual(['D18']);
+    expect(links('expense')).toEqual(['D18']);
+    expect(links('成本')).toEqual([]);
+  });
+
   it('says the figure waits to be recalculated once a file it read is replaced', () => {
     expect(runIsStale(context([pack.id]))).toBe(true);
     const info = figureSource(context([pack.id]), row, { metric: '收入', part: '实际', value: '1,234.50' });
