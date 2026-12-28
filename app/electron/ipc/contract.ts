@@ -11,6 +11,11 @@
  * check is about bounds and control characters rather than quoting.
  */
 export const CHANNELS = {
+  providersList: 'providers:list',
+  providerSave: 'providers:save',
+  providerDelete: 'providers:delete',
+  providerDiscoverModels: 'providers:discover',
+  providerPreflight: 'providers:preflight',
   reportImport: 'report:import',
   reportSource: 'report:source',
   reportPreview: 'report:preview',

@@ -11,6 +11,11 @@ import { contextBridge, ipcRenderer } from 'electron';
  * the suite instead of failing at runtime in a packaged build.
  */
 const api = {
+  providersList: () => ipcRenderer.invoke('providers:list'),
+  providerSave: (input: unknown) => ipcRenderer.invoke('providers:save', input),
+  providerDelete: (id: string) => ipcRenderer.invoke('providers:delete', id),
+  providerDiscoverModels: (id: string, model: string) => ipcRenderer.invoke('providers:discover', id, model),
+  providerPreflight: (id: string, model: string) => ipcRenderer.invoke('providers:preflight', id, model),
   reportImport: (task: string, options?: unknown) => ipcRenderer.invoke('report:import', task, options),
   reportSource: (task: string, sourceId: string) => ipcRenderer.invoke('report:source', task, sourceId),
   reportPreview: (task: string, document: unknown, title: string) => ipcRenderer.invoke('report:preview', task, document, title),

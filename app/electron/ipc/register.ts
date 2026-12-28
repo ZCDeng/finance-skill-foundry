@@ -1,4 +1,5 @@
-import { type BrowserWindow, type OpenDialogOptions, app, ipcMain, shell, dialog } from 'electron';
+import { providerOperation, providerStore, type Capabilities } from '../credentials.js';
+import { type BrowserWindow, type OpenDialogOptions, app, ipcMain, shell, dialog, safeStorage } from 'electron';
 
 import type { Binding } from '../foundry.js';
 import { FoundryFailure, FoundryRefusal, REFUSED, runFoundry } from '../foundry.js';
@@ -152,6 +153,17 @@ export function registerIpc(
     if (!['active', 'archived', 'trashed', 'all'].includes(value)) throw new Error(`unknown task lifecycle: ${value}`);
     return value as 'active' | 'archived' | 'trashed' | 'all';
   };
+  const folder = () => panes?.userData() ?? app.getPath('userData');
+  let store: ReturnType<typeof providerStore> | undefined;
+  const providers = () => store ??= providerStore(folder(), safeStorage);
+  const check = async (id: string, model: string) =>
+    providerOperation<Capabilities>(folder(), 'preflight', await providers().resolve(id, model));
+  ipcMain.handle(CHANNELS.providersList, () => answer(() => providers().list()));
+  ipcMain.handle(CHANNELS.providerSave, (_event, input) => answer(() => providers().save(input)));
+  ipcMain.handle(CHANNELS.providerDelete, (_event, id) => answer(() => providers().delete(id)));
+  ipcMain.handle(CHANNELS.providerPreflight, (_event, id, model) => answer(() => check(id, model)));
+  ipcMain.handle(CHANNELS.providerDiscoverModels, (_event, id, model) =>
+    answer(async () => (await check(id, model)).models));
   ipcMain.handle(CHANNELS.tasks, (_event, lifecycle: unknown) => answer(() => listTasks(binding, undefined, taskLifecycle(lifecycle))));
 
   ipcMain.handle(CHANNELS.task, (_event, task: unknown) =>

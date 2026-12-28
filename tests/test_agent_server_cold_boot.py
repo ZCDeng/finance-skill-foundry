@@ -115,3 +115,58 @@ def test_loopback_agent(tmp_path):
             assert "测试开始" in json.dumps(requests[-1], ensure_ascii=False)
 
     asyncio.run(run())
+
+
+def test_legacy_provider_operation_uses_only_supplied_profile(tmp_path):
+    data = {"settings": """
+agent-default-model:
+  provider: deepseek-official
+  model: test
+llm-pi-ai:
+  providers:
+    kimi-coding:
+      apiKeyEnv: OTHER_KEY
+      models:
+        - {id: k3, contextWindow: 131072}
+""", "credentials": "refs: {DEEPSEEK_API_KEY: first, OTHER_KEY: second}"}
+    cmd = [sys.executable, "-m", "foundry.cli", "agent-serve", "--var", str(tmp_path),
+           "--provider-operation", "import"]
+    result = subprocess.run(cmd, text=True, input=json.dumps(data), capture_output=True, check=True)
+    routes = json.loads(result.stdout)
+    assert routes["selected"] == {"provider": "deepseek-official", "model": "test"}
+    assert {p["id"]: p["apiKey"] for p in routes["providers"]} == {
+        "deepseek-official": "first", "kimi-coding": "second",
+    }
+    assert routes["providers"][0]["models"][0]["contextWindow"] == 131072
+    assert not result.stderr
+
+
+def test_grouped_tool_budget_and_switch():
+    from agentscope.tool import FunctionTool, Toolkit
+    from foundry.agent_server.tool_groups import ToolPages, schema_cost, roster_mode
+    import pytest
+
+    with pytest.raises(ValueError):
+        roster_mode("analysis", 32767)
+    assert roster_mode("period", 8192) == "narrow"
+    assert roster_mode("analysis", 32768) == "grouped"
+    assert roster_mode("analysis", 65536) == "full"
+
+    async def run():
+        def query():
+            """Read task facts."""
+        tools = [FunctionTool(query, name=f"tool_{i}", description="查询账套数据" * 300)
+                 for i in range(25)]
+        stages = {t.name: ("intake" if i == 0 else "compute") for i, t in enumerate(tools)}
+        pages = ToolPages(tools, stages)
+        pages.toolkit = Toolkit(pages.initial())
+        assert len(pages.pages["compute"]) > 1
+        seen = set()
+        for stage, group in pages.pages.items():
+            for index in range(1, len(group) + 1):
+                await pages.switch_tool_group(stage, index)
+                schemas = await pages.toolkit.get_tool_schemas()
+                assert schema_cost(schemas) < 12000
+                seen.update(s["function"]["name"] for s in schemas)
+        assert seen == {"switch_tool_group", *(tool.name for tool in tools)}
+    asyncio.run(run())

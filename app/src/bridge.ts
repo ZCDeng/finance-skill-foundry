@@ -415,7 +415,13 @@ export interface HarnessStatus {
   origin: string | null;
 }
 
+import type { Catalogue, Capabilities, ProviderInput } from '../electron/credentials';
 export interface Bridge {
+  providersList?(): Promise<Answer<Catalogue>>;
+  providerSave?(input: ProviderInput): Promise<Answer<Catalogue>>;
+  providerDelete?(id: string): Promise<Answer<Catalogue>>;
+  providerDiscoverModels?(id: string, model: string): Promise<Answer<string[]>>;
+  providerPreflight?(id: string, model: string): Promise<Answer<Capabilities>>;
   reportImport?(task: string, options?: import('../electron/reports/model').ReportImportOptions): Promise<Answer<import('../electron/reports/model').ReportImportResult>>;
   reportSource?(task: string, sourceId: string): Promise<Answer<{ source: import('../electron/reports/model').ReportSource; data_base64: string }>>;
   reportPreview?(task: string, document: import('../electron/reports/model').ReportDocument, title: string): Promise<Answer<{ html: string }>>;
