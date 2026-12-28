@@ -76,7 +76,7 @@ export function conversion<T>(operation: string, payload: unknown, signal: Abort
 let font: Promise<string> | undefined;
 export async function fontData(): Promise<string> {
   font ??= (async () => {
-    const candidates = [path.join(process.resourcesPath, 'dsh/assets/fonts/NotoSansSC-variable.woff2'),
+    const candidates = [path.join(process.resourcesPath, 'fonts/NotoSansSC-variable.woff2'),
       path.join(app.getAppPath(), 'src/assets/fonts/noto-sans-sc/NotoSansSC-variable.woff2')];
     for (const candidate of candidates) {
       try { return `data:font/woff2;base64,${(await readFile(candidate)).toString('base64')}`; } catch { /* Try the development font after packaged location. */ }

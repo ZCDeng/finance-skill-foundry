@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from contextlib import contextmanager
+from contextvars import ContextVar
 import hashlib
 import json
 from pathlib import Path
@@ -22,8 +24,25 @@ METHOD_RESOURCE_NAMES = (
 METHOD_ENTRY_IDS = BUNDLED_IDS + BUNDLED_PACKS
 
 
+_evaluation_methods: ContextVar[Path | None] = ContextVar("evaluation_methods", default=None)
+
+
+@contextmanager
+def evaluation_methods(executable: Path, selected: Path):
+    """The isolated observer may select only its own or the frozen CLI's method tree."""
+    path = selected.resolve(strict=True)
+    bundled = executable.resolve().parent / "_internal" / "foundry" / "resources" / "method"
+    if path != resource_dir("method").resolve() and path != bundled:
+        raise ValueError("unexpected method tree")
+    token = _evaluation_methods.set(path)
+    try:
+        yield
+    finally:
+        _evaluation_methods.reset(token)
+
+
 def method_root() -> Path:
-    return resource_dir("method")
+    return _evaluation_methods.get() or resource_dir("method")
 
 
 def bundled_skill_dirs() -> dict[str, Path]:

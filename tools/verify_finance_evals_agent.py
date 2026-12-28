@@ -153,7 +153,9 @@ class Observation(MiddlewareBase):
         identity = {"session_id": self.session, "call_id": tool.id, "name": tool.name}
         if tool.id in self.calls or len(self.calls) >= self.deadline["max_tool_turns"]:
             reason = "duplicate_call" if tool.id in self.calls else "tool_limit"
-            self.row["error"] = reason
+            self.row["error"] = (f"tool turn limit exceeded: {self.deadline['max_tool_turns']}"
+                                 if reason == "tool_limit" else reason)
+            self.row["completed"] = False
             self.mark("admission_rejected", requested_phase="tool_admission", reason=reason, **identity)
             self.save()
             raise ValueError(reason)
@@ -312,6 +314,13 @@ def checkpoint(path, row):
 
 
 async def observe(payload):
+    from foundry.method_skills import evaluation_methods
+
+    with evaluation_methods(Path(payload["foundry"]), Path(payload["methodRoot"])):
+        return await _observe(payload)
+
+
+async def _observe(payload):
     path = Path(payload["report"])
     var = path.parent / "var"
     config, cases = payload["model"], payload["cases"]
@@ -352,7 +361,7 @@ async def observe(payload):
         for item in cases:
             if item.get("explicit"):
                 continue
-            observer = Observation(item, report["model"], payload["timeoutSeconds"], payload["maxToolTurns"], save_active)
+            observer = Observation(item, report["model"], payload["timeoutSeconds"], payload.get("maxToolTurns", 80), save_active)
             await observer.execute(item, config, var)
             if observer.deadline["exceeded"]:
                 # Cancellation may leave a thread or tool descendant alive. The

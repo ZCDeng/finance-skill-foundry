@@ -52,9 +52,8 @@ def test_packaged_resources_mirror_canonical_inputs() -> None:
         assert _files(packaged) == _files(canonical), rel
 
 
-def test_desktop_and_wheel_no_longer_install_a_workbook_gateway() -> None:
-    for root in (ROOT, RESOURCE_ROOT):
-        assert "dsh-univer-office" not in (root / "dsh-plugin/package.json").read_text(encoding="utf-8")
+def test_wheel_carries_native_tool_contracts():
+    assert (RESOURCE_ROOT / "tool_contracts" / "seat_rosters.json").is_file()
 
 
 def test_package_data_globs_ship_every_resource_file() -> None:

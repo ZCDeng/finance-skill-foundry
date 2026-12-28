@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Live app-bound acceptance for completion save recovery.
 
-Creates a synthetic FA Foundry task and drives the real DSH web/runtime toolhost
+Creates a synthetic FA Foundry task and drives the frozen AgentScope service
 with a deterministic local LLM adapter. The model first calls
 save_explanation_draft with an invalid calculation claim, then corrects the claim
 in the same user request. Evidence is written as JSON for external review.
@@ -12,7 +12,6 @@ import argparse
 import hashlib
 import json
 import os
-import shutil
 import subprocess
 import sys
 import time
@@ -20,7 +19,7 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
-PUBLIC = Path("/Users/zcdeng/Documents/FA-Foundry-修复验收-20260923/save-recovery-live.json")
+PUBLIC = ROOT / "build" / "save-recovery-live.json"
 SESSION_ID = "save-recovery-live-runtime"
 
 
@@ -48,162 +47,15 @@ def sha256_file(path: Path) -> str | None:
         return None
 
 
-def command_output(argv: list[str], timeout: float = 10) -> dict[str, Any]:
-    try:
-        proc = subprocess.run(argv, check=False, text=True, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout)
-        return {"ok": proc.returncode == 0, "returncode": proc.returncode, "output": proc.stdout.strip()[:2000]}
-    except Exception as exc:  # provenance only; do not hide the main acceptance result
-        return {"ok": False, "error": type(exc).__name__, "message": str(exc)}
-
-
-def package_version(package_root: Path) -> str | None:
-    package_json = package_root / "package.json"
-    if not package_json.is_file():
-        return None
-    try:
-        data = json.loads(package_json.read_text(encoding="utf-8"))
-    except Exception:
-        return None
-    version = data.get("version")
-    return version if isinstance(version, str) else None
-
-
 def runtime_provenance(foundry_bin: Path) -> dict[str, Any]:
-    dsh_path = DSH_BIN.resolve()
-    dsh_package_root = dsh_path.parents[1] if len(dsh_path.parents) > 1 else dsh_path.parent
-    dsh_scope_root = dsh_path.parents[2] if len(dsh_path.parents) > 2 else dsh_package_root.parent
-    node_path = shutil.which("node")
-    return {
-        "dsh": {
-            "path": str(dsh_path),
-            "sha256": sha256_file(dsh_path),
-            "package_root": str(dsh_package_root),
-            "scope_root": str(dsh_scope_root),
-            "package_version": package_version(dsh_package_root),
-        },
-        "foundry": {
-            "path": str(foundry_bin),
-            "sha256": sha256_file(foundry_bin),
-            "help_probe": command_output([str(foundry_bin), "--help"]),
-        },
-        "node": {
-            "path": node_path,
-            "version_probe": command_output([node_path, "--version"]) if node_path else {"ok": False, "error": "not_found"},
-        },
-    }
+    return {"service": "agent-serve", "path": str(foundry_bin), "sha256": sha256_file(foundry_bin)}
 
 
-def discover_dsh_bin() -> Path:
-    candidates = [
-        os.environ.get("FOUNDRY_DSH_BIN"),
-        "/Applications/FA Foundry.app/Contents/Resources/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js",
-        str(ROOT / "app/release/mac-arm64/FA Foundry.app/Contents/Resources/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js"),
-        str(ROOT / "app/extra/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js"),
-    ]
-    for raw in candidates:
-        if raw and Path(raw).is_file():
-            return Path(raw)
-    raise SystemExit("No installed DSH bin found; set FOUNDRY_DSH_BIN")
-
-
-DSH_BIN = discover_dsh_bin()
-os.environ["FOUNDRY_DSH_BIN"] = str(DSH_BIN)
-sys.path.insert(0, str(ROOT / "tests"))
+sys.path.insert(0, str(ROOT))
 
 from foundry.analysis import AnalysisStore  # noqa: E402
 from foundry.finance_service import FinanceStore  # noqa: E402
-from foundry.harness import install_presets  # noqa: E402
 from foundry.task import TaskStore  # noqa: E402
-from test_real_load import WEB_SETTLE_SECONDS, _dsh_args, _prepare, _probe_package  # noqa: E402
-
-
-PROBE = r"""
-export const name = 'foundry-save-recovery-live-probe';
-export const inject = ['tools', 'agentPresets', 'llm', 'agents'];
-export function apply(ctx) {
-  (async () => {
-    const { LlmAdapter, createUserMessage } = await import(process.env.FOUNDRY_LLM_MODULE);
-    const report = {streams: [], toolResults: [], cancels: [], events: [], messages: []};
-    let streams = 0;
-    const baseSpec = () => ({
-      title: '利润说明',
-      body: `利润为 ${process.env.FOUNDRY_ACCEPTANCE_GOOD_VALUE} 万元。`,
-      requirements_id: process.env.FOUNDRY_ACCEPTANCE_REQUIREMENT_ID,
-      run_ids: [process.env.FOUNDRY_ACCEPTANCE_RUN_ID],
-      claims: [{
-        basis: 'calculation',
-        run_id: process.env.FOUNDRY_ACCEPTANCE_RUN_ID,
-        row: Number(process.env.FOUNDRY_ACCEPTANCE_ROW),
-        column: process.env.FOUNDRY_ACCEPTANCE_COLUMN,
-        value: process.env.FOUNDRY_ACCEPTANCE_GOOD_VALUE,
-      }],
-    });
-    ctx.llm.registerAdapter(['foundry-save-recovery-live-fixture'], new class extends LlmAdapter {
-      async *stream(options) {
-        options.signal?.throwIfAborted();
-        report.streams.push({
-          index: streams,
-          hasSaveTool: options.tools.some(tool => tool.name === 'save_explanation_draft'),
-          toolCount: options.tools.length,
-          messageCount: options.messages.length,
-        });
-        let block;
-        if (streams === 0) {
-          const bad = baseSpec();
-          bad.claims[0].value = process.env.FOUNDRY_ACCEPTANCE_BAD_VALUE;
-          bad.body = `利润为 ${process.env.FOUNDRY_ACCEPTANCE_BAD_VALUE} 万元。`;
-          block = {type: 'tool-call', id: 'invalid-claim-call', name: 'save_explanation_draft', arguments: JSON.stringify({spec: bad})};
-        } else if (streams === 1) {
-          block = {type: 'tool-call', id: 'corrected-claim-call', name: 'save_explanation_draft', arguments: JSON.stringify({spec: baseSpec()})};
-        } else {
-          block = {type: 'text', text: 'SAVE_RECOVERY_ACCEPTANCE_DONE'};
-        }
-        streams += 1;
-        yield {type: 'block-start', index: 0, blockType: block.type};
-        yield {type: 'block-end', index: 0, block};
-        yield {type: 'finish', reason: {kind: block.type === 'tool-call' ? 'tool-calls' : 'stop'}};
-      }
-    }());
-    await ctx.agentPresets.standingKeyFor('analysis');
-    const handle = await ctx.agents.create({
-      sessionId: process.env.FOUNDRY_ACCEPTANCE_SESSION_ID,
-      meta: {cwd: process.env.FOUNDRY_TEST_WORKSPACE, agentPreset: 'analysis'},
-      agentOptions: {provider: 'foundry-save-recovery-live-fixture', model: 'deterministic'},
-      setup: async (agentCtx) => {
-        await ctx.agentPresets.mount(agentCtx, 'analysis');
-        const originalCancel = agentCtx.agent.cancel.bind(agentCtx.agent);
-        agentCtx.agent.cancel = (cause, options) => {
-          report.cancels.push({cause, options});
-          return originalCancel(cause, options);
-        };
-        agentCtx.on('tools/result', (exec, result) => {
-          if (exec.agent.id !== process.env.FOUNDRY_ACCEPTANCE_SESSION_ID) return;
-          let value = result.value;
-          if (value && typeof value === 'object' && typeof value.stdout === 'string') {
-            try { value = {...value, stdoutJson: JSON.parse(value.stdout)}; } catch {}
-          }
-          report.toolResults.push({
-            name: exec.name,
-            callId: exec.callId,
-            isError: result.isError === true,
-            value,
-            error: result.error ? {name: result.error.name, message: result.error.message, status: result.error.status, refused: result.error.refused} : null,
-          });
-        });
-      },
-    });
-    try {
-      handle.agent.followup(createUserMessage({content: [{type: 'text', text: 'Run invalid claim then correct it in the same completion operation.'}], source: {kind: 'user'}}));
-      await handle.agent.whenIdle();
-      report.events = handle.agent.session.events;
-      report.messages = handle.agent.session.deriveMessages();
-      process.stdout.write('FOUNDRY_SAVE_RECOVERY_LIVE ' + JSON.stringify(report) + '\n');
-    } finally {
-      await handle.dispose();
-    }
-  })().catch(error => process.stdout.write('FOUNDRY_SAVE_RECOVERY_LIVE_ERROR ' + (error.stack ?? error.message) + '\n'));
-}
-"""
 
 
 def write_json(path: Path, value: Any) -> None:
@@ -283,48 +135,71 @@ def setup_finance_task(var: Path, workspace_root: Path) -> dict[str, Any]:
     return {"task": task, "context": context, "requirement": requirement, "run": run, "row": row, "column": column, "good": good, "bad": bad}
 
 
-def run_dsh(home: Path, var: Path, task, setup: dict[str, Any], log: Path, foundry_bin: Path) -> dict[str, Any]:
-    _prepare(home, _probe_package(home / "save-recovery-probe", PROBE), "web")
-    install_presets(home)
-    argv, env, cwd = _dsh_args(home, "--profile", "web", "--no-open")
-    env.update({
-        "FOUNDRY_VAR": str(var),
-        "FOUNDRY_BIN": str(foundry_bin),
-        "FOUNDRY_LLM_MODULE": (DSH_BIN.resolve().parents[2] / "dsh-llm" / "lib" / "index.js").as_uri(),
-        "FOUNDRY_TEST_WORKSPACE": str(task.root / "analysis"),
-        "FOUNDRY_COMPLETION_MAX_REPAIRS": "1",
-        "FOUNDRY_COMPLETION_TIMEOUT_SECONDS": "300",
-        "FOUNDRY_ACCEPTANCE_SESSION_ID": SESSION_ID,
-        "FOUNDRY_ACCEPTANCE_RUN_ID": setup["run"]["id"],
-        "FOUNDRY_ACCEPTANCE_REQUIREMENT_ID": setup["requirement"]["id"],
-        "FOUNDRY_ACCEPTANCE_ROW": str(setup["row"]),
-        "FOUNDRY_ACCEPTANCE_COLUMN": setup["column"],
-        "FOUNDRY_ACCEPTANCE_GOOD_VALUE": setup["good"],
-        "FOUNDRY_ACCEPTANCE_BAD_VALUE": setup["bad"],
-    })
-    with log.open("wb") as sink:
-        child = subprocess.Popen(argv, stdout=sink, stderr=subprocess.STDOUT, env=env, cwd=cwd)
+def run_agent(home: Path, var: Path, task, setup: dict[str, Any], log: Path, foundry_bin: Path) -> dict[str, Any]:
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+    from threading import Thread
+    from urllib.request import Request, urlopen
+
+    calls = []
+    run_id = setup["run"]["id"]
+
+    class Fixture(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+            tools = [t["function"]["name"] for t in body.get("tools", [])]
+            index = len(calls)
+            calls.append({"index": index, "hasSaveTool": "save_explanation_draft" in tools,
+                          "toolCount": len(tools), "messageCount": len(body["messages"])})
+            delta = {"role": "assistant", "content": "结束"}
+            if index < 2 and calls[-1]["hasSaveTool"]:
+                value = setup["bad" if index == 0 else "good"]
+                spec = {"title": "利润说明", "body": f"利润为 {value} 万元。",
+                        "requirements_id": setup["requirement"]["id"], "run_ids": [run_id],
+                        "claims": [{"basis": "calculation", "run_id": run_id, "value": value,
+                                    "row": setup["row"], "column": setup["column"]}]}
+                call_id = ("invalid-claim-call", "corrected-claim-call")[index]
+                delta = {"role": "assistant", "tool_calls": [{
+                    "index": 0, "id": call_id, "type": "function",
+                    "function": {"name": "save_explanation_draft", "arguments": json.dumps({"spec": spec})},
+                }]}
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.end_headers()
+            for value, reason in [(delta, None), ({}, "tool_calls" if "tool_calls" in delta else "stop")]:
+                message = {"model": "fixture", "id": "fixture", "object": "chat.completion.chunk",
+                           "created": 1, "choices": [{"index": 0, "delta": value, "finish_reason": reason}]}
+                self.wfile.write(("data: " + json.dumps(message) + "\n\n").encode())
+            self.wfile.write(b"data: [DONE]\n\n")
+
+    home.mkdir()
+    with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as fixture, log.open("w") as stderr:
+        thread = Thread(target=fixture.serve_forever, daemon=True)
+        thread.start()
+        env = {"HOME": str(home), "PATH": "/usr/bin:/bin", "LANG": "en_US.UTF-8"}
+        process = subprocess.Popen([foundry_bin, "agent-serve", "--var", var], stdout=subprocess.PIPE,
+                                   stderr=stderr, env=env, text=True)
         try:
-            deadline = time.monotonic() + max(WEB_SETTLE_SECONDS, 60)
-            while time.monotonic() < deadline:
-                output = log.read_text(encoding="utf-8", errors="replace")
-                if "FOUNDRY_SAVE_RECOVERY_LIVE " in output or "FOUNDRY_SAVE_RECOVERY_LIVE_ERROR " in output:
-                    break
-                time.sleep(0.2)
+            handshake = json.loads(process.stdout.readline())
+            url = f"http://127.0.0.1:{handshake['port']}/api/sessions/{SESSION_ID}/turn"
+            config = {"modelId": "fixture", "baseUrl": f"http://127.0.0.1:{fixture.server_port}/v1",
+                      "type": "openai_compatible", "authMode": "none", "contextWindow": 131072}
+            request = Request(url, data=json.dumps({"text": "核实并保存利润说明。", "model": config}).encode(),
+                              headers={"Authorization": "Bearer " + handshake["token"], "Content-Type": "application/json"})
+            with urlopen(request, timeout=90) as response:
+                events = [json.loads(line[6:]) for line in response if line.startswith(b"data: ")]
         finally:
-            child.terminate()
+            process.terminate()
             try:
-                child.wait(timeout=20)
+                process.wait(timeout=8)
             except subprocess.TimeoutExpired:
-                child.kill()
-                child.wait(timeout=10)
-    output = log.read_text(encoding="utf-8", errors="replace")
-    if "FOUNDRY_SAVE_RECOVERY_LIVE_ERROR " in output:
-        raise RuntimeError(output[-12000:])
-    lines = [line for line in output.splitlines() if line.startswith("FOUNDRY_SAVE_RECOVERY_LIVE ")]
-    if not lines:
-        raise RuntimeError(output[-12000:])
-    return json.loads(lines[-1].split(" ", 1)[1])
+                process.kill()
+                process.wait()
+            fixture.shutdown()
+            thread.join()
+    return {"streams": calls, "events": events}
 
 
 def collect_evidence(var: Path, task, report: dict[str, Any], setup: dict[str, Any], log: Path, foundry_bin: Path) -> dict[str, Any]:
@@ -338,26 +213,10 @@ def collect_evidence(var: Path, task, report: dict[str, Any], setup: dict[str, A
         raise RuntimeError("finance-completion-recoveries returned invalid recoveries payload")
     operation = operations[0] if operations else {}
     revisions = operation.get("revisions", [])
-    tool_results = [row for row in report.get("toolResults", []) if row.get("name") == "save_explanation_draft"]
-    slim_tool_results = []
-    for row in tool_results:
-        stdout_json = ((row.get("value") or {}).get("stdoutJson") or {}) if isinstance(row.get("value"), dict) else {}
-        slim_tool_results.append({
-            "name": row.get("name"),
-            "callId": row.get("callId"),
-            "isError": row.get("isError"),
-            "error": row.get("error"),
-            "stdout": {
-                "id": stdout_json.get("id"),
-                "completion_operation_id": stdout_json.get("completion_operation_id"),
-                "completion_operation_revision": stdout_json.get("completion_operation_revision"),
-                "completion_status": (stdout_json.get("completion") or {}).get("status") if isinstance(stdout_json.get("completion"), dict) else None,
-                "operation_status": (stdout_json.get("completion_operation") or {}).get("status") if isinstance(stdout_json.get("completion_operation"), dict) else None,
-            } if stdout_json else None,
-        })
-    first = tool_results[0] if tool_results else {}
-    second = tool_results[1] if len(tool_results) > 1 else {}
-    second_stdout = ((second.get("value") or {}).get("stdoutJson") or {}) if isinstance(second.get("value"), dict) else {}
+    events = report["events"]
+    names = {event["index"]: event["name"] for event in events if event["type"] == "tool"}
+    results = [event for event in events if event["type"] == "result"
+               and names.get(event["index"]) == "save_explanation_draft"]
     no_orphan = {
         "one_operation": len(operations) == 1,
         "two_revisions": len(revisions) == 2,
@@ -369,7 +228,13 @@ def collect_evidence(var: Path, task, report: dict[str, Any], setup: dict[str, A
         "completion_linked_to_second_revision": len(revisions) > 1 and len(completions) == 1 and revisions[1].get("completion_id") == completions[0].get("id"),
         "no_recoveries_after_success": recoveries == [],
     }
-    accepted = all(no_orphan.values()) and bool(first.get("isError")) and second.get("isError") is False
+    # A matching calculation claim is recoverable, but this synthetic JSON
+    # source has no closed workbook evidence. It must not become a final answer.
+    no_orphan["corrected_claim_matches_run"] = bool(drafts and drafts[0]["claims"][0]["verification_status"] == "matches_run")
+    no_orphan["unclosed_requirement_stays_open"] = bool(completions and completions[0]["status"] == "repair_available")
+    no_orphan["no_false_delivery"] = not any(e["type"] in {"error", "delivery"} for e in events)
+    accepted = (all(no_orphan.values()) and [r["state"] for r in results] == ["error", "success"]
+                and len(report["streams"]) == 3 and events[-1]["type"] == "end")
     return {
         "accepted": accepted,
         "generated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -383,9 +248,7 @@ def collect_evidence(var: Path, task, report: dict[str, Any], setup: dict[str, A
             "recoveries_command": "finance-completion-recoveries",
             "recoveries_via_foundry_bin": str(foundry_bin),
         },
-        "dsh_bin": str(DSH_BIN),
         "foundry_bin": str(foundry_bin),
-        "node": shutil.which("node"),
         "runtime_provenance": runtime_provenance(foundry_bin),
         "var": str(var),
         "task_id": task.id,
@@ -409,18 +272,18 @@ def collect_evidence(var: Path, task, report: dict[str, Any], setup: dict[str, A
         ],
         "rejected_receipt": revisions[0].get("error") if revisions else None,
         "retry": {
-            "same_operation": len(revisions) > 1 and revisions[0].get("revision") == 1 and revisions[1].get("revision") == 2 and operation.get("id") == second_stdout.get("completion_operation", {}).get("id"),
+            "same_operation": len(revisions) > 1 and revisions[0].get("revision") == 1 and revisions[1].get("revision") == 2 and len(operations) == 1,
             "first_call_id": revisions[0].get("call_id") if revisions else None,
             "second_call_id": revisions[1].get("call_id") if len(revisions) > 1 else None,
         },
         "newdraft": {
             "id": drafts[0].get("id") if drafts else None,
-            "completion_status": (second_stdout.get("completion") or {}).get("status"),
+            "completion_status": completions[0].get("status") if completions else None,
             "verification_status": (((drafts[0].get("claims") or [{}])[0]).get("verification_status") if drafts else None),
         },
         "no_orphan": no_orphan,
         "recoveries_after_success": recoveries,
-        "tool_results": slim_tool_results,
+        "tool_results": results,
         "streams": report.get("streams", []),
         "cancels": report.get("cancels", []),
         "log": str(log),
@@ -431,7 +294,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--foundry-bin",
-        help=f"Foundry executable for the DSH toolhost to call; defaults to {default_foundry_bin()}",
+        help=f"Foundry executable for the AgentScope service to call; defaults to {default_foundry_bin()}",
     )
     parser.add_argument(
         "--output",
@@ -449,20 +312,19 @@ def main(argv: list[str] | None = None) -> int:
     root = output.parent / f"save-recovery-live-run-{time.time_ns()}"
     root.mkdir(parents=True, exist_ok=False)
     var = root / "var"
-    home = root / "dsh-home"
+    home = root / "agent-home"
     data = root / "data"
     data.mkdir()
     setup = setup_finance_task(var, data)
     task = setup["task"]
-    log = root / "dsh-save-recovery-live.log"
+    log = root / "agent-save-recovery-live.log"
     try:
-        report = run_dsh(home, var, task, setup, log, foundry_bin)
+        report = run_agent(home, var, task, setup, log, foundry_bin)
         evidence = collect_evidence(var, task, report, setup, log, foundry_bin)
     except Exception as exc:
         evidence = {
             "accepted": False,
             "error": str(exc),
-            "dsh_bin": str(DSH_BIN),
             "foundry_bin": str(foundry_bin),
             "runtime_provenance": runtime_provenance(foundry_bin),
             "var": str(var),

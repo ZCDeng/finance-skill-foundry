@@ -16,14 +16,12 @@ from agentscope.message import AssistantMsg, TextBlock, ThinkingBlock, ToolResul
 from agentscope.model import ChatResponse, FinishedReason
 from agentscope.state import AgentState
 from test_agent_terminal_delivery import Script, call, chunk, make_agent, projected, run, tool
-from test_agent_terminal_delivery import contracts as contracts
 from test_finance_professional_protocol import _template_case
 from test_finance_public_check_semantics import ZERO_LIVE
 
 from foundry.agent_server import middlewares as gates
 from foundry.finance_service import FinanceStore
 
-pytestmark = pytest.mark.usefixtures("contracts")
 
 
 def public(events):

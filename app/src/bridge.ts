@@ -593,8 +593,16 @@ export function bridge(): Bridge | null {
   return (globalThis as { foundry?: Bridge }).foundry ?? null;
 }
 
-/** A click on a card in the assistant's answer that the window acts on (electron/harness/cardAction.ts). */
-export type HarnessCardAction = import('../electron/harness/cardAction').CardAction;
+export type PinnedCard = {
+  kind: 'figure' | 'rank' | 'bridge' | 'goal' | 'sensitivity';
+  title: string;
+  run_id: string;
+  select: {match: Record<string, string>} & Record<string, unknown>;
+};
+export type HarnessCardAction =
+  | {action: 'open'; taskId: string; kind: 'analysis'; runId: string; analysisId: string | null}
+  | {action: 'open'; taskId: string; kind: 'collection'; runId: string}
+  | {action: 'pin'; taskId: string; card: PinnedCard};
 export type WaitKind = import('../electron/ipc/contract').WaitKind;
 export type WaitOutcome = import('../electron/ipc/contract').WaitOutcome;
 /** One user wait as the timing log takes it: what, how it ended, and two durations. */

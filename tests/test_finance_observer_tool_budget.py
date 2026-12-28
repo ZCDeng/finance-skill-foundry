@@ -1,7 +1,18 @@
 """An unconfigured legacy evaluator still obeys the frozen 80-tool ceiling."""
 import pytest
 
-from test_verify_finance_evals_observer import run_observer
+from test_verify_finance_evals_observer import observation, invoke
+
+
+def run_observer(tmp_path, tool_attempts, tool_limit=None):
+    trace = observation() if tool_limit is None else observation(limit=tool_limit)
+    for i in range(tool_attempts):
+        try:
+            invoke(trace, f"query_{i}", {}, "{}")
+        except ValueError as error:
+            assert str(error) == "tool_limit"
+            break
+    return {"cases": [trace.row]}
 
 
 @pytest.mark.parametrize('configured_limit', [None, 80, 2])

@@ -373,8 +373,8 @@ def _readable(data: dict) -> dict | None:
 def _receipt(data: dict, raw: str, action: str | None) -> str | None:
     # The projection drops echoes from a private copy, never from the audit data.
     if (not data.get("id") or not isinstance(data.get("quality"), dict)
-            or not isinstance(data["quality"].get("status_dimensions"), (dict, list))
-            or not isinstance(data.get("completion"), dict) or not isinstance(data.get("run_ids"), list)):
+            or data["quality"].get("status_dimensions") in (None, False, "")
+            or data.get("completion") in (None, False, "") or not isinstance(data.get("run_ids"), list)):
         return None
     data = deepcopy(data)
     omitted = []
