@@ -21,6 +21,33 @@ from .protocol import PublicReply, answer_input, encode_event
 SEATS = {"analysis": "analysis", "period": "period", "followup": "f3", "author": "author"}
 
 
+def search_client(config):
+    """Search is opt-in. Never forward the chat credential, files or history."""
+    from urllib.parse import urlsplit
+
+    url, key = config.get("searchUrl"), config.get("searchKey")
+    if not url or not key:
+        return None
+    parts = urlsplit(url)
+    if parts.scheme != "https" or not parts.hostname or parts.username or parts.query or parts.fragment:
+        raise ValueError("Invalid search URL")
+
+    async def search(queries):
+        import httpx
+        async with httpx.AsyncClient(follow_redirects=False, timeout=10, trust_env=False) as client:
+            async with client.stream("POST", url, headers={"Authorization": f"Bearer {key}"},
+                                     json={"queries": queries}) as result:
+                result.raise_for_status()
+                raw = bytearray()
+                async for chunk in result.aiter_bytes():
+                    if len(raw) + len(chunk) > 48_000:
+                        raise ValueError("Search response too large")
+                    raw.extend(chunk)
+                return json.loads(raw)
+
+    return search
+
+
 def build_agent(root, session, seat, workspace, config, steering, state, slots=None, publish=None):
     from foundry.tool_contracts import tools_for_seat
     from .agent import create_agent
@@ -38,7 +65,7 @@ def build_agent(root, session, seat, workspace, config, steering, state, slots=N
     mode = roster_mode(seat, config["contextWindow"])
     delegate = agent_delegate(var_root=root, model_factory=make_model, publish=publish)
     tools = build_tools(var_root=root, session_id=session, seat=seat, workspace=workspace,
-                        delegate=slots.wrap(delegate) if slots else delegate)
+                        delegate=slots.wrap(delegate) if slots else delegate, search=search_client(config))
     pages = None
     roster = list(tools)
     if mode == "grouped":

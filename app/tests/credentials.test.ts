@@ -54,3 +54,15 @@ describe('模型凭证', () => {
     await expect(store.save({...row, headers: {host: 'other'}})).rejects.toThrow();
   });
 });
+
+it('keeps a separately configured search key bound to its original service', async () => {
+  const dir = folder();
+  const store = new ProviderStore(dir, vault, async () => ({providers: []}));
+  const list = await store.save({...row, searchUrl: 'https://search.test', searchKey: 'secret-search'});
+  expect(JSON.stringify(list)).not.toContain('secret-search');
+  expect(readFileSync(join(dir, 'providers.json'), 'utf8')).not.toContain('secret-search');
+  expect((await store.resolve()).searchKey).toBe('secret-search');
+  await expect(store.save({...list.providers[0], searchUrl: 'https://other.test'})).rejects.toThrow('搜索服务密钥');
+  await store.save({...list.providers[0], searchUrl: ''});
+  expect((await store.resolve()).searchKey).toBeUndefined();
+});

@@ -213,3 +213,24 @@ def test_chart_numbers_cross_sse_and_history_without_rounding_ledger():
     bar = event["cards"][0]["bars"][0]
     assert isinstance(bar["value"], float) and bar["text"] == str(value)
     assert cards[0]["bars"][0]["value"] is value
+
+
+def test_optional_search_only_sends_queries_and_its_own_credential(monkeypatch):
+    import httpx
+    import pytest
+
+    assert server.search_client({}) is None
+    assert server.search_client({"apiKey": "model", "searchUrl": "https://example.invalid"}) is None
+    with pytest.raises(ValueError):
+        server.search_client({"searchUrl": "http://example.invalid", "searchKey": "secret"})
+
+    async def handle(request):
+        assert request.headers["Authorization"] == "Bearer only-search"
+        assert json.loads(request.content) == {"queries": ["行业报告"]}
+        return httpx.Response(200, json={"items": []})
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(handle), **kw))
+    search = server.search_client({"apiKey": "model", "searchUrl": "https://example.invalid",
+                                   "searchKey": "only-search"})
+    assert asyncio.run(search(["行业报告"])) == {"items": []}

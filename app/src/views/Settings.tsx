@@ -335,12 +335,12 @@ function ModelSettings({onWorkspace}: {onWorkspace(): void}) {
       <Button variant="outline" size="sm" type="button" onClick={onWorkspace}>去工作区</Button>
       <Button size="sm" disabled={!api?.providerSave} onClick={() => start(blank('openai_compatible'))}>添加服务</Button>
     </Row>}
-    {edit && row && <fieldset disabled={busy}>
+    {edit && row && <fieldset className="m-0 min-w-0 border-0 p-0" disabled={busy}>
       <Row label="协议">{id => <NativeSelect id={id} value={edit.type} onChange={e => start({...blank(e.target.value as Provider['type']), id: edit.id})}>
         {Object.entries(labels).map(([value,label]) => <option key={value} value={value}>{label}</option>)}
       </NativeSelect>}</Row>
       <Row label="服务名称">{id => <Input id={id} value={edit.label} onChange={e => change({label:e.target.value})}/>}</Row>
-      <Row label="服务地址" note="兼容接口请包含 /v1，原生协议可使用默认地址。">{id => <Input id={id} value={edit.baseUrl} placeholder="http://127.0.0.1:8000/v1" onChange={e => change({baseUrl:e.target.value})}/>}</Row>
+      <Row label="服务地址" note="兼容接口请包含 /v1，原生协议可使用默认地址。">{id => <Input id={id} className="w-[min(360px,35vw)]" value={edit.baseUrl} placeholder="http://127.0.0.1:8000/v1" onChange={e => change({baseUrl:e.target.value})}/>}</Row>
       <Row label="免密钥连接">{id => <Switch id={id} checked={edit.authMode === 'none'} onCheckedChange={on => change({authMode:on?'none':'api_key',apiKey:undefined})}/>}</Row>
       {edit.authMode !== 'none' && <Row label="API 密钥">{id => <Input id={id} autoComplete="off" type="password" placeholder={edit.id ? '留空保留原密钥' : ''} value={edit.apiKey ?? ''} onChange={e => change({apiKey:e.target.value})}/>}</Row>}
       <Row label="默认模型">
@@ -354,8 +354,12 @@ function ModelSettings({onWorkspace}: {onWorkspace(): void}) {
       <datalist id="foundry-models">{found.map(name => <option key={name} value={name}/>)}</datalist>
       <Row label="上下文窗口" note="32K 起按阶段加载工具，64K 起开放完整分析。">{id => <Input id={id} type="number" min={1} value={row.contextWindow} onChange={e => update({contextWindow:Number(e.target.value)})}/>}</Row>
       <Row label="支持推理">{id => <Switch id={id} checked={row.supportsThinking} onCheckedChange={on=>update({supportsThinking:on})}/>}</Row>
-      <details><DisclosureSummary>高级协议设置</DisclosureSummary>
+      <details className="px-5 py-3"><DisclosureSummary>高级协议设置</DisclosureSummary>
         <Row label="自定义请求头" note="留空保留，输入 {} 清空。">{id => <Input id={id} type="password" autoComplete="off" value={headers} onChange={e=>setHeaders(e.target.value)}/>}</Row>
+        <Row label="联网搜索地址" note="默认关闭。填写后，助手可向此服务发送查询词。服务需接受 POST 的 queries 数组并返回 JSON。">
+          {id => <Input id={id} type="url" value={edit.searchUrl ?? ''} placeholder="https://" onChange={e=>change({searchUrl:e.target.value})}/>}
+        </Row>
+        {edit.searchUrl && <Row label="搜索服务密钥">{id => <Input id={id} type="password" autoComplete="off" value={edit.searchKey ?? ''} onChange={e=>change({searchKey:e.target.value})}/>}</Row>}
         <Row label="输出上限字段">{id => <NativeSelect id={id} value={String(edit.compat.maxTokensField ?? 'max_tokens')} onChange={e=>change({compat:{...edit.compat,maxTokensField:e.target.value}})}>
           <option>max_tokens</option><option>max_completion_tokens</option>
         </NativeSelect>}</Row>
