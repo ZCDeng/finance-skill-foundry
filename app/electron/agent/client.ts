@@ -33,7 +33,7 @@ export class AgentClient {
     return (await this.request(path, data)).json() as Promise<T>;
   }
 
-  async stream(path: string, data: unknown, publish: (event: AgentEvent) => void) {
+  async stream<T = AgentEvent>(path: string, data: unknown, publish: (event: T) => void) {
     const response = await this.request(path, data);
     if (!response.body || !response.headers.get('content-type')?.startsWith('text/event-stream'))
       throw new Error('未收到对话事件流。');
@@ -51,7 +51,7 @@ export class AgentClient {
           const frame = buffer.slice(0, end);
           buffer = buffer.slice(end + 2);
           if (!frame.startsWith('data: ')) continue;
-          const event: AgentEvent = JSON.parse(frame.slice(6));
+          const event = JSON.parse(frame.slice(6));
           publish(event);
           complete = event.type === 'end';
         }

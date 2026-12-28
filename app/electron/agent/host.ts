@@ -45,7 +45,11 @@ export class AgentHost {
               typeof token !== 'string' || !/^[\w-]{32,}$/.test(token)) return;
           clearTimeout(timer);
           lines.close();
-          resolve(new AgentClient(port, token));
+          const client = new AgentClient(port, token);
+          void client.stream<{parent: string; record: AgentEvent}>('children', undefined, ({parent, record}) => {
+            if (this.opened.has(parent)) this.options.publish(parent, record);
+          }).catch(() => { /* Persisted child events are reloaded on reconnect. */ });
+          resolve(client);
         } catch { /* The CLI can emit startup diagnostics before the handshake. */ }
       });
       child.once('error', () => reject(new Error('无法启动本地对话服务。')));

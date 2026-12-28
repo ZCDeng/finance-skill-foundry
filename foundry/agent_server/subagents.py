@@ -38,7 +38,7 @@ class ChildRequest:
 Delegate = Callable[[ChildRequest], Awaitable[str]]
 
 
-def agent_delegate(*, var_root: Path, model_factory: Callable) -> Delegate:
+def agent_delegate(*, var_root: Path, model_factory: Callable, publish=None) -> Delegate:
     """Use the same configured model factory, never the parent's mutable agent."""
     from .agent import create_agent
 
@@ -49,7 +49,24 @@ def agent_delegate(*, var_root: Path, model_factory: Callable) -> Delegate:
             var_root=var_root, steering=[],
             state=AgentState(session_id=request.session_id, context=request.context),
         )
-        reply = await child.reply(UserMsg("user", request.prompt))
+        message = UserMsg("user", request.prompt)
+        if publish is None:
+            reply = await child.reply(message)
+        else:
+            from .protocol import PublicReply
+            public = PublicReply()
+            reply = None
+            await publish(request, {"type": "start"})
+            try:
+                async for item in child.reply_stream(message, yield_final_msg=True):
+                    if isinstance(item, Msg):
+                        reply = item
+                    for event in public.events(item):
+                        await publish(request, event)
+            finally:
+                await publish(request, {"type": "end", "pending": 0})
+            if reply is None:
+                raise FoundryError("child did not finish")
         if reply.finished_reason != ReplyFinishedReason.COMPLETED:
             raise FoundryError(f"child stopped before completion: {reply.finished_reason}")
         return reply.get_text_content()

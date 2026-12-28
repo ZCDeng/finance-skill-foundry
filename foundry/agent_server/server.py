@@ -21,7 +21,7 @@ from .protocol import PublicReply, answer_input, encode_event
 SEATS = {"analysis": "analysis", "period": "period", "followup": "f3", "author": "author"}
 
 
-def build_agent(root, session, seat, workspace, config, steering, state, slots=None):
+def build_agent(root, session, seat, workspace, config, steering, state, slots=None, publish=None):
     from foundry.tool_contracts import tools_for_seat
     from .agent import create_agent
     from .dispatcher import build_tools
@@ -36,7 +36,7 @@ def build_agent(root, session, seat, workspace, config, steering, state, slots=N
         return model
 
     mode = roster_mode(seat, config["contextWindow"])
-    delegate = agent_delegate(var_root=root, model_factory=make_model)
+    delegate = agent_delegate(var_root=root, model_factory=make_model, publish=publish)
     tools = build_tools(var_root=root, session_id=session, seat=seat, workspace=workspace,
                         delegate=slots.wrap(delegate) if slots else delegate)
     pages = None
@@ -101,6 +101,41 @@ class Conversations:
         self.root = root
         self.active = {}
         self.endpoints = {}
+        self.listeners = set()
+
+    async def children(self, request):
+        response = web.StreamResponse(headers={"Content-Type": "text/event-stream",
+                                               "Cache-Control": "no-store"})
+        await response.prepare(request)
+        queue = asyncio.Queue(maxsize=256)
+        self.listeners.add(queue)
+        try:
+            while True:
+                try:
+                    frame = await asyncio.wait_for(queue.get(), timeout=15)
+                except asyncio.TimeoutError:
+                    frame = b": keepalive\n\n"
+                await response.write(frame)
+        except ConnectionResetError:
+            return response
+        finally:
+            self.listeners.discard(queue)
+
+    async def publish(self, child, event):
+        record = {"type": "child", "sessionId": child.session_id, "event": event}
+        parent = child.parent_session_id
+        frame = encode_event({"parent": parent, "record": record})
+        for queue in self.listeners:
+            if queue.full():
+                queue.get_nowait()
+            queue.put_nowait(frame)
+        def append():
+            ctx = resolve_context(self.root, session_id=parent)
+            directory = ctx.task.root / "conversations"
+            if directory.is_dir() and not directory.is_symlink():
+                with (directory / f"{parent}.children").open("a", encoding="utf-8") as stream:
+                    stream.write(json.dumps(record, ensure_ascii=False) + "\n")
+        await asyncio.to_thread(append)
 
     async def limits(self, config):
         from .endpoint_preflight import Endpoint, preflight, COMPATIBLE
@@ -129,7 +164,14 @@ class Conversations:
 
     async def history(self, request):
         sid = request.match_info["sid"]
-        ctx, seat, _, saved = await asyncio.to_thread(load_session, self.root, sid)
+        ctx, seat, path, saved = await asyncio.to_thread(load_session, self.root, sid)
+        children = path.with_suffix(".children")
+        if children.is_file():
+            for line in (await asyncio.to_thread(children.read_text)).splitlines():
+                try:
+                    saved["events"].append(json.loads(line))
+                except json.JSONDecodeError:
+                    continue
         from foundry.tool_contracts import finance_shortcuts
         return web.json_response({"sessionId": sid, "seat": seat, "taskId": ctx.task_id,
                                   "shortcuts": finance_shortcuts(),
@@ -176,8 +218,9 @@ class Conversations:
 
     async def stream(self, response, ctx, seat, path, saved, data, steering):
         async def emit(event):
+            frame = encode_event(event)
             saved["events"].append(event)
-            await response.write(encode_event(event))
+            await response.write(frame)
 
         reply = PublicReply()
         acquired = None
@@ -195,7 +238,7 @@ class Conversations:
                 await slots.enter()
                 acquired = slots
             agent = await asyncio.to_thread(build_agent, self.root, ctx.session_id, seat,
-                                            workspace_for(self.root, ctx.task_id), config, steering, state, slots)
+                                            workspace_for(self.root, ctx.task_id), config, steering, state, slots, self.publish)
             agent.state.session_id = ctx.session_id
             if saved["pending"]:
                 trigger = answer_input(saved["pending"], data["answers"])
@@ -248,6 +291,7 @@ def create_app(root: Path, token: str):
     sessions = Conversations(root.resolve())
     base = "/api/sessions/{sid:[a-zA-Z0-9_-]+}"
     app.add_routes([web.get("/api/health", health),
+                    web.get("/api/children", sessions.children),
                     web.post("/api/preflight", probe),
                     web.post("/api/sessions", sessions.create),
                     web.get(base, sessions.history),

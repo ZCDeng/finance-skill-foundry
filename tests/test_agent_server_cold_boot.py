@@ -46,7 +46,7 @@ def test_session_transport(tmp_path, monkeypatch):
                 )],
             )
 
-    monkeypatch.setattr(server, "build_agent", lambda *args: Question(args[-2]))
+    monkeypatch.setattr(server, "build_agent", lambda *args: Question(args[6]))
 
     async def run():
         root = tmp_path / "var"
@@ -195,3 +195,21 @@ def test_single_slot_children_defer_and_two_slots_reserve_the_foreground():
 
     asyncio.run(run(1))
     asyncio.run(run(2))
+
+
+def test_chart_numbers_cross_sse_and_history_without_rounding_ledger():
+    from decimal import Decimal
+    from agentscope.event import ToolResultEndEvent
+    from agentscope.message import ToolResultState
+    from foundry.agent_server.protocol import PublicReply, encode_event
+
+    value = Decimal("12345678901234567890.12345678")
+    cards = [{"kind": "bridge", "bars": [{"value": value, "text": str(value)}]}]
+    result = ToolResultEndEvent(reply_id="r", tool_call_id="c", state=ToolResultState.SUCCESS,
+                                metadata={"presented": {"cards": cards}, "raw_json": "private"})
+    event, = PublicReply().events(result)
+    assert "private" not in json.dumps(event)
+    assert json.loads(encode_event(event)[6:]) == event
+    bar = event["cards"][0]["bars"][0]
+    assert isinstance(bar["value"], float) and bar["text"] == str(value)
+    assert cards[0]["bars"][0]["value"] is value
