@@ -13,7 +13,12 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pyyaml>=6"]
+agent = [
+  "agentscope[model-ollama,model-gemini]==2.0.13",
+  "tiktoken==0.14.0",
+  "aiohttp>=3.12,<4",
+]
+dev = ["pytest>=8", "pyyaml>=6", "finance-skill-foundry[agent]"]
 # The locked-catalog loader subclasses data_formulator's ExternalDataLoader, so
 # the binding is version-bound, not just documented in the README.
 formulator = ["data-formulator==0.7.0"]

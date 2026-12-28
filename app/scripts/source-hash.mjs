@@ -12,9 +12,21 @@
 
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, readdirSync } from 'node:fs';
-import { basename, join, relative } from 'node:path';
+import { basename, join, relative, sep } from 'node:path';
 
 export function foundrySourceHash(kit, script) {
+  // The CLI freezes the agent extra, including the tokenizer version whose
+  // cache keys and checksums the bundled vocabulary files must match.
+  return sourceHash(kit, script, new Set())
+    .update(readFileSync(join(kit, 'pyproject.toml')))
+    .digest('hex');
+}
+
+export function formulatorSourceHash(kit, script) {
+  return sourceHash(kit, script, new Set(['agent_server', 'resources/tiktoken_cache'])).digest('hex');
+}
+
+function sourceHash(kit, script, excluded) {
   const root = join(kit, 'foundry');
   const hash = createHash('sha256');
   const walk = (dir) => {
@@ -23,9 +35,11 @@ export function foundrySourceHash(kit, script) {
     )) {
       if (entry.name === '__pycache__' || entry.name.endsWith('.pyc')) continue;
       const path = join(dir, entry.name);
+      const name = relative(root, path).split(sep).join('/');
+      if (excluded.has(name)) continue;
       if (entry.isDirectory()) walk(path);
       else {
-        hash.update(relative(root, path).split('/').join('/'));
+        hash.update(name);
         hash.update(readFileSync(path));
       }
     }
@@ -33,7 +47,7 @@ export function foundrySourceHash(kit, script) {
   walk(root);
   hash.update(basename(script));
   hash.update(readFileSync(script));
-  return hash.digest('hex');
+  return hash;
 }
 
 /** The fingerprint a stamp recorded, or null when it predates them. */

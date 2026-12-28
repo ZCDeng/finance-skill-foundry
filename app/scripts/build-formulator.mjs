@@ -19,11 +19,11 @@
  */
 
 import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { foundrySourceHash, stampedHash } from './source-hash.mjs';
+import { formulatorSourceHash, stampedHash } from './source-hash.mjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const APP = join(HERE, '..');
@@ -39,7 +39,7 @@ const NAME = 'data_formulator';
 const BIN = join(STAGE, NAME);
 const STAMP = join(STAGE, 'BUILT');
 // The `foundry` this bundle carries for its connector, and how it was frozen.
-const sourceHash = () => foundrySourceHash(KIT, fileURLToPath(import.meta.url));
+const sourceHash = () => formulatorSourceHash(KIT, fileURLToPath(import.meta.url));
 
 function check() {
   const problems = [];
@@ -54,6 +54,9 @@ function check() {
   // and the failure is silent.
   if (!existsSync(join(STAGE, '_internal', 'foundry'))) {
     problems.push('the bundle does not carry foundry, so the locked-catalog connector cannot load');
+  }
+  for (const path of ['agentscope', 'foundry/agent_server', 'foundry/resources/tiktoken_cache']) {
+    if (existsSync(join(STAGE, '_internal', path))) problems.push(`unexpected agent files: ${path}`);
   }
   if (problems.length === 0) {
     // The CLI bundle has the same check. Without one here the two could carry
@@ -120,6 +123,16 @@ writeFileSync(
   ].join('\n'),
 );
 
+// --collect-all would also copy loose Python sources and the offline BPE
+// tables. Keep the connector's .py resources verbatim, just as the CLI does.
+const resources = join(KIT, 'foundry', 'resources');
+const resourceArgs = readdirSync(resources, { withFileTypes: true })
+  .filter(({ name }) => name !== 'tiktoken_cache')
+  .flatMap((entry) => [
+    '--add-data',
+    `${join(resources, entry.name)}:foundry/resources/${entry.isDirectory() ? entry.name : ''}`,
+  ]);
+
 console.log('freezing …');
 rmSync(STAGE, { recursive: true, force: true });
 execFileSync(
@@ -138,8 +151,11 @@ execFileSync(
     '--collect-submodules',
     'data_formulator',
     // The kit, so the locked-catalog connector's own imports resolve.
-    '--collect-all',
+    ...resourceArgs,
+    '--collect-submodules',
     'foundry',
+    '--exclude-module',
+    'foundry.agent_server',
     '--collect-all',
     'duckdb',
     '--hidden-import',
