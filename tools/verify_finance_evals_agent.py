@@ -40,7 +40,7 @@ def build_agent(config, var, item, observer):
     from foundry.agent_server.dispatcher import build_tools
     from foundry.agent_server.models import build_model
     from foundry.agent_server.token_counter import install_token_counter
-    from foundry.agent_server.tool_groups import ToolPages, roster_mode
+    from foundry.agent_server.tool_groups import ToolPages, full_roster, roster_mode
     from foundry.tool_contracts import tools_for_seat
 
     session = item["sessionId"]
@@ -50,8 +50,10 @@ def build_agent(config, var, item, observer):
     pages = None
     if roster_mode("analysis", config["contextWindow"]) == "grouped":
         roster = tools
-        pages = ToolPages(tools, {t["name"]: t["stage"] for t in tools_for_seat("analysis")})
+        pages = ToolPages(tools, {t["name"]: t["stage"] for t in tools_for_seat("analysis")}, model)
         tools = pages.initial()
+    else:
+        tools = full_roster(tools, model)
     agent = create_agent(model=model, tools=tools, seat="analysis", session_id=session,
                          var_root=var, steering=[], middlewares=[observer])
     if pages:

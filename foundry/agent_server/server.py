@@ -55,7 +55,7 @@ def build_agent(root, session, seat, workspace, config, steering, state, slots=N
     from .models import build_model
     from .subagents import agent_delegate
     from .token_counter import install_token_counter
-    from .tool_groups import ToolPages, roster_mode
+    from .tool_groups import ToolPages, full_roster, roster_mode
 
     def make_model():
         model = install_token_counter(build_model(config))
@@ -66,13 +66,16 @@ def build_agent(root, session, seat, workspace, config, steering, state, slots=N
     delegate = agent_delegate(var_root=root, model_factory=make_model, publish=publish)
     tools = build_tools(var_root=root, session_id=session, seat=seat, workspace=workspace,
                         delegate=slots.wrap(delegate) if slots else delegate, search=search_client(config))
+    model = make_model()
     pages = None
     roster = list(tools)
     if mode == "grouped":
         stages = {item["name"]: item["stage"] for item in tools_for_seat(seat)}
-        pages = ToolPages(tools, stages)
+        pages = ToolPages(tools, stages, model)
         tools = pages.initial()
-    agent = create_agent(model=make_model(), tools=tools, seat=seat, session_id=session,
+    elif mode == "full":
+        tools = full_roster(tools, model)
+    agent = create_agent(model=model, tools=tools, seat=seat, session_id=session,
                          var_root=root, steering=steering, state=state)
     if pages:
         from agentscope.permission import PermissionBehavior, PermissionRule

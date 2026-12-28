@@ -95,7 +95,7 @@ class FinanceControlledAgent(Agent):
             context_config=ContextConfig(
                 compression_tool_enabled=False,
                 # Leave room for the full finance schemas and seat prompt at 64K.
-                trigger_ratio=0.9 if self.seat == "analysis" and model.context_size == 65536 else 0.8,
+                trigger_ratio=0.9 if self.seat == "analysis" and model.context_size >= 65536 else 0.8,
             ),
             injection_config=InjectionConfig(inject_runtime_state=False),
         )

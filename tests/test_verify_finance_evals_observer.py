@@ -212,25 +212,65 @@ def bridge_steps():
     yield "save_explanation_draft", {"spec": {**selection, "title": "管理利润差异桥", "body": text, "claims": claims}}
 
 
-@pytest.mark.parametrize("mode", ["unsolved", "bridge", "stalled"])
+@pytest.mark.parametrize("mode", ["unsolved", "bridge", "grouped", "stalled"])
 def test_real_keyless_agent_loopback_collects_and_scores_actual_dispatch(tmp_path, mode):
     if not (ROOT / "foundry/agent_server/agent.py").exists():
         pytest.skip("requires integrated PR3/4 runtime")
+    from foundry.agent_server.token_counter import configure_offline
+    from foundry.agent_server.tool_groups import LIMIT, schema_cost
+    from foundry.tool_contracts import tools_for_seat
+
+    configure_offline()
+    stages = {row["name"]: row["stage"] for row in tools_for_seat("analysis")}
     received = []
     steps = bridge_steps()
+    pending = None
+    emitted = []
 
     class Loopback(BaseHTTPRequestHandler):
         def do_POST(self):
+            nonlocal pending
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             received.append((body, self.headers.get("Authorization")))
             if mode == "stalled":
                 time.sleep(5)
                 return
-            if len(received) == 1 or (mode == "bridge" and len(received) <= 9):
-                content = body["messages"][-1]["content"]
-                if isinstance(content, list):
-                    content = content[0]["text"]
-                name, args = steps.send(json.loads(content) if len(received) > 2 else None)
+            roster = {entry["function"]["name"] for entry in body.get("tools", [])}
+            if mode == "grouped" and not roster:
+                # The summary must be built exclusively from the prior model-visible
+                # results. Preserve the fact IDs needed to bind the saved draft.
+                summary = {"goal": "核验利润桥并保存"}
+                for message in body["messages"]:
+                    if message["role"] != "tool":
+                        continue
+                    content = message["content"]
+                    if isinstance(content, list):
+                        content = content[0]["text"]
+                    if not content.startswith("{"):
+                        continue
+                    value = json.loads(content)
+                    if value.get("facts"):
+                        summary["facts"] = [
+                            {key: fact[key] for key in ("id", "row", "column")}
+                            for fact in value["facts"] if fact.get("column") == "contribution"
+                        ]
+                delta, reason = {"content": json.dumps(summary)}, "stop"
+            elif not emitted or (mode in {"bridge", "grouped"} and len(emitted) < 9):
+                if pending is None:
+                    content = body["messages"][-1]["content"]
+                    if isinstance(content, list):
+                        content = content[0]["text"]
+                    # Summaries carry server-owned WindowFacts on the next line.
+                    if body["messages"][-1]["role"] == "user" and mode == "grouped":
+                        content = content.splitlines()[0]
+                    pending = steps.send(json.loads(content) if len(emitted) >= 2 else None)
+                name, args = pending
+                if mode == "grouped" and name not in roster:
+                    name, args = "switch_tool_group", {"stage": stages[name], "tool": name}
+                else:
+                    emitted.append(name)
+                    pending = None
+                assert name in roster
                 delta = {"tool_calls": [{"index": 0, "id": f"call{len(received)}", "type": "function",
                          "function": {"name": name, "arguments": json.dumps(args)}}]}
                 reason = "tool_calls"
@@ -253,7 +293,8 @@ def test_real_keyless_agent_loopback_collects_and_scores_actual_dispatch(tmp_pat
         thread.start()
         output = tmp_path / "out"
         config = tmp_path / "model.json"
-        config.write_text(json.dumps({"type": "openai_compatible", "modelId": "local", "contextWindow": 131072,
+        config.write_text(json.dumps({"type": "openai_compatible", "modelId": "local",
+                                      "contextWindow": 32768 if mode == "grouped" else 131072,
                                       "baseUrl": f"http://127.0.0.1:{server.server_port}/v1", "authMode": "none"}))
         try:
             result = subprocess.run([sys.executable, str(ROOT / "tools/verify_finance_evals.py"), "--live",
@@ -263,8 +304,13 @@ def test_real_keyless_agent_loopback_collects_and_scores_actual_dispatch(tmp_pat
         finally:
             server.shutdown()
             thread.join()
-    expected_calls = {"unsolved": 2, "bridge": 9, "stalled": 1}[mode]
-    assert len(received) == expected_calls and all(not auth for _, auth in received), result.stdout + result.stderr
+    assert all(not auth for _, auth in received)
+    if mode == "grouped":
+        assert len(emitted) == 9 and emitted[-1] == "save_explanation_draft"
+        assert all(schema_cost(body.get("tools", [])) < LIMIT for body, _ in received)
+        assert any(not body.get("tools") for body, _ in received)
+    else:
+        assert len(received) == {"unsolved": 2, "bridge": 9, "stalled": 1}[mode], result.stdout + result.stderr
     assert (output / "report.json").read_bytes() == (output / "session.json").read_bytes()
     report = json.loads((output / "report.json").read_text())
     assert report["status"] == "completed" and len(report["explicit_loads"]) == 4
@@ -273,6 +319,12 @@ def test_real_keyless_agent_loopback_collects_and_scores_actual_dispatch(tmp_pat
         assert row["deadline"]["supervisor_termination"]["confirmed"]
         assert not controller._case_completed(row) and result.returncode == 1
         return
+    if mode == "grouped":
+        actions = [call["name"] for call in row["calls"]]
+        assert actions.count("switch_tool_group") >= 2
+        assert [name for name in actions if name != "switch_tool_group"] == emitted
+        assert actions[-1] == "save_explanation_draft"
+        assert row["calls"][-1]["call_id"] == f"call{len(received)}"
     assert received[-1][0]["messages"][-1]["role"] == "tool"
     assert row["completed"] and row["calls"][0]["name"] == "skill"
     assert [t["phase"] for t in row["tool_events"]] == ["start", "end"] * len(row["calls"])
