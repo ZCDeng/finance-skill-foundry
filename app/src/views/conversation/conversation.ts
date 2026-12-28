@@ -53,7 +53,13 @@ export function turnsOf(events: AgentEvent[]) {
     if (event.type === 'child') {
       const trail = trails.get(event.sessionId);
       if (trail) { trail.push(event.event); continue; }
-      turn ??= turns.at(-1);
+      const owner = (typeof event.turn === 'number' ? turns[event.turn] : undefined) ?? turn ?? turns.at(-1);
+      if (owner) {
+        const next = [event.event];
+        trails.set(event.sessionId, next);
+        owner.children.set(event.sessionId, next);
+        continue;
+      }
     }
     if (!turn || event.type === 'user' || event.type === 'answer') {
       turn = {text: '', tools: [], questions: [], children: new Map()};

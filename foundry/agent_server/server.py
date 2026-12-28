@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+from functools import partial
 import json
 import os
 from pathlib import Path
@@ -146,6 +147,19 @@ def text_input(data):
     return text
 
 
+def _next_turn_index(events) -> int:
+    turns = 0
+    open_turn = False
+    for event in events:
+        kind = event.get("type")
+        if kind in ("start", "end", "child"):
+            continue
+        if not open_turn or kind in ("user", "answer"):
+            turns += 1
+            open_turn = True
+    return turns
+
+
 class Conversations:
     def __init__(self, root):
         self.root = root
@@ -172,8 +186,10 @@ class Conversations:
         finally:
             self.listeners.discard(queue)
 
-    async def publish(self, child, event):
+    async def publish(self, child, event, *, turn=None):
         record = {"type": "child", "sessionId": child.session_id, "event": event}
+        if turn is not None:
+            record["turn"] = turn
         parent = child.parent_session_id
         frame = encode_event({"parent": parent, "record": record})
         for queue in self.listeners:
@@ -315,8 +331,9 @@ class Conversations:
             if slots:
                 await slots.enter()
                 acquired = slots
+            publish = partial(self.publish, turn=_next_turn_index(saved["events"]))
             agent = await asyncio.to_thread(build_agent, self.root, ctx.session_id, seat,
-                                            workspace_for(self.root, ctx.task_id), config, steering, state, slots, self.publish)
+                                            workspace_for(self.root, ctx.task_id), config, steering, state, slots, publish)
             agent.state.session_id = ctx.session_id
             if saved["pending"]:
                 trigger = answer_input(saved["pending"], data["answers"])

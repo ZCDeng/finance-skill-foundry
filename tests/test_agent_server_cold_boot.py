@@ -393,3 +393,59 @@ def test_limits_reuses_cached_slot_limiter_when_later_discovery_fails(tmp_path, 
         assert second is first and third is first
 
     asyncio.run(run())
+
+
+def test_persisted_child_events_record_spawning_parent_turn(tmp_path):
+    async def run():
+        root = tmp_path.resolve() / "var"
+        task = TaskStore(root).create(title="多轮子任务")
+        calls = 0
+
+        def sse(delta, finish):
+            chunk = {"id": "local", "object": "chat.completion.chunk", "model": "mock",
+                     "created": 1, "choices": [{"index": 0, "finish_reason": finish, "delta": delta}]}
+            return web.Response(text=f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n",
+                                content_type="text/event-stream")
+
+        async def model(request):
+            nonlocal calls
+            calls += 1
+            body = await request.json()
+            last = body["messages"][-1]
+            if calls == 1:
+                return sse({"role": "assistant", "tool_calls": [{
+                    "index": 0, "id": "call_delegate", "type": "function",
+                    "function": {"name": "analysis-delegate", "arguments": json.dumps({
+                        "mode": "spawn", "label": "核对", "prompt": "查子项",
+                    })},
+                }]}, "tool_calls")
+            if last.get("content") == "查子项":
+                return sse({"role": "assistant", "content": "第一轮子任务结果"}, "stop")
+            return sse({"role": "assistant", "content": f"答复-{calls}"}, "stop")
+
+        llm_app = web.Application()
+        llm_app.router.add_post("/v1/chat/completions", model)
+        headers = {"Authorization": "Bearer test"}
+        async with TestServer(llm_app) as llm, TestClient(TestServer(server.create_app(root, "test"))) as client:
+            info = await (await client.post("/api/sessions", headers=headers,
+                          json={"taskId": task.id, "role": "analysis"})).json()
+            sid = info["sessionId"]
+            base = f"/api/sessions/{sid}"
+            config = {"baseUrl": str(llm.make_url("/v1")), "modelId": "mock",
+                      "type": "openai_compatible", "authMode": "none", "contextWindow": 65536}
+            await (await client.post(base + "/turn", headers=headers,
+                                     json={"model": config, "text": "第一轮"})).text()
+            for _ in range(50):
+                history = await (await client.get(base, headers=headers)).json()
+                child_events = [e for e in history["events"] if e["type"] == "child"]
+                if any(e["event"]["type"] == "end" for e in child_events):
+                    break
+                await asyncio.sleep(0.02)
+            await (await client.post(base + "/turn", headers=headers,
+                                     json={"model": config, "text": "第二轮"})).text()
+            history = await (await client.get(base, headers=headers)).json()
+            child_events = [e for e in history["events"] if e["type"] == "child"]
+            assert child_events and all(e.get("turn") == 0 for e in child_events)
+            assert any(e["event"] == {"type": "text", "text": "第一轮子任务结果"} for e in child_events)
+
+    asyncio.run(run())
