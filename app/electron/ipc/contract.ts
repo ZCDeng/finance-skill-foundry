@@ -139,26 +139,7 @@ export const CHANNELS = {
    * screen rather than the page's: the page's would take Esc for itself, and Esc must close an open source first.
    */
   windowFullScreen: 'window:full-screen',
-  /**
-   * Main to renderer, and the only channel that travels that way.
-   *
-   * The fence cancels a request the embedded page made; the page then shows
-   * whatever it shows for a call that did not arrive, which says nothing about
-   * why. This carries the reason to the window, which is the surface that knows
-   * about tasks.
-   */
-  harnessRefused: 'harness:refused',
-  /**
-   * The runtime behind the conversation exited on its own. The pane keeps the
-   * dead page, so without this the window kept a session that answered nothing
-   * and offered no way back short of switching tasks.
-   */
   harnessExited: 'harness:exited',
-  /**
-   * 打开结果 or 钉到看板 on a card in the assistant's answer. The page has no channel of its own to this window;
-   * the host reads the click off the page's console, checked (`harness/cardAction.ts`), and passes it on.
-   */
-  harnessCardAction: 'harness:card-action',
 } as const;
 
 export type Channel = (typeof CHANNELS)[keyof typeof CHANNELS];

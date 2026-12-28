@@ -3,7 +3,7 @@ export type AgentEvent =
   | {type: 'start' | 'thinking' | 'stopped'}
   | {type: 'user' | 'text'; text: string}
   | {type: 'tool'; index: number; name: string}
-  | {type: 'result'; index: number; state: string}
+  | {type: 'result'; index: number; state: string; cards?: Record<string,unknown>[]; filed?: {sha256:string;ext:string;seq?:number}[]; locator?: Record<string,unknown>}
   | {type: 'question'; index: number; args: Record<string, unknown>}
   | {type: 'answer'; answers: unknown[]}
   | {type: 'delivery'; proof: Record<string, unknown>}

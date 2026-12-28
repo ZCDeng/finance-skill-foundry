@@ -31,12 +31,10 @@ export function Shell({
   onSettings,
   onOpenPalette,
   todoCount,
-  covered,
   overview = true,
   children,
 }: ShellProps) {
-  const workspace = screen === 'analysis' || screen === 'workbench';
-  const embedded = covered === true || workspace || screen === 'formulator';
+  const embedded = screen === 'formulator';
   return (
     <div className="fnd-shell" data-screen={screen} data-embedded={embedded ? 'yes' : 'no'}>
       <div className="fnd-sidebar-rail">

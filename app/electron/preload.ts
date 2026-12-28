@@ -107,31 +107,11 @@ const api = {
     return () => { ipcRenderer.off('agent:event', relay); };
   },
   paneVisible: (screen: string) => ipcRenderer.invoke('pane:visible', screen),
-  /**
-   * A channel main pushes on (see `PUSHED` in reads.test.ts). Returns its own unsubscribe, because a
-   * renderer that re-subscribed on every effect run would stack listeners and
-   * report one refusal several times.
-   */
-  onHarnessRefused: (cb: (reason: string) => void) => {
-    const relay = (_event: unknown, reason: string) => cb(reason);
-    ipcRenderer.on('harness:refused', relay);
-    return () => {
-      ipcRenderer.off('harness:refused', relay);
-    };
-  },
   onHarnessExited: (cb: () => void) => {
     const relay = () => cb();
     ipcRenderer.on('harness:exited', relay);
     return () => {
       ipcRenderer.off('harness:exited', relay);
-    };
-  },
-  /** A click on a card in the assistant's answer, already checked by the host. */
-  onHarnessCardAction: (cb: (action: unknown) => void) => {
-    const relay = (_event: unknown, action: unknown) => cb(action);
-    ipcRenderer.on('harness:card-action', relay);
-    return () => {
-      ipcRenderer.off('harness:card-action', relay);
     };
   },
 };
