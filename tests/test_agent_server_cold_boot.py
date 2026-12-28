@@ -46,7 +46,7 @@ def test_session_transport(tmp_path, monkeypatch):
                 )],
             )
 
-    monkeypatch.setattr(server, "build_agent", lambda *args: Question(args[-1]))
+    monkeypatch.setattr(server, "build_agent", lambda *args: Question(args[-2]))
 
     async def run():
         root = tmp_path / "var"
@@ -170,3 +170,28 @@ def test_grouped_tool_budget_and_switch():
                 seen.update(s["function"]["name"] for s in schemas)
         assert seen == {"switch_tool_group", *(tool.name for tool in tools)}
     asyncio.run(run())
+
+
+def test_single_slot_children_defer_and_two_slots_reserve_the_foreground():
+    from foundry.agent_server.subagents import InferenceSlots
+
+    async def run(total):
+        slots = InferenceSlots(total)
+        release = asyncio.Event()
+
+        async def work(_):
+            await release.wait()
+
+        await slots.enter()
+        jobs = [asyncio.create_task(slots.wrap(work)(None)) for _ in range(2)]
+        await asyncio.sleep(0)
+        assert slots.background == total - 1
+        await slots.leave()
+        await asyncio.sleep(0)
+        assert slots.background == 1
+        release.set()
+        await asyncio.gather(*jobs)
+        assert slots.background == slots.foreground == 0
+
+    asyncio.run(run(1))
+    asyncio.run(run(2))

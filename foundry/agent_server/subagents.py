@@ -175,3 +175,45 @@ class Subagents:
             raise
         except Exception as exc:
             await self._settle(store, job, "failed", {"error": str(exc)[:2000]})
+
+
+class InferenceSlots:
+    """Keep a foreground slot free, or queue children until a single GPU is idle."""
+
+    def __init__(self, total: int):
+        if total < 1:
+            raise ValueError("Slot count must be positive")
+        self.total = total
+        self.foreground = self.background = self.waiting = 0
+        self.changed = asyncio.Condition()
+
+    async def enter(self):
+        async with self.changed:
+            self.waiting += 1
+            try:
+                await self.changed.wait_for(lambda: self.background + self.foreground < self.total)
+                self.foreground += 1
+            finally:
+                self.waiting -= 1
+                self.changed.notify_all()
+
+    async def leave(self):
+        async with self.changed:
+            self.foreground -= 1
+            self.changed.notify_all()
+
+    def wrap(self, delegate):
+        async def run(request):
+            async with self.changed:
+                await self.changed.wait_for(lambda: (
+                    self.waiting == 0 and self.background < max(1, self.total - 1)
+                    and self.foreground + self.background < self.total
+                ))
+                self.background += 1
+            try:
+                return await delegate(request)
+            finally:
+                async with self.changed:
+                    self.background -= 1
+                    self.changed.notify_all()
+        return run

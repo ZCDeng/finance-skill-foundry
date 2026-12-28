@@ -40,6 +40,7 @@ def build_agent(root, session, seat, workspace, config, steering, state, slots=N
     tools = build_tools(var_root=root, session_id=session, seat=seat, workspace=workspace,
                         delegate=slots.wrap(delegate) if slots else delegate)
     pages = None
+    roster = list(tools)
     if mode == "grouped":
         stages = {item["name"]: item["stage"] for item in tools_for_seat(seat)}
         pages = ToolPages(tools, stages)
@@ -47,12 +48,17 @@ def build_agent(root, session, seat, workspace, config, steering, state, slots=N
     agent = create_agent(model=make_model(), tools=tools, seat=seat, session_id=session,
                          var_root=root, steering=steering, state=state)
     if pages:
+        from agentscope.permission import PermissionBehavior, PermissionRule
         pages.toolkit = agent.toolkit
+        for tool in roster:
+            if tool.name not in agent.state.permission_context.allow_rules:
+                agent._engine.add_rule(PermissionRule(tool_name=tool.name, rule_content=None,
+                                       source="foundry-seat", behavior=PermissionBehavior.ALLOW))
     return agent
 
 
 def workspace_for(root, task_id):
-    path = root.parent / "workspace" / task_id
+    path = root.resolve().parent / "workspace" / task_id
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
     if path.resolve() != path:
         raise FoundryError("Workspace cannot be a symlink")
@@ -94,6 +100,29 @@ class Conversations:
     def __init__(self, root):
         self.root = root
         self.active = {}
+        self.endpoints = {}
+
+    async def limits(self, config):
+        from .endpoint_preflight import Endpoint, preflight, COMPATIBLE
+        from .subagents import InferenceSlots
+        if config.get("type") not in COMPATIBLE | {"ollama"}:
+            return None
+        endpoint = Endpoint.from_config(config)
+        if not endpoint.local:
+            return None
+        slots = 1 if endpoint.kind == "ollama" else None
+        try:
+            capabilities = await preflight(config)
+        except RuntimeError:
+            # Chat-only servers may have no discovery API.
+            pass
+        else:
+            if capabilities["contextWindow"]:
+                config["contextWindow"] = min(config["contextWindow"], capabilities["contextWindow"])
+            slots = capabilities["totalSlots"] or slots
+        if slots:
+            return self.endpoints.setdefault(endpoint.base_url, InferenceSlots(slots))
+        return None
 
     async def create(self, request):
         return web.json_response(await asyncio.to_thread(register, self.root, await request.json()))
@@ -151,6 +180,7 @@ class Conversations:
             await response.write(encode_event(event))
 
         reply = PublicReply()
+        acquired = None
         try:
             await response.write(encode_event({"type": "start"}))
             config = data["model"]
@@ -160,8 +190,12 @@ class Conversations:
             state = AgentState.model_validate(saved["state"]) if saved.get("state") else None
             if state and state.session_id != ctx.session_id:
                 raise FoundryError("Invalid session state")
+            slots = await self.limits(config)
+            if slots:
+                await slots.enter()
+                acquired = slots
             agent = await asyncio.to_thread(build_agent, self.root, ctx.session_id, seat,
-                                            workspace_for(self.root, ctx.task_id), config, steering, state)
+                                            workspace_for(self.root, ctx.task_id), config, steering, state, slots)
             agent.state.session_id = ctx.session_id
             if saved["pending"]:
                 trigger = answer_input(saved["pending"], data["answers"])
@@ -181,6 +215,8 @@ class Conversations:
             await emit({"type": "error", "code": type(exc).__name__,
                         "message": "回复未完成，请检查模型配置与任务状态"})
         finally:
+            if acquired:
+                await acquired.leave()
             if path.parent.is_dir():
                 await asyncio.to_thread(write_json_atomic, path, saved)
         await response.write(encode_event({"type": "end", "pending": len(saved["pending"])}))
@@ -198,6 +234,13 @@ def create_app(root: Path, token: str):
         except (KeyError, ValueError, TypeError, FoundryError):
             raise web.HTTPBadRequest(text="请核对任务、会话与输入参数") from None
 
+    async def probe(request):
+        from .endpoint_preflight import preflight
+        try:
+            return web.json_response(await preflight(await request.json()))
+        except RuntimeError:
+            raise web.HTTPBadGateway(text="无法连接模型服务") from None
+
     async def health(request):
         return web.json_response({"ok": True, "protocol": 1})
 
@@ -205,6 +248,7 @@ def create_app(root: Path, token: str):
     sessions = Conversations(root.resolve())
     base = "/api/sessions/{sid:[a-zA-Z0-9_-]+}"
     app.add_routes([web.get("/api/health", health),
+                    web.post("/api/preflight", probe),
                     web.post("/api/sessions", sessions.create),
                     web.get(base, sessions.history),
                     web.post(base + "/{action:turn|answer}", sessions.turn),
