@@ -26,8 +26,8 @@ def test_session_transport(tmp_path, monkeypatch):
     from agentscope.state import AgentState
 
     class Question:
-        def __init__(self):
-            self.state = AgentState()
+        def __init__(self, state):
+            self.state = state or AgentState()
 
         async def reply_stream(self, trigger, yield_final_msg):
             assert yield_final_msg
@@ -46,7 +46,7 @@ def test_session_transport(tmp_path, monkeypatch):
                 )],
             )
 
-    monkeypatch.setattr(server, "build_agent", lambda *_: Question())
+    monkeypatch.setattr(server, "build_agent", lambda *args: Question(args[-1]))
 
     async def run():
         root = tmp_path / "var"

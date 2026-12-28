@@ -22,7 +22,7 @@ from .protocol import PublicReply, answer_input, encode_event
 SEATS = {"analysis": "analysis", "period": "period", "followup": "f3", "author": "author"}
 
 
-def build_agent(root, session, seat, workspace, config, steering):
+def build_agent(root, session, seat, workspace, config, steering, state):
     from agentscope.credential import OpenAICredential
     from agentscope.model import OpenAIChatModel
     from .agent import create_agent
@@ -32,12 +32,17 @@ def build_agent(root, session, seat, workspace, config, steering):
     url = config["baseUrl"]
     if urlsplit(url).hostname != "127.0.0.1":
         raise ValueError("Expected a loopback model")
-    model = OpenAIChatModel(OpenAICredential(api_key="local", base_url=url),
-                            config["modelId"], context_size=config.get("contextWindow", 128000))
-    install_token_counter(model)
-    tools = build_tools(var_root=root, session_id=session, seat=seat, workspace=workspace)
-    return create_agent(model=model, tools=tools, seat=seat, session_id=session,
-                        var_root=root, steering=steering)
+    from .subagents import agent_delegate
+
+    def make_model():
+        model = OpenAIChatModel(OpenAICredential(api_key="local", base_url=url),
+                                config["modelId"], context_size=config.get("contextWindow", 128000))
+        return install_token_counter(model)
+
+    tools = build_tools(var_root=root, session_id=session, seat=seat, workspace=workspace,
+                        delegate=agent_delegate(var_root=root, model_factory=make_model))
+    return create_agent(model=make_model(), tools=tools, seat=seat, session_id=session,
+                        var_root=root, steering=steering, state=state)
 
 
 def workspace_for(root, task_id):
@@ -90,7 +95,9 @@ class Conversations:
     async def history(self, request):
         sid = request.match_info["sid"]
         ctx, seat, _, saved = await asyncio.to_thread(load_session, self.root, sid)
+        from foundry.tool_contracts import finance_shortcuts
         return web.json_response({"sessionId": sid, "seat": seat, "taskId": ctx.task_id,
+                                  "shortcuts": finance_shortcuts(),
                                   "events": saved["events"], "running": sid in self.active,
                                   "pending": len(saved["pending"])})
 
@@ -102,7 +109,10 @@ class Conversations:
         if request.match_info["action"] == "stop":
             task.cancel()
         else:
-            steering.append(text_input(await request.json()))
+            text = text_input(await request.json())
+            if task.done() or sid not in self.active or self.active[sid][0] is not task:
+                raise web.HTTPConflict(text="本轮回复已经完成")
+            steering.append(text)
         return web.json_response({"ok": True})
 
     async def turn(self, request):
@@ -135,20 +145,17 @@ class Conversations:
             await response.write(encode_event(event))
 
         reply = PublicReply()
-        agent = None
         try:
             await response.write(encode_event({"type": "start"}))
             config = data["model"]
-            agent = await asyncio.to_thread(build_agent, self.root, ctx.session_id, seat,
-                                            workspace_for(self.root, ctx.task_id), config, steering)
             from agentscope.message import UserMsg
             from agentscope.state import AgentState
 
-            if saved.get("state"):
-                state = AgentState.model_validate(saved["state"])
-                if state.session_id != ctx.session_id:
-                    raise FoundryError("Invalid session state")
-                agent.state = state
+            state = AgentState.model_validate(saved["state"]) if saved.get("state") else None
+            if state and state.session_id != ctx.session_id:
+                raise FoundryError("Invalid session state")
+            agent = await asyncio.to_thread(build_agent, self.root, ctx.session_id, seat,
+                                            workspace_for(self.root, ctx.task_id), config, steering, state)
             agent.state.session_id = ctx.session_id
             if saved["pending"]:
                 trigger = answer_input(saved["pending"], data["answers"])
@@ -162,7 +169,7 @@ class Conversations:
             saved["pending"] = reply.pending
             saved["state"] = agent.state.model_dump(mode="json")
         except (asyncio.CancelledError, ConnectionResetError):
-            saved["events"].append({"type": "stopped"})
+            await emit({"type": "stopped"})
         except Exception as exc:
             # Provider exceptions may contain a request including credentials.
             await emit({"type": "error", "code": type(exc).__name__,

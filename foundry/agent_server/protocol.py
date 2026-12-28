@@ -15,21 +15,26 @@ def encode_event(event: dict) -> bytes:
 class PublicReply:
     pending: list[dict] = field(default_factory=list)
     calls: dict[str, int] = field(default_factory=dict)
-    thinking: bool = False
 
     def events(self, item):
         from agentscope import event as ev
         from agentscope.message import Msg, TextBlock, ToolResultBlock
 
         if isinstance(item, ev.ThinkingBlockStartEvent):
-            self.thinking = True
             yield {"type": "thinking"}
         elif isinstance(item, ev.ToolCallStartEvent):
             index = self.calls.setdefault(item.tool_call_id, len(self.calls))
             yield {"type": "tool", "index": index, "name": item.tool_call_name}
         elif isinstance(item, ev.ToolResultEndEvent):
             index = self.calls.setdefault(item.tool_call_id, len(self.calls))
-            yield {"type": "result", "index": index, "state": str(item.state)}
+            result = {"type": "result", "index": index, "state": str(item.state)}
+            presented = item.metadata.get("presented") or {}
+            if isinstance(presented, dict) and isinstance(presented.get("cards"), list):
+                result["cards"] = presented["cards"]
+            if item.metadata.get("filed"):
+                result["filed"] = [{k: row[k] for k in ("sha256", "ext", "seq") if k in row}
+                                   for row in item.metadata["filed"] if isinstance(row, dict)]
+            yield result
         elif isinstance(item, ev.RequireExternalExecutionEvent):
             for call in item.tool_calls:
                 if call.name != "ask_user_question":
