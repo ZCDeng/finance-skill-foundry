@@ -1,3 +1,4 @@
+import type { Catalogue, ModelOption, Provider, ProviderInput } from '../../electron/credentials.js';
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { RiCheckLine, RiFolderOpenLine, RiPaletteLine, RiSettings4Line, RiUserAddLine } from '@remixicon/react';
 import { bridge, type AccentPreference, type Preferences } from '../bridge.js';
@@ -80,11 +81,7 @@ export function Settings({ onWorkspace }: { onWorkspace(): void }) {
       </Row>
     </Section>
 
-    <Section title="助手">
-      <Row label="模型和密钥" note="在工作区对话窗格右上角的齿轮里设置。换模型不影响已经保存的结果和文稿。">
-        <Button variant="outline" size="sm" type="button" onClick={onWorkspace}>去工作区</Button>
-      </Row>
-    </Section>
+    <ModelSettings onWorkspace={onWorkspace} />
 
     <Section title="数据与存储">
       <Row label="数据目录" note={info ? <span className="fnd-settings__path">{info.data_folder}</span> : '任务、资料快照、计算记录和文稿都存在这里，只在这台电脑上。'}>
@@ -248,4 +245,131 @@ function Row({ label, note, children }: { label: string; note?: ReactNode; child
     </div>
     {control ? <div className="fnd-settings__control">{control}</div> : null}
   </div>;
+}
+
+const labels: Record<Provider['type'], string> = {
+  dashscope: '阿里云百炼', deepseek: 'DeepSeek', openai: 'OpenAI', anthropic: 'Anthropic',
+  gemini: 'Gemini', zhipu: '智谱 GLM', moonshot: '月之暗面 Kimi', minimax: 'MiniMax',
+  ollama: 'Ollama', openai_compatible: 'OpenAI 兼容接口', polystrata_local: 'PolyStrata',
+};
+
+function blank(type: Provider['type']): ProviderInput {
+  const local = ['ollama', 'polystrata_local'].includes(type);
+  return {id: '', type, label: labels[type], authMode: local ? 'none' : 'api_key',
+    baseUrl: type === 'ollama' ? 'http://127.0.0.1:11434' : local ? 'http://127.0.0.1:8080/v1' : '',
+    models: [{modelId: '', label: '', contextWindow: 65536, supportsThinking: false}], compat: {}};
+}
+
+function ModelSettings({onWorkspace}: {onWorkspace(): void}) {
+  const api = bridge();
+  const [list, setList] = useState<Catalogue>({providers: []});
+  const [edit, setEdit] = useState<ProviderInput | null>(null);
+  const [headers, setHeaders] = useState('');
+  const [message, setMessage] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [remove, setRemove] = useState('');
+  const [found, setFound] = useState<string[]>([]);
+  const [modelIndex, setModelIndex] = useState(0);
+  useEffect(() => {
+    let live = true;
+    void api?.providersList?.().then(result => {
+      if (live) result.ok ? setList(result.value) : setMessage(result.message);
+    });
+    return () => { live = false; };
+  }, [api]);
+  const start = (row: ProviderInput | null) => {
+    setMessage(''); setHeaders(''); setFound([]); setRemove('');
+    setModelIndex(Math.max(0, row?.models.findIndex(m => m.modelId === list.selected?.model) ?? 0));
+    setEdit(row);
+  };
+  const change = (patch: Partial<ProviderInput>) => edit && setEdit({...edit, ...patch});
+  const run = async (operation: () => Promise<void>) => {
+    setBusy(true); setMessage('');
+    try { await operation(); }
+    catch (error) { setMessage(error instanceof Error ? error.message : '检测失败。'); }
+    finally { setBusy(false); }
+  };
+  const save = async () => {
+    if (!edit || !api?.providerSave) return;
+    let extra;
+    if (headers.trim()) {
+      try { extra = JSON.parse(headers); } catch { throw new Error('请求头请填写 JSON 对象。'); }
+      if (!extra || Array.isArray(extra) || typeof extra !== 'object') throw new Error('请求头请填写 JSON 对象。');
+    }
+    const answer = await api.providerSave({...edit, apiKey: edit.apiKey || undefined, headers: extra,
+      defaultModel: edit.models[modelIndex]?.modelId});
+    if (!answer.ok) throw new Error(answer.message);
+    setList(answer.value); start(null); setMessage('已保存并设为默认模型。');
+  };
+  const probe = async (discover: boolean) => {
+    if (!edit || !api?.providerPreflight) return;
+    const draft = {...edit, apiKey: edit.apiKey || undefined, headers: headers.trim() ? JSON.parse(headers) : undefined};
+    const answer = await api.providerPreflight(draft, discover ? '' : edit.models[modelIndex].modelId);
+    if (!answer.ok) throw new Error(answer.message);
+    const {models, contextWindow} = answer.value;
+    if (discover) {
+      setFound(models);
+      setMessage(models.length ? '选择模型 ID 或手动输入。' : '服务未返回列表，请手动输入模型 ID。');
+    } else {
+      const size = contextWindow ?? edit.models[modelIndex].contextWindow;
+      setMessage(`连接成功 · ${size.toLocaleString()} tokens · ${size >= 65536 ? '完整分析' : size >= 32768 ? '按阶段分组' : '仅月结和追问'}`);
+    }
+  };
+  const row = edit?.models[modelIndex];
+  const update = (patch: Partial<ModelOption>) => edit && change({models: edit.models.map((m, i) => i === modelIndex ? {...m, ...patch} : m)});
+  return <Section title="模型与推理服务">
+    {list.providers.map(item => <Row key={item.id} label={item.label}
+      note={item.models.map(m => (item.id === list.selected?.provider && m.modelId === list.selected.model ? '默认 · ' : '') + m.label).join('、')}>
+      <Button type="button" variant="outline" size="sm" onClick={() => start(item)}>编辑</Button>
+      <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => {
+        if (remove !== item.id) { setRemove(item.id); return; }
+        void run(async () => {
+          const answer = await api!.providerDelete!(item.id);
+          if (!answer.ok) throw new Error(answer.message);
+          setList(answer.value); start(null);
+        });
+      }}>{remove === item.id ? '确认移除' : '移除'}</Button>
+    </Row>)}
+    {!edit && <Row label="添加推理服务" note="密钥和自定义请求头使用系统钥匙串加密。">
+      <Button variant="outline" size="sm" type="button" onClick={onWorkspace}>去工作区</Button>
+      <Button size="sm" disabled={!api?.providerSave} onClick={() => start(blank('openai_compatible'))}>添加服务</Button>
+    </Row>}
+    {edit && row && <fieldset disabled={busy}>
+      <Row label="协议">{id => <NativeSelect id={id} value={edit.type} onChange={e => start({...blank(e.target.value as Provider['type']), id: edit.id})}>
+        {Object.entries(labels).map(([value,label]) => <option key={value} value={value}>{label}</option>)}
+      </NativeSelect>}</Row>
+      <Row label="服务名称">{id => <Input id={id} value={edit.label} onChange={e => change({label:e.target.value})}/>}</Row>
+      <Row label="服务地址" note="兼容接口请包含 /v1，原生协议可使用默认地址。">{id => <Input id={id} value={edit.baseUrl} placeholder="http://127.0.0.1:8000/v1" onChange={e => change({baseUrl:e.target.value})}/>}</Row>
+      <Row label="免密钥连接">{id => <Switch id={id} checked={edit.authMode === 'none'} onCheckedChange={on => change({authMode:on?'none':'api_key',apiKey:undefined})}/>}</Row>
+      {edit.authMode !== 'none' && <Row label="API 密钥">{id => <Input id={id} autoComplete="off" type="password" placeholder={edit.id ? '留空保留原密钥' : ''} value={edit.apiKey ?? ''} onChange={e => change({apiKey:e.target.value})}/>}</Row>}
+      <Row label="默认模型">
+        <NativeSelect aria-label="选择默认模型" value={modelIndex} onChange={e => setModelIndex(Number(e.target.value))}>
+          {edit.models.map((m,i) => <option key={i} value={i}>{m.modelId || '新模型'}</option>)}
+        </NativeSelect>
+        <Button size="sm" variant="outline" onClick={() => {change({models:[...edit.models,blank(edit.type).models[0]]}); setModelIndex(edit.models.length);}}>添加模型</Button>
+        {edit.models.length > 1 && <Button size="sm" variant="ghost" onClick={() => {change({models:edit.models.filter((_,i)=>i!==modelIndex)});setModelIndex(0);}}>移除模型</Button>}
+      </Row>
+      <Row label="模型 ID">{id => <Input id={id} value={row.modelId} list="foundry-models" onChange={e => update({modelId:e.target.value,label:e.target.value})}/>}</Row>
+      <datalist id="foundry-models">{found.map(name => <option key={name} value={name}/>)}</datalist>
+      <Row label="上下文窗口" note="32K 起按阶段加载工具，64K 起开放完整分析。">{id => <Input id={id} type="number" min={1} value={row.contextWindow} onChange={e => update({contextWindow:Number(e.target.value)})}/>}</Row>
+      <Row label="支持推理">{id => <Switch id={id} checked={row.supportsThinking} onCheckedChange={on=>update({supportsThinking:on})}/>}</Row>
+      <details><summary className="px-4 py-2 cursor-pointer">高级协议设置</summary>
+        <Row label="自定义请求头" note="留空保留，输入 {} 清空。">{id => <Input id={id} type="password" autoComplete="off" value={headers} onChange={e=>setHeaders(e.target.value)}/>}</Row>
+        <Row label="输出上限字段">{id => <NativeSelect id={id} value={String(edit.compat.maxTokensField ?? 'max_tokens')} onChange={e=>change({compat:{...edit.compat,maxTokensField:e.target.value}})}>
+          <option>max_tokens</option><option>max_completion_tokens</option>
+        </NativeSelect>}</Row>
+        {([['reasoningContent','回传推理块', row.supportsThinking],['streamOptions','请求流式用量',true],['omitReasoningEffortNone','省略关闭推理字段',true],['useResponses','OpenAI Responses',false]] as const).map(([key,label,initial]) =>
+          <Row key={key} label={label}>{id => <Switch id={id} checked={Boolean(edit.compat[key] ?? initial)} onCheckedChange={on=>change({compat:{...edit.compat,[key]:on}})}/>}</Row>)}
+      </details>
+      <Row label="服务检测">
+        <Button size="sm" variant="outline" onClick={() => void run(()=>probe(true))}>拉取模型列表</Button>
+        <Button size="sm" variant="outline" onClick={() => void run(()=>probe(false))}>检测连接与席位能力</Button>
+      </Row>
+      <Row label={busy ? '处理中…' : '保存当前配置'}>
+        <Button variant="ghost" size="sm" onClick={() => start(null)}>取消</Button>
+        <Button size="sm" onClick={() => void run(save)}>保存并设为默认</Button>
+      </Row>
+    </fieldset>}
+    {message && <p className="px-4 py-2" role="status">{message}</p>}
+  </Section>;
 }
