@@ -2,7 +2,7 @@
 import { createHash, webcrypto } from 'node:crypto';
 import { StrictMode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentEvent, History } from '../electron/agent/client.js';
 import { ConversationPane } from '../src/views/conversation/ConversationPane.js';
 import { press } from './press.js';
@@ -35,6 +35,14 @@ function connect(patch: Partial<History> & {draft?: string; draftReference?: {re
   return api;
 }
 
+beforeEach(() => {
+  const storage = new Map<string, string>();
+  vi.stubGlobal('localStorage', {
+    getItem: (key: string) => storage.get(key) ?? null,
+    setItem: (key: string, text: string) => storage.set(key, text),
+    removeItem: (key: string) => storage.delete(key),
+  });
+});
 afterEach(() => {cleanup(); vi.unstubAllGlobals(); vi.clearAllMocks();});
 const input = () => screen.findByRole('textbox', {name: '消息'}) as Promise<HTMLTextAreaElement>;
 const change = (box: HTMLElement, value: string) => fireEvent.change(box, {target: {value}});
@@ -270,6 +278,56 @@ it('binds § to the current task’s latest revision when opened without a refer
   fireEvent.click(button('发送'));
   expect(api.agentSend).toHaveBeenCalledWith('session', expect.objectContaining({text: '基于修订 2（two）\n改写'}));
   await waitFor(() => expect(box.value).toBe(''));
+});
+
+describe('unsent drafts', () => {
+  it('restores text and the revision across session changes and remounts, and clears both after admission', async () => {
+    const api = connect();
+    api.agentHistory.mockResolvedValueOnce(ok({...history, draftReference: {draftId: 'd3', revision: 3}}));
+    const view = render(<ConversationPane {...props}/>);
+    change(await input(), '  保留第 1 行\n核对利润');
+    api.agentHistory.mockResolvedValueOnce(ok({...history, sessionId: 'second'}));
+    view.rerender(<ConversationPane {...props} sessionId="second"/>);
+    const second = await input();
+    expect(second.value).toBe('');
+    expect(screen.queryByText('基于修订 3')).toBeNull();
+    change(second, '第二个会话');
+    view.rerender(<ConversationPane {...props}/>);
+    expect((await input()).value).toBe('  保留第 1 行\n核对利润');
+    expect(screen.getByText('基于修订 3')).toBeTruthy();
+    view.unmount();
+    api.agentHistory.mockResolvedValueOnce(ok({...history, draft: '来自数字卡的问题'}));
+    const restart = render(<ConversationPane {...props}/>);
+    const restored = await input();
+    expect(restored.value).toBe('  保留第 1 行\n核对利润\n来自数字卡的问题');
+    expect(screen.getByText('基于修订 3')).toBeTruthy();
+    expect(api.agentSend).not.toHaveBeenCalled();
+    fireEvent.click(button('发送'));
+    await waitFor(() => expect(restored.value).toBe(''));
+    restart.unmount();
+    render(<ConversationPane {...props}/>);
+    expect((await input()).value).toBe('');
+    expect(screen.queryByText('基于修订 3')).toBeNull();
+  });
+
+  it('retains refused text, honors manual deletion and fences the task even for identical session ids', async () => {
+    const api = connect();
+    api.agentSend.mockRejectedValueOnce(new Error());
+    const view = render(<ConversationPane {...props}/>);
+    change(await input(), '未送达');
+    fireEvent.click(button('发送'));
+    await screen.findByText('对话服务暂时不可用，请重试。');
+    api.agentHistory.mockResolvedValueOnce(ok({...history, taskId: 'another'}));
+    view.rerender(<ConversationPane {...props} taskId="another"/>);
+    expect((await input()).value).toBe('');
+    view.rerender(<ConversationPane {...props}/>);
+    const restored = await input();
+    expect(restored.value).toBe('未送达');
+    change(restored, '');
+    view.unmount();
+    render(<ConversationPane {...props}/>);
+    expect((await input()).value).toBe('');
+  });
 });
 
 it('reopens the exact analysis run for interactive scenario, goal and sensitivity cards', async () => {

@@ -4,7 +4,8 @@ import { bridge } from '../../bridge.js';
 import { ComposerLoader } from '../../components/boardui/application/composer-loader.js';
 import { Popover } from '../../components/boardui/base/popover/popover.js';
 import { Button } from '../../components/ui/button.js';
-import { object, type ConversationHistory, type DraftReference, type Shortcut } from './conversation.js';
+import { object, type ConversationHistory, type Shortcut } from './conversation.js';
+import { useConversationDraft } from './useConversationDraft.js';
 
 function ShortcutMenu({items, filter, anchor, close}: {
   items: Shortcut[]; filter: string; anchor: RefObject<HTMLTextAreaElement | null>; close: (item?: Shortcut) => void;
@@ -47,8 +48,7 @@ type Props = {
 
 export function ConversationComposer({history, busy, onSend, onStop}: Props) {
   const {running, pending, taskId, shortcuts, draftReference} = history;
-  const [text, setText] = useState(history.draft ?? '');
-  const [reference, setReference] = useState<DraftReference | undefined>(draftReference);
+  const {text, reference, setText, setReference, storageError, clearSent} = useConversationDraft(history);
   const [menu, setMenu] = useState<{start: number; end: number; filter: string}>();
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState('');
@@ -114,8 +114,7 @@ export function ConversationComposer({history, busy, onSend, onStop}: Props) {
     if (!text.trim() || disabled || menu) return;
     const prefix = reference ? `基于修订 ${reference.revision}（${reference.draftId}）\n` : '';
     if (await onSend(prefix + text.trim())) {
-      setText('');
-      setReference(undefined);
+      clearSent();
       setError('');
       setNotice(running ? '已补充说明' : '');
       box.current?.focus();
@@ -128,6 +127,7 @@ export function ConversationComposer({history, busy, onSend, onStop}: Props) {
       if (event.dataTransfer.files.length) void attach(Array.from(event.dataTransfer.files));
     }}>
     {error && <p role="alert">{error}</p>}
+    {storageError && <small role="status">无法保存本地草稿，离开对话前请复制消息。</small>}
     {notice && <small role="status">{notice}</small>}
     <ComposerLoader active={running} radius={16}>
       <div className="fa-chat-input">
