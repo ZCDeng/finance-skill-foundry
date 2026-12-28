@@ -21,7 +21,7 @@ import {
   WorkbookPreviews,
   workbookOutputPath,
 } from '../reads.js';
-import { LocatorError, locatorArgs, locatorHighlight, pageArgs, pathFreePayload } from '../source-locator.js';
+import { LocatorError, locatorArgs, locatorHighlight, pageArgs, pathFreePayload, workbookPreviewPayload } from '../source-locator.js';
 import { changeTaskLifecycle, emptyTasks, newTask, purgeTask, removeSamples, sampleNextMonth, sampleReference, sampleTask } from '../writes.js';
 import { CHANNELS, type WaitKind } from './contract.js';
 import { appendWait, waitEntry } from '../timing.js';
@@ -845,7 +845,7 @@ export function registerIpc(
   // No renderer path, CLI stderr, or host-only metadata crosses either preview channel.
   const workbookAnswer = async <T>(read: () => Promise<T>) => {
     try {
-      return { ok: true, value: pathFreePayload(await read()) };
+      return { ok: true, value: workbookPreviewPayload(await read()) };
     } catch (error) {
       return { ok: false, refused: error instanceof FoundryRefusal, message: '无法读取这份归档工作簿，请检查工作表或单元格范围。' };
     }
@@ -896,7 +896,7 @@ export function registerIpc(
           const opened = await previews.open({
             task: id, sha256: String(locator.source_hash ?? ''), dataset_id: objectId(locator.dataset_id),
           }, { sheet, focus_range: range });
-          return pathFreePayload({ ...payload, ...opened, viewer: 'workbook' });
+          return { ...payload, ...workbookPreviewPayload(opened), viewer: 'workbook' };
         } catch (error) {
           if (error instanceof FoundryRefusal) throw new LocatorError('locator_forbidden');
           throw new LocatorError('preview_unavailable');

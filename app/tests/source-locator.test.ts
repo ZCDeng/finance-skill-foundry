@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { locatorArgs, locatorHighlight, pathFreePayload, pageArgs } from '../electron/source-locator.js';
+import { locatorArgs, locatorHighlight, pathFreePayload, pageArgs, workbookPreviewPayload } from '../electron/source-locator.js';
 
 describe('source locator IPC arguments', () => {
   it('accepts a fact id or a run cell and rejects paths', () => {
@@ -108,5 +108,34 @@ describe('source locator highlight', () => {
       {start_col: '1'}, {focus_range: 'B1,3'}, {dataset_id: 'x'}]) {
       expect(() => pageArgs({sheet: '费用', ...bad})).toThrow();
     }
+  });
+
+  it('preserves literal slash and URL cell values while excluding host metadata from workbook previews', () => {
+    const clean = workbookPreviewPayload({
+      task: 'a'.repeat(32),
+      sha256: 'c'.repeat(64),
+      excel_range: '费用!D18',
+      path: '/store/secret.xlsx',
+      origin: 'http://127.0.0.1:9081',
+      page: {
+        sheet: '费用',
+        sheets: ['费用', '总表'],
+        file: '/store/secret.xlsx',
+        prefetched: [{ sheet: '总表', cells: [] }],
+        cells: [
+          { address: 'D18', row: 18, column: 4, kind: 'text', display: '/', cached_value: null, path: '/store/secret.xlsx' },
+          { address: 'E18', row: 18, column: 5, kind: 'text', display: 'https://example.com', formula: 'HYPERLINK("https://example.com")', cached_value: 'https://example.com' },
+        ],
+      },
+    });
+    expect(JSON.stringify(clean)).not.toContain('/store');
+    expect(JSON.stringify(clean)).not.toContain('127.0.0.1');
+    const page = clean.page as Record<string, unknown>;
+    expect(page).not.toHaveProperty('file');
+    expect(page).not.toHaveProperty('prefetched');
+    expect(page.cells).toEqual([
+      { address: 'D18', row: 18, column: 4, kind: 'text', display: '/', cached_value: null },
+      { address: 'E18', row: 18, column: 5, kind: 'text', display: 'https://example.com', formula: 'HYPERLINK("https://example.com")', cached_value: 'https://example.com' },
+    ]);
   });
 });
