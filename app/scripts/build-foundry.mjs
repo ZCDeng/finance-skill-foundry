@@ -200,7 +200,7 @@ console.log('building a throwaway environment …');
 // `--clear`: the build environment is throwaway, and `uv venv` refuses to
 // reuse one. Without it a second build fails on the venv it made itself,
 // which is a script that works exactly once per checkout.
-execFileSync('uv', ['venv', '--clear', '--python', '3.14', venv], { stdio: 'inherit' });
+execFileSync('uv', ['venv', '--clear', '--managed-python', '--python', '3.14.2', venv], { stdio: 'inherit' });
 execFileSync('uv', ['pip', 'install', '--python', python, 'pyinstaller', `${KIT}[agent]`], { stdio: 'inherit' });
 
 /*
