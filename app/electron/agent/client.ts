@@ -9,7 +9,7 @@ export type AgentEvent =
   | {type: 'delivery'; proof: Record<string, unknown>}
   | {type: 'end'; pending: number}
   | {type: 'error'; message: string; code?: string}
-  | {type: 'child'; sessionId: string; event: AgentEvent};
+  | {type: 'child'; sessionId: string; turn?: number; event: AgentEvent};
 export type History = {taskId: string; sessionId: string; seat: string; events: AgentEvent[]; running: boolean; pending: number};
 export type ChatRequest = {text: string; provider?: string; model?: string} | {answers: unknown[]; provider?: string; model?: string};
 

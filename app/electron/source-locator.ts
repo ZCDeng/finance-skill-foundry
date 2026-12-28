@@ -67,6 +67,97 @@ export function pathFreePayload(value: unknown): Record<string, unknown> {
   return stripPaths(value) as Record<string, unknown>;
 }
 
+const CELL_KEYS: Record<string, 'string' | 'number' | 'boolean' | 'nullableString'> = {
+  address: 'string',
+  row: 'number',
+  column: 'number',
+  column_letter: 'string',
+  kind: 'string',
+  display: 'string',
+  exact: 'nullableString',
+  formula: 'nullableString',
+  cached_value_available: 'boolean',
+  cached_value: 'nullableString',
+  number_format: 'string',
+  merged: 'boolean',
+};
+
+function recordOf(value: unknown): Record<string, unknown> | undefined {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return undefined;
+  return value as Record<string, unknown>;
+}
+
+function pickNumbers(value: unknown, keys: readonly string[]) {
+  const rec = recordOf(value);
+  if (!rec) return undefined;
+  const out: Record<string, number> = {};
+  for (const key of keys) {
+    const item = rec[key];
+    if (typeof item !== 'number' || !Number.isFinite(item)) return undefined;
+    out[key] = item;
+  }
+  return out;
+}
+
+function sanitizeCell(value: unknown): Record<string, unknown> | undefined {
+  const rec = recordOf(value);
+  if (!rec) return undefined;
+  const out: Record<string, unknown> = {};
+  for (const [key, kind] of Object.entries(CELL_KEYS)) {
+    const item = rec[key];
+    if (item === undefined) continue;
+    if (kind === 'string' && typeof item === 'string') out[key] = item;
+    else if (kind === 'number' && typeof item === 'number' && Number.isFinite(item)) out[key] = item;
+    else if (kind === 'boolean' && typeof item === 'boolean') out[key] = item;
+    else if (kind === 'nullableString' && (item === null || typeof item === 'string')) out[key] = item;
+  }
+  return out;
+}
+
+export function workbookPagePayload(value: unknown): Record<string, unknown> {
+  const rec = recordOf(value);
+  if (!rec) throw new Error('invalid workbook page');
+  const out: Record<string, unknown> = {};
+  if (Array.isArray(rec.sheets)) out.sheets = rec.sheets.filter((item): item is string => typeof item === 'string');
+  if (typeof rec.sheet === 'string') out.sheet = rec.sheet;
+  if (typeof rec.range === 'string') out.range = rec.range;
+  const bounds = pickNumbers(rec.bounds, ['min_row', 'min_col', 'max_row', 'max_col']);
+  if (bounds) out.bounds = bounds;
+  const sheetBounds = pickNumbers(rec.sheet_bounds, ['min_row', 'min_col', 'max_row', 'max_col']);
+  if (sheetBounds) out.sheet_bounds = sheetBounds;
+  if (rec.focus_bounds === null) out.focus_bounds = null;
+  else {
+    const focusBounds = pickNumbers(rec.focus_bounds, ['min_row', 'min_col', 'max_row', 'max_col']);
+    if (focusBounds) out.focus_bounds = focusBounds;
+  }
+  if (Array.isArray(rec.merged_spans)) {
+    out.merged_spans = rec.merged_spans
+      .map((span) => pickNumbers(span, ['min_row', 'min_col', 'row_span', 'col_span']))
+      .filter((span): span is Record<string, number> => span !== undefined);
+  }
+  if (typeof rec.page_rows === 'number' && Number.isFinite(rec.page_rows)) out.page_rows = rec.page_rows;
+  if (typeof rec.page_columns === 'number' && Number.isFinite(rec.page_columns)) out.page_columns = rec.page_columns;
+  if (Array.isArray(rec.cells)) {
+    out.cells = rec.cells
+      .map(sanitizeCell)
+      .filter((cell): cell is Record<string, unknown> => cell !== undefined);
+  }
+  return out;
+}
+
+export function workbookPreviewPayload(value: unknown): Record<string, unknown> {
+  const rec = recordOf(value);
+  if (!rec) throw new Error('invalid workbook preview');
+  if ('page' in rec) {
+    const out: Record<string, unknown> = { page: workbookPagePayload(rec.page) };
+    if (typeof rec.task === 'string') out.task = rec.task;
+    if (typeof rec.sha256 === 'string') out.sha256 = rec.sha256;
+    if (typeof rec.excel_range === 'string') out.excel_range = rec.excel_range;
+    return out;
+  }
+  return workbookPagePayload(rec);
+}
+
 function stripPaths(value: unknown, key?: string): unknown {
   if (Array.isArray(value)) return value.map((item) => stripPaths(item)).filter((item) => item !== undefined);
   if (!value || typeof value !== 'object') {

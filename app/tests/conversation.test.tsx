@@ -5,6 +5,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AgentEvent, History } from '../electron/agent/client.js';
 import { ConversationPane } from '../src/views/conversation/ConversationPane.js';
+import { turnsOf } from '../src/views/conversation/conversation.js';
 import { press } from './press.js';
 import health from './fixtures/collection-health-run.json';
 
@@ -151,6 +152,23 @@ it('groups tool states, keeps child events separate and opens a filed workbook',
   fireEvent.click(button(/归档.*5/));
   expect(previewOpen).toHaveBeenCalledWith('task', filed[0].sha256, '.xlsx');
   await waitFor(() => expect(onPreview).toHaveBeenCalledWith(preview));
+});
+
+it('replays persisted child events beneath the parent turn that spawned them', () => {
+  const turns = turnsOf([
+    {type: 'user', text: '第一轮问题'},
+    {type: 'tool', index: 0, name: 'analysis-delegate'},
+    {type: 'result', index: 0, state: 'success'},
+    {type: 'text', text: '第一轮答复'},
+    {type: 'user', text: '第二轮问题'},
+    {type: 'text', text: '第二轮答复'},
+    {type: 'child', sessionId: 'child-1', turn: 0, event: {type: 'start'}},
+    {type: 'child', sessionId: 'child-1', turn: 0, event: {type: 'text', text: '第一轮子任务结果'}},
+  ]);
+  expect(turns).toHaveLength(2);
+  expect([...turns[0].children.keys()]).toEqual(['child-1']);
+  expect(turns[0].children.get('child-1')).toHaveLength(2);
+  expect(turns[1].children.size).toBe(0);
 });
 
 const finalText = '已保存财务解释。\n' + '这是有明确来源与限制的最终答复。'.repeat(30);

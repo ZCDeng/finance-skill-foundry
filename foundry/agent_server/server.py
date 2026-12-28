@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+from functools import partial
 import json
 import os
 from pathlib import Path
@@ -19,6 +20,11 @@ from foundry.task import TaskStore
 from .protocol import PublicReply, answer_input, encode_event
 
 SEATS = {"analysis": "analysis", "period": "period", "followup": "f3", "author": "author"}
+
+
+def provider_identity(config) -> str:
+    base = (config.get("baseUrl") or "").strip().rstrip("/")
+    return f"{config.get('providerId') or ''}:{config.get('type') or ''}:{base}"
 
 
 def search_client(config):
@@ -59,7 +65,7 @@ def build_agent(root, session, seat, workspace, config, steering, state, slots=N
 
     def make_model():
         model = install_token_counter(build_model(config))
-        model.foundry_provider = config.get("providerId") or (config["type"], config.get("baseUrl"))
+        model.foundry_provider = provider_identity(config)
         return model
 
     mode = roster_mode(seat, config["contextWindow"])
@@ -144,6 +150,19 @@ def text_input(data):
     return text
 
 
+def _next_turn_index(events) -> int:
+    turns = 0
+    open_turn = False
+    for event in events:
+        kind = event.get("type")
+        if kind in ("start", "end", "child"):
+            continue
+        if not open_turn or kind in ("user", "answer"):
+            turns += 1
+            open_turn = True
+    return turns
+
+
 class Conversations:
     def __init__(self, root):
         self.root = root
@@ -170,8 +189,10 @@ class Conversations:
         finally:
             self.listeners.discard(queue)
 
-    async def publish(self, child, event):
+    async def publish(self, child, event, *, turn=None):
         record = {"type": "child", "sessionId": child.session_id, "event": event}
+        if turn is not None:
+            record["turn"] = turn
         parent = child.parent_session_id
         frame = encode_event({"parent": parent, "record": record})
         for queue in self.listeners:
@@ -206,7 +227,7 @@ class Conversations:
             slots = capabilities["totalSlots"] or slots
         if slots:
             return self.endpoints.setdefault(endpoint.base_url, InferenceSlots(slots))
-        return None
+        return self.endpoints.get(endpoint.base_url)
 
     async def create(self, request):
         return web.json_response(await asyncio.to_thread(register, self.root, await request.json()))
@@ -272,15 +293,36 @@ class Conversations:
             self.active.pop(sid, None)
 
     async def stream(self, response, ctx, seat, path, saved, data, steering):
+        disconnected = False
+
+        async def send(frame):
+            nonlocal disconnected
+            if disconnected:
+                return
+            try:
+                await response.write(frame)
+            except ConnectionError:
+                disconnected = True
+                raise
+
         async def emit(event):
             frame = encode_event(event)
             saved["events"].append(event)
-            await response.write(frame)
+            await send(frame)
+
+        def abort_state(current_agent):
+            if current_agent is not None:
+                from agentscope.agent import Agent
+
+                list(Agent.interrupt_reply(current_agent.state, getattr(current_agent, "name", seat)))
+                saved["pending"] = []
+                saved["state"] = current_agent.state.model_dump(mode="json")
 
         reply = PublicReply()
         acquired = None
+        agent = None
         try:
-            await response.write(encode_event({"type": "start"}))
+            await send(encode_event({"type": "start"}))
             config = data["model"]
             from agentscope.message import UserMsg
             from agentscope.state import AgentState
@@ -292,8 +334,9 @@ class Conversations:
             if slots:
                 await slots.enter()
                 acquired = slots
+            publish = partial(self.publish, turn=_next_turn_index(saved["events"]))
             agent = await asyncio.to_thread(build_agent, self.root, ctx.session_id, seat,
-                                            workspace_for(self.root, ctx.task_id), config, steering, state, slots, self.publish)
+                                            workspace_for(self.root, ctx.task_id), config, steering, state, slots, publish)
             agent.state.session_id = ctx.session_id
             if saved["pending"]:
                 trigger = answer_input(saved["pending"], data["answers"])
@@ -306,18 +349,29 @@ class Conversations:
                     await emit(event)
             saved["pending"] = reply.pending
             saved["state"] = agent.state.model_dump(mode="json")
-        except (asyncio.CancelledError, ConnectionResetError):
-            await emit({"type": "stopped"})
+        except (asyncio.CancelledError, ConnectionError):
+            abort_state(agent)
+            try:
+                await emit({"type": "stopped"})
+            except ConnectionError:
+                pass
         except Exception as exc:
+            abort_state(agent)
             # Provider exceptions may contain a request including credentials.
-            await emit({"type": "error", "code": type(exc).__name__,
-                        "message": "回复未完成，请检查模型配置与任务状态"})
+            try:
+                await emit({"type": "error", "code": type(exc).__name__,
+                            "message": "回复未完成，请检查模型配置与任务状态"})
+            except ConnectionError:
+                pass
         finally:
             if acquired:
                 await acquired.leave()
             if path.parent.is_dir():
                 await asyncio.to_thread(write_json_atomic, path, saved)
-        await response.write(encode_event({"type": "end", "pending": len(saved["pending"])}))
+        try:
+            await send(encode_event({"type": "end", "pending": len(saved["pending"])}))
+        except ConnectionError:
+            pass
 
 
 def create_app(root: Path, token: str):

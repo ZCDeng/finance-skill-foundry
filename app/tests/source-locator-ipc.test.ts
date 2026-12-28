@@ -81,8 +81,9 @@ describe('source-locator dedicated IPC', () => {
   });
 
   const payload = (digest = hash) => JSON.stringify({
-    source_hash: digest, sheet: '费用', sheets: ['费用', '总表'], cells: [{ display: '20' }],
-    path: '/store/secret.xlsx', prefetched: [{ sheet: '总表', cells: [], file: '/store/secret.xlsx' }],
+    source_hash: digest, sheet: '费用', sheets: ['费用', '总表'],
+    cells: [{ display: '20' }, { address: 'E18', display: '/', cached_value: 'https://example.com', file: '/store/secret.xlsx' }],
+    path: '/store/secret.xlsx', prefetched: [{ sheet: '总表', cells: [{ display: '/' }], file: '/store/secret.xlsx' }],
   });
 
   it('reads an authorized sheet without placing a file or opening a native pane', async () => {
@@ -93,13 +94,17 @@ describe('source-locator dedicated IPC', () => {
       path: '/store/secret.xlsx',
     } })).mockResolvedValueOnce(payload());
     const result = await invoke(CHANNELS.sourceLocatorOpen, task, { fact_id: 'fact-a' });
-    expect(result.value).toMatchObject({ task, sha256: hash, viewer: 'workbook', page: { sheet: '费用' } });
+    expect(result.value).toMatchObject({
+      task, sha256: hash, viewer: 'workbook',
+      page: { sheet: '费用', cells: [{ display: '20' }, { address: 'E18', display: '/', cached_value: 'https://example.com' }] },
+    });
     expect(JSON.stringify(result)).not.toContain('/store');
     expect(result.value.page.prefetched).toBeUndefined();
     expect(mocks.run.mock.calls.map((call) => call[1])).toEqual(['open-source-locator', 'workbook-sheet-preview']);
     expect(JSON.parse(mocks.run.mock.calls[1][2][1])).toMatchObject({ sha256: hash, dataset_id, sheet: '费用', focus_range: 'D18' });
     const next = await invoke(CHANNELS.previewPage, task, hash, { sheet: '总表' });
     expect(next.value.sheet).toBe('总表');
+    expect(next.value.cells).toEqual([{ display: '/' }]);
     expect(JSON.stringify(next)).not.toContain('/store');
     expect((await invoke(CHANNELS.previewPage, 'f'.repeat(32), hash, { sheet: '总表' })).ok).toBe(false);
     expect((await invoke(CHANNELS.previewPage, task, hash, { sheet: '总表', path: '/tmp/x' })).ok).toBe(false);
