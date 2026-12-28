@@ -536,26 +536,15 @@ export interface Bridge {
   billingDrillExport?(task: string, spec: { run: string; figure: DrillFigure; path: (string | null)[]; name: string }): Promise<Answer<{ cancelled: true } | { exported: true; rows: number }>>;
   masterMapImport?(task: string, spec?: { template_id?: string }): Promise<Answer<{ cancelled: true } | Record<string, unknown>>>;
   masterMapExport?(task: string, spec?: { version_id?: string; name?: string }): Promise<Answer<{ cancelled: true } | ({ exported: true } & Record<string, unknown>)>>;
-  /** Absent when this build has no harness install to embed. */
+  /** Also used by the older task and period entry points. */
   harnessStatus?(): Promise<Answer<HarnessStatus>>;
   harnessOpen?(
     intent: Intent,
     task: string,
     seed?: { windowId?: string; briefSha?: string | null; verbatim?: string; draftId?: string; submit?: boolean; requestId?: string },
   ): Promise<Answer<{ sessionId: string; preset: string; submitted?: boolean; blockedReason?: string }>>;
-  harnessLayout?(layout: {x: number; y: number; width: number; height: number; revision: number}): Promise<Answer<{accepted: boolean}>>;
   paneVisible?(screen: string): Promise<Answer<{ screen: string }>>;
-  /**
-   * Main pushes here when the fence cancelled a call the embedded page made.
-   *
-   * The only channel that travels that way, and the only one that does not
-   * answer with `Answer<T>`: nothing asked for it. Returns its unsubscribe.
-   */
-  onHarnessRefused?(cb: (reason: string) => void): () => void;
   onHarnessExited?(cb: () => void): () => void;
-  /** 打开结果 or 钉到看板 on a card in the assistant's answer, checked by the host before it is passed on. */
-  onHarnessCardAction?(cb: (action: HarnessCardAction) => void): () => void;
-  /** Absent when this build has no harness to embed Formulator beside. */
   formulatorLaunch?(): Promise<Answer<LaunchSpec>>;
   formulatorStop?(): Promise<Answer<{ stopped: boolean }>>;
   formulatorStatus?(): Promise<Answer<{ running: LaunchSpec | null }>>;
@@ -599,7 +588,8 @@ export type PinnedCard = {
   run_id: string;
   select: {match: Record<string, string>} & Record<string, unknown>;
 };
-export type HarnessCardAction =
+export const CARD_ACTION = 'foundry:conversation-card';
+export type ConversationCardAction =
   | {action: 'open'; taskId: string; kind: 'analysis'; runId: string; analysisId: string | null}
   | {action: 'open'; taskId: string; kind: 'collection'; runId: string}
   | {action: 'pin'; taskId: string; card: PinnedCard};

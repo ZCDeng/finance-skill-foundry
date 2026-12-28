@@ -1,3 +1,4 @@
+import { CARD_ACTION, type ConversationCardAction } from '../bridge.js';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { RiAlertLine, RiArrowUpLine, RiFileAddLine, RiFolderOpenLine, RiMessage3Line, RiRefreshLine, RiToolsLine, RiWallet3Line } from '@remixicon/react';
 import { bridge, timeWait, when, type Answer, type AnalysisDraft, type AnalysisRevision, type AnalysisRun, type AnalysisState, type DatasetSnapshot, type FinanceDrilldown,
@@ -460,15 +461,10 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
   };
   const canPin = Boolean(bridge()?.financeCall) && !readOnly;
   const pinBoard = useMemo(() => (canPin ? { pin: board.pin } : null), [canPin, board.pin]);
-  /*
-   * A click on a card in the assistant's answer beside this page (dsh-plugin/client.js), for the task on screen only.
-   * 打开结果 opens the run the card read; 钉到看板 is the manager's own pin, through the board's own save, so it lands
-   * pinned and waits for 认可 like any other.
-   */
+  // Clicking a native card is a manager action. Never pin on model output alone.
   useEffect(() => {
-    const api = bridge();
-    if (!api?.onHarnessCardAction) return;
-    return api.onHarnessCardAction((action) => {
+    const receive = (event: Event) => {
+      const action = (event as CustomEvent<ConversationCardAction>).detail;
       const taskId = currentTask.current;
       if (!taskId || action.taskId !== taskId) return;
       setError(''); setNotice('');
@@ -490,7 +486,9 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
       choose(action.analysisId && operationalNow.current.has(action.analysisId) ? 'operations' : 'results');
       // The assistant may have calculated it after this page last read the task.
       void refresh(taskId).catch(() => undefined);
-    });
+    };
+    window.addEventListener(CARD_ACTION, receive);
+    return () => window.removeEventListener(CARD_ACTION, receive);
   }, [board.pin, canPin, choose, refresh]);
   async function saveDraft(taskId: string, spec: Record<string, unknown>): Promise<AnalysisDraft> {
     const api = bridge();

@@ -23,7 +23,7 @@ import { Analysis } from '../src/views/Analysis.js';
 import { PreferencesProvider } from '../src/components/Preferences.js';
 import { DraftBody } from '../src/views/analysis/DraftBody.js';
 import { documentFromMarkdown, documentToMarkdown } from '../electron/reports/format.js';
-import type { Answer, AnalysisDraft, AnalysisRevision, AnalysisRun, AnalysisState, Bridge, DatasetSnapshot, HarnessCardAction, OverviewTask, Preferences, TaskRow } from '../src/bridge.js';
+import type { Answer, AnalysisDraft, AnalysisRevision, AnalysisRun, AnalysisState, Bridge, DatasetSnapshot, ConversationCardAction, OverviewTask, Preferences, TaskRow } from '../src/bridge.js';
 import { acrossElements } from './text-match.js';
 import { writeCopy } from '../src/views/analysis/workingCopy.js';
 import healthFixture from './fixtures/collection-health-run.json';
@@ -1056,7 +1056,7 @@ ${canonicalAppendix} 已改写`;
   });
 
   it('acts on a card in the conversation only for its own task: opens the run it read, and pins it as the manager', async () => {
-    let tell: ((action: HarnessCardAction) => void) | undefined;
+    const tell = (detail: ConversationCardAction) => window.dispatchEvent(new CustomEvent('foundry:conversation-card', {detail}));
     const saved: unknown[] = [];
     const financeCall = vi.fn(async (_taskId: string, command: string, spec?: Record<string, unknown>) => {
       if (command === 'dashboard-read') return success({ dashboard: null });
@@ -1067,29 +1067,26 @@ ${canonicalAppendix} 已改写`;
       }
       return success({});
     });
-    mountBridge({ financeCall, onHarnessCardAction: (cb) => { tell = cb; return () => { tell = undefined; }; } });
+    mountBridge({ financeCall });
     render(<Analysis {...props} embedded section="drafts" />);
-    await waitFor(() => expect(tell).toBeDefined());
-    act(() => tell!({ action: 'open', taskId: 'f'.repeat(32), kind: 'analysis', runId: run.id, analysisId: analysis.id }));
+    act(() => tell({ action: 'open', taskId: 'f'.repeat(32), kind: 'analysis', runId: run.id, analysisId: analysis.id }));
     expect(screen.getByRole('tab', { name: /文稿/ }).getAttribute('aria-selected')).toBe('true');
-    act(() => tell!({ action: 'open', taskId: task.id, kind: 'analysis', runId: run.id, analysisId: analysis.id }));
+    act(() => tell({ action: 'open', taskId: task.id, kind: 'analysis', runId: run.id, analysisId: analysis.id }));
     expect(await screen.findByText('900,719,925,474,099.99')).toBeTruthy();
     expect(screen.getByRole('tab', { name: /财务分析/ }).getAttribute('aria-selected')).toBe('true');
     const card = { kind: 'figure' as const, title: '华东利润', run_id: run.id, select: { match: {}, column: 'profit' } };
-    act(() => tell!({ action: 'pin', taskId: task.id, card }));
+    act(() => tell({ action: 'pin', taskId: task.id, card }));
     await waitFor(() => expect(saved).toEqual([{ parent_id: null, cards: [{ ...card, state: 'pinned' }] }]));
     expect(await screen.findByText('已钉到看板，等你在「看板」页认可。')).toBeTruthy();
   });
 
   it('opens the run a conversation card read even while the results page is already showing another', async () => {
-    let tell: ((action: HarnessCardAction) => void) | undefined;
+    const tell = (detail: ConversationCardAction) => window.dispatchEvent(new CustomEvent('foundry:conversation-card', {detail}));
     const earlier = { ...run, id: '9'.repeat(32), result: { ...run.result!, rows: [{ profit: '900719925474000.09' }] } };
-    mountBridge({ analysisState: async () => success({ ...initial, runs: [earlier, run] }),
-      onHarnessCardAction: (cb) => { tell = cb; return () => { tell = undefined; }; } });
+    mountBridge({ analysisState: async () => success({ ...initial, runs: [earlier, run] }) });
     render(<Analysis {...props} embedded section="results" />);
     await screen.findByText('900,719,925,474,099.99');
-    await waitFor(() => expect(tell).toBeDefined());
-    act(() => tell!({ action: 'open', taskId: task.id, kind: 'analysis', runId: earlier.id, analysisId: analysis.id }));
+    act(() => tell({ action: 'open', taskId: task.id, kind: 'analysis', runId: earlier.id, analysisId: analysis.id }));
     expect(await screen.findByText('900,719,925,474,000.09')).toBeTruthy();
     expect(screen.queryByText('900,719,925,474,099.99')).toBeNull();
   });

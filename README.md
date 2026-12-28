@@ -130,13 +130,16 @@ foundry --var VAR --task TASK analysis-export --draft DRAFT_ID --format xlsx
 
 ## 开发与打包
 
-依赖以 `pyproject.toml`、`uv.lock`、`app/package-lock.json` 为准。当前固定 harness 为 `@deepseek-ai/dsh@0.1.1-rc.2`。没有为本轮新增第三方依赖。
+桌面对话由本机 `foundry agent-serve` 提供。Electron 主进程保管环回令牌和加密凭证，工作簿以只读方式在工作台预览。服务使用 `pyproject.toml` 的 `agent` 可选依赖组，开发环境通过 `dev` 一并安装。Formulator 单独构建。
+
+在「设置 → 模型与推理服务」选择原生协议或 OpenAI 兼容接口。免密钥服务需要显式开启免密钥连接。模型 ID 可手动填写，也可从支持发现的端点拉取。经营分析需要 32K 以上上下文，64K 以下按阶段加载工具。联网搜索默认关闭，只有指定 HTTPS 服务和独立密钥后，助手才可把查询词交给该服务。旧配置首次读取后单向导入，原始配置仍由用户保管。
+
+Excel 加载项保留在独立的 `excel-addin/` 和 Python 发行包内。离线桌面包不携带依赖 Office.js 的页面，使用该包启动 Excel 桥接时请用 `--static-root` 指定加载项目录。
 
 ```bash
 uv sync --extra dev
 cd app
 npm ci
-npm run harness
 npm run foundry
 npm run formulator
 npm run package
@@ -152,7 +155,9 @@ npm run package
 .venv/bin/python -m pytest -q
 npm test --prefix app
 npm run build --prefix app
-FOUNDRY_DSH_BIN="$PWD/app/extra/dsh/node_modules/@deepseek-ai/dsh/lib/bin.js" .venv/bin/python -m pytest -q tests/test_real_load.py tests/test_analysis_runtime.py
+.venv/bin/python -m pytest -q tests/test_agent_*.py tests/test_analysis_runtime.py
+app/extra/foundry/foundry agent-serve --var /tmp/fa-offline --self-test
+.venv/bin/python tools/verify_finance_evals.py --validate-fixture-only --output /tmp/fa-fixtures
 .venv/bin/python tools/verify_analysis_workbench.py --foundry .venv/bin/foundry
 .venv/bin/python tools/verify_analysis_workbench.py --foundry app/extra/foundry/foundry
 ```

@@ -1,5 +1,6 @@
+import { Button } from '../../components/ui/button.js';
 import { memo, useEffect, useState, type ReactNode } from 'react';
-import { bridge, type AnalysisState, type Answer } from '../../bridge.js';
+import { CARD_ACTION, bridge, type ConversationCardAction, type PinnedCard, type AnalysisState, type Answer } from '../../bridge.js';
 import { Figure } from '../../components/Figure.js';
 import { RankBars, type RankItem } from '../../components/charts/RankBars.js';
 import { SmallMultiples } from '../../components/charts/SmallMultiples.js';
@@ -182,5 +183,19 @@ export const AnswerCard = memo(function AnswerCard({card, taskId, onSource}: Pro
       {card.kind !== 'bridge' && string(card.unit) && <small>单位 · {string(card.unit)}</small>}
     </>;
   }
-  return <section className="fa-chat-card" aria-label={title}><h4>{title}</h4>{body}</section>;
+  const source = object(card.source) ? card.source : {};
+  const runId = string(source.run_id);
+  const dispatch = (detail: ConversationCardAction) => window.dispatchEvent(new CustomEvent(CARD_ACTION, { detail }));
+  const pin = object(card.pin) && card.pin.run_id === runId && object(card.pin.select)
+    && object(card.pin.select.match) && Object.values(card.pin.select.match).every(value => typeof value === 'string')
+    && ['figure', 'rank', 'bridge', 'goal', 'sensitivity'].includes(string(card.pin.kind))
+    ? {kind:card.pin.kind, title, run_id:runId, select:card.pin.select} as PinnedCard : null;
+  return <section className="fa-chat-card" aria-label={title}><h4>{title}</h4>{body}
+    {/^[a-f0-9]{32}$/.test(runId) && <div className="flex gap-2">
+      <Button type="button" size="chip" variant="outline" onClick={() => dispatch(source.kind === 'collection'
+        ? {action: 'open', taskId, kind: 'collection', runId}
+        : {action: 'open', taskId, kind: 'analysis', runId, analysisId: string(source.analysis_id) || null})}>打开结果</Button>
+      {pin && <Button type="button" size="chip" variant="outline" onClick={() => dispatch({action: 'pin', taskId, card: pin})}>钉到看板</Button>}
+    </div>}
+  </section>;
 });

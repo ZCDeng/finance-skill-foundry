@@ -3,7 +3,7 @@
  *
  * Asking never sends and never runs anything: the question lands in the composer after any text
  * already there, and the manager decides what goes. The words of the ones that are also in the
- * composer's 「/」 menu are the same words (`dsh-plugin/client.js`, FINANCE_SHORTCUTS); a test
+ * composer's 「/」 menu are the same words (`tool_contracts/shortcuts.json`); a test
  * holds them together.
  */
 export const ASK_EVENT = 'fnd:ask';

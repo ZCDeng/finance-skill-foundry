@@ -7,7 +7,7 @@ import { WAIT_KINDS, type WaitKind, type WaitOutcome } from './ipc/contract.js';
  * The local wait-timing log: one JSON line per user wait, in this app's own
  * folder, never the task store and never sent anywhere.
  *
- * Its own module for the reason `harness/wiring.ts` is: the IPC layer reaches
+ * The IPC layer reaches
  * the store only through the CLI, and this file is not the store.
  */
 export const TIMING_LOG = 'wait-timing.jsonl';
