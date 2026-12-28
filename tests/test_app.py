@@ -1,12 +1,12 @@
 """The desktop app's own suite, run from the one place that runs everything.
 
 Node tests that only run when someone remembers to `cd app && npm test` are node
-tests that stop running. The bundle suite is already wired this way in
-`test_plugin.py`; this is the same wiring for the app.
+tests that stop running. Keep the renderer, Electron and package gates together.
 """
 
 from __future__ import annotations
 
+import json
 import shutil
 import subprocess
 import time
@@ -120,10 +120,8 @@ def test_the_app_is_a_caller_not_a_mutator() -> None:
     imports = re.compile(r"""^\s*(?:import[^\n]*from\s*['"]([^'"]+)['"]|const[^\n]*=\s*require\(['"]([^'"]+)['"]\))""", re.M)
     banned = {"node:fs", "node:fs/promises", "fs", "duckdb"}
 
-    # Scoped to the files that face the store. `harness/wiring.ts` uses `fs` to
-    # place a link inside the harness home, which is this app's own directory and
-    # has nothing to do with the catalog -- a blanket ban there would be a rule
-    # about the wrong thing.
+    # Only the CLI boundary faces the store. Reports and user settings have
+    # their own legitimate file I/O in other modules.
     for name in ("foundry.ts", "reads.ts", "ipc/register.ts"):
         path = APP / "electron" / name
         for match in imports.finditer(path.read_text(encoding="utf-8")):
@@ -166,3 +164,32 @@ def test_every_command_the_app_calls_exists_on_the_cli(capsys: pytest.CaptureFix
     assert named, "no subcommand names found in reads.ts"
     unknown = sorted(name for name in named if name not in available)
     assert not unknown, f"reads.ts names commands the CLI does not have: {unknown}"
+
+
+def test_desktop_package_requires_both_frozen_services_without_a_node_runtime_stage() -> None:
+    scripts = json.loads((APP / "package.json").read_text(encoding="utf-8"))["scripts"]
+    assert "harness" not in scripts and "harness:check" not in scripts
+    for target in ("package", "package:signed", "dist"):
+        commands = scripts[target].split(" && ")
+        assert commands[:3] == ["npm run foundry:check", "npm run formulator:check", "npm run formulator:gate"]
+        assert "npm run clean:electron" in commands
+        assert commands.index("npm run clean:electron") < commands.index("npm run build")
+        assert "--arm64" in commands[-1]
+    builder = (APP / "electron-builder.yml").read_text(encoding="utf-8")
+    assert "afterPack: scripts/check-packaged-bundle.cjs" in builder
+    assert "extra/dsh" not in builder and "dsh-plugin" not in builder
+    workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    assert "npm run harness" not in workflow and "--max-old-space-size=6144" not in workflow
+    assert "shasum -a 256 -c SHA256SUMS" in workflow
+
+
+def test_agent_serve_is_a_real_cli_entry(capsys: pytest.CaptureFixture[str]) -> None:
+    # This entry dispatches before the main argparse table, to keep short CLI
+    # calls free of the agent stack. Exercise the public argv used by Electron.
+    from foundry.cli import main
+
+    with pytest.raises(SystemExit) as exit_info:
+        main(["agent-serve", "--help"])
+    assert exit_info.value.code == 0
+    help_text = capsys.readouterr().out
+    assert all(flag in help_text for flag in ("--var", "--host", "--port", "--self-test"))

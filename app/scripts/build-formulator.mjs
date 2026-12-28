@@ -24,6 +24,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { formulatorSourceHash, stampedHash } from './source-hash.mjs';
+import { checkFrozenBundle } from './check-packaged-bundle.cjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const APP = join(HERE, '..');
@@ -55,9 +56,7 @@ function check() {
   if (!existsSync(join(STAGE, '_internal', 'foundry'))) {
     problems.push('the bundle does not carry foundry, so the locked-catalog connector cannot load');
   }
-  for (const path of ['agentscope', 'foundry/agent_server', 'foundry/resources/tiktoken_cache']) {
-    if (existsSync(join(STAGE, '_internal', path))) problems.push(`unexpected agent files: ${path}`);
-  }
+  if (existsSync(BIN)) checkFrozenBundle(STAGE, 'formulator', problems);
   if (problems.length === 0) {
     // The CLI bundle has the same check. Without one here the two could carry
     // different `foundry`s, and the connector would read a catalog with code
@@ -113,9 +112,12 @@ writeFileSync(
   entry,
   [
     'import multiprocessing',
+    'import os',
     '',
     'if __name__ == "__main__":',
     '    multiprocessing.freeze_support()',
+    '    os.environ["LITELLM_OFFLINE_MODE"] = "true"',
+    '    os.environ["LITELLM_LOCAL_MODEL_COST_MAP"] = "true"',
     '    from data_formulator.app import run_app',
     '',
     '    run_app()',
@@ -127,7 +129,7 @@ writeFileSync(
 // tables. Keep the connector's .py resources verbatim, just as the CLI does.
 const resources = join(KIT, 'foundry', 'resources');
 const resourceArgs = readdirSync(resources, { withFileTypes: true })
-  .filter(({ name }) => name !== 'tiktoken_cache')
+  .filter(({ name }) => !['tiktoken_cache', 'dsh-plugin', 'excel-addin'].includes(name))
   .flatMap((entry) => [
     '--add-data',
     `${join(resources, entry.name)}:foundry/resources/${entry.isDirectory() ? entry.name : ''}`,
@@ -141,6 +143,7 @@ execFileSync(
     '--noconfirm',
     '--clean',
     '--onedir',
+    ...(process.platform === 'darwin' ? ['--target-arch', 'arm64'] : []),
     '--name',
     NAME,
     // The app and its 30MB frontend. `collect_data_files` takes `dist/` because
@@ -150,10 +153,13 @@ execFileSync(
     'data_formulator',
     '--collect-submodules',
     'data_formulator',
-    // The kit, so the locked-catalog connector's own imports resolve.
     ...resourceArgs,
-    '--collect-submodules',
-    'foundry',
+    // This external loader is not part of the import graph. Seed just its
+    // imports, so PyInstaller never requests the excluded agent as a hidden import.
+    '--hidden-import', 'foundry.caliber',
+    '--hidden-import', 'foundry.catalog',
+    '--hidden-import', 'foundry.errors',
+    '--hidden-import', 'foundry.window',
     '--exclude-module',
     'foundry.agent_server',
     '--collect-all',
@@ -193,10 +199,31 @@ execFileSync(
     BUILD,
     entry,
   ],
-  { stdio: 'inherit' },
+  {
+    stdio: 'inherit',
+    // --clean must not erase the other freeze's libraries during codesign.
+    env: { ...process.env, PYINSTALLER_CONFIG_DIR: process.env.PYINSTALLER_CONFIG_DIR || join(BUILD, 'pyinstaller-cache') },
+  },
 );
 
 execFileSync('cp', ['-R', join(BUILD, 'dist', NAME), STAGE]);
+// Data Formulator uses the LiteLLM client, never its proxy UI or remote
+// registries. --collect-all duplicates Python modules as loose source alongside
+// the PYZ. Keep the provider discovery tree, omit these redundant copies.
+for (const name of [
+  'duckdb/query_graph/__main__.py',
+  'litellm/proxy/scalar',
+  'litellm/proxy/mcp_registry.json',
+  'litellm/proxy/openapi_registry.json',
+  'litellm/proxy/auth/user_api_key_auth.py',
+  'litellm/proxy/common_utils/user_api_key_cache.py',
+  'litellm/proxy/mcp_server/auth/user_api_key_auth_mcp.py',
+  'litellm/proxy/spend_tracking/spend_log_api_key_scope.py',
+  'litellm/types/proxy/auth/user_api_key_auth.py',
+  'litellm/integrations/email_templates/model_deprecation_email.py',
+  'litellm/llms/runwayml/videos/transformation.py',
+  'litellm/llms/runwayml/image_generation/transformation.py',
+]) rmSync(join(STAGE, '_internal', name), { recursive: true, force: true });
 writeFileSync(
   STAMP,
   [

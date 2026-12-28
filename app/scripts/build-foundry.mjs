@@ -2,7 +2,7 @@
 /**
  * Freeze the `foundry` CLI into `extra/foundry/`.
  *
- * The app shells out to `foundry` for every read and for the wiring steps, so a
+ * The app shells out to `foundry` for reads and the local agent, so a
  * packed build that expected one on the machine was a packed build that only
  * worked where the kit was already installed. This freezes it with PyInstaller
  * into a one-dir bundle the app carries.
@@ -16,12 +16,12 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { foundrySourceHash, stampedHash } from './source-hash.mjs';
-import { machoArchs } from './check-packaged-bundle.cjs';
+import { checkFrozenBundle } from './check-packaged-bundle.cjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const APP = join(HERE, '..');
@@ -55,26 +55,30 @@ const sourceHash = () => foundrySourceHash(KIT, fileURLToPath(import.meta.url));
 function selfTest() {
   const scratch = join(BUILD, 'probe-var');
   rmSync(scratch, { recursive: true, force: true });
+  const env = { HOME: join(scratch, 'home'), PATH: '/usr/bin:/bin' };
+  mkdirSync(env.HOME, { recursive: true });
   execFileSync(BIN, ['--var', scratch, 'probe'], {
     stdio: 'inherit',
     // No inherited PATH to a checkout's virtualenv: the point is that this
     // bundle carries its own interpreter and its own native extensions.
-    env: { HOME: process.env.HOME ?? '', PATH: '/usr/bin:/bin' },
+    env,
   });
   if (process.platform === 'darwin') {
     execFileSync(BIN, ['--_foundry-runner-self-test', join(scratch, 'runner-workspace')], {
       stdio: 'inherit',
-      env: { HOME: process.env.HOME ?? '', PATH: '/usr/bin:/bin' },
+      env,
     });
   }
   const home = join(scratch, 'agent-home');
   mkdirSync(home, { recursive: true });
-  execFileSync(BIN, ['agent-serve', '--var', join(scratch, 'agent-var'), '--self-test'], {
-    stdio: 'inherit',
+  const agentTest = execFileSync(BIN, ['agent-serve', '--var', join(scratch, 'agent-var'), '--self-test'], {
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'inherit'],
     env: { HOME: home, PATH: '/usr/bin:/bin' },
     timeout: 60_000,
   });
-  collectionSelfTest(join(scratch, 'collection'));
+  if (JSON.parse(agentTest).ok !== true) throw new Error('frozen agent-serve self-test failed');
+  collectionSelfTest(join(scratch, 'collection'), env);
   rmSync(scratch, { recursive: true, force: true });
 }
 
@@ -88,8 +92,7 @@ function selfTest() {
  * tests/test_billing_detail.py, cut down: 当期 100 of 300 应收. The 应收 file is
  * GBK, as 收费系统 exports usually are.
  */
-function collectionSelfTest(scratch) {
-  const env = { HOME: process.env.HOME ?? '', PATH: '/usr/bin:/bin' };
+function collectionSelfTest(scratch, env) {
   const files = join(scratch, 'files');
   const vars = join(scratch, 'var');
   mkdirSync(files, { recursive: true });
@@ -132,34 +135,10 @@ function collectionSelfTest(scratch) {
   console.log(`self-test: collection run ok (当期收缴率 ${rate})`);
 }
 
-function checkMacBundle(problems) {
-  const CPU_ARM64 = 0x0100000c;
-  let count = 0;
-  let bytes = 0;
-  for (const entry of readdirSync(STAGE, { recursive: true, withFileTypes: true })) {
-    if (!entry.isFile()) continue;
-    const path = join(entry.parentPath, entry.name);
-    bytes += statSync(path).size;
-    const archs = machoArchs(path);
-    if (archs === null && path !== BIN) continue;
-    if (archs?.length !== 1 || archs[0] !== CPU_ARM64) problems.push(`not arm64: ${path}`);
-    count++;
-  }
-  console.log(`foundry: ${count} Mach-O files, ${(bytes / 2 ** 20).toFixed(2)} MiB`);
-  if (bytes > 155 * 2 ** 20) problems.push('frozen CLI exceeds 155 MiB');
-}
-
 function check() {
   const problems = [];
   if (!existsSync(BIN)) problems.push(`no frozen CLI at extra/foundry/foundry`);
-  else if (process.platform === 'darwin') checkMacBundle(problems);
-  const cache = 'foundry/resources/tiktoken_cache';
-  for (const name of readdirSync(join(KIT, cache))) {
-    const path = join(STAGE, '_internal', cache, name);
-    if (!existsSync(path) || !readFileSync(path).equals(readFileSync(join(KIT, cache, name)))) {
-      problems.push(`missing or stale offline tokenizer resource: ${name}`);
-    }
-  }
+  else checkFrozenBundle(STAGE, 'foundry', problems);
   if (!existsSync(join(STAGE, '_internal', 'foundry', 'resources', 'formulator-plugin'))) {
     // PyInstaller's data collector skips `.py` files, and this directory holds
     // nothing else -- so a bundle built without the whole resources tree comes
@@ -238,6 +217,7 @@ const agentArgs = [
   '--copy-metadata', 'google-genai',
 ];
 
+const resources = join(KIT, 'foundry', 'resources');
 console.log('freezing …');
 rmSync(STAGE, { recursive: true, force: true });
 execFileSync(
@@ -250,10 +230,15 @@ execFileSync(
     ...agentArgs,
     '--name',
     'foundry',
-    // The whole tree, verbatim. `--collect-data foundry` drops `.py` files,
-    // which is every file in `resources/formulator-plugin`.
-    '--add-data',
-    `${join(KIT, 'foundry', 'resources')}:foundry/resources`,
+    // --collect-data drops the connector's .py file. Never freeze a stale
+    // copy of the retired plugin. The separate Excel add-in needs hosted
+    // Office.js. Excel bridge operators can pass its directory via --static-root.
+    ...readdirSync(resources, { withFileTypes: true })
+      .filter(({ name }) => !['dsh-plugin', 'excel-addin'].includes(name))
+      .flatMap((entry) => [
+        '--add-data',
+        `${join(resources, entry.name)}:foundry/resources/${entry.isDirectory() ? entry.name : ''}`,
+      ]),
     // A native extension: its shared library and its own data have to come too.
     '--collect-all',
     'duckdb',
@@ -267,11 +252,18 @@ execFileSync(
     BUILD,
     entry,
   ],
-  { stdio: 'inherit' },
+  {
+    stdio: 'inherit',
+    // --clean must not erase the other freeze's libraries during codesign.
+    env: { ...process.env, PYINSTALLER_CONFIG_DIR: process.env.PYINSTALLER_CONFIG_DIR || join(BUILD, 'pyinstaller-cache') },
+  },
 );
 
 mkdirSync(dirname(STAGE), { recursive: true });
 execFileSync('cp', ['-R', join(BUILD, 'dist', 'foundry'), STAGE]);
+
+// DuckDB's optional standalone query visualizer references a hosted script.
+rmSync(join(STAGE, '_internal/duckdb/query_graph/__main__.py'), { force: true });
 
 console.log('self-test: the kit\'s own fixture period …');
 selfTest();

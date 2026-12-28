@@ -12,30 +12,178 @@
 // Steps: the static bundle check; the frozen CLI's own probe; a GBK 收费明细 through
 // to a collection rate; PDF and DOCX through the report converters inside app.asar;
 // the frozen Formulator serving the locked-catalog connector; a cold start of the
-// app itself, sampling its processes and sockets. No DeepSeek key is configured or
-// needed: the only remote host the app should ever reach is the model API, and only
-// once one is.
+// app itself, including a native conversation using the packaged agent. No
+// model credentials or remote inference are needed.
 'use strict';
 
 const {execFileSync, spawn} = require('node:child_process');
-const {existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync} = require('node:fs');
+const {existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync} = require('node:fs');
 const {tmpdir} = require('node:os');
-const {join, resolve} = require('node:path');
+const {basename, join, resolve} = require('node:path');
+const {createInterface} = require('node:readline');
+const {once} = require('node:events');
 const {checkPackagedBundle} = require('../app/scripts/check-packaged-bundle.cjs');
 const {checkPackagedFont} = require('../app/scripts/check-packaged-font.cjs');
 
 const KIT = resolve(__dirname, '..');
-const app = resolve(process.argv[2] ?? '/Applications/FA Foundry.app');
+const target = resolve(process.argv[2] ?? join(KIT, 'app/release/mac-arm64/FA Foundry.app'));
+const app = existsSync(target) ? realpathSync(target) : target;
 const resources = join(app, 'Contents/Resources');
 const executable = join(app, 'Contents/MacOS', require(join(KIT, 'app/package.json')).productName);
 const foundry = join(resources, 'foundry/foundry');
 const formulator = join(resources, 'formulator/data_formulator');
-const scratch = mkdtempSync(join(tmpdir(), 'fa-standalone-'));
+const scratch = realpathSync(mkdtempSync(join(tmpdir(), 'fa-standalone-')));
 const home = join(scratch, 'home');
-mkdirSync(home);
-/** Nothing from this shell: no node, no python, no brew, no virtualenv. */
-const BARE = {HOME: home, PATH: '/usr/bin:/bin', TMPDIR: join(scratch, 'tmp') + '/'};
-mkdirSync(BARE.TMPDIR);
+const BARE = bare(home);
+
+// Restrict the packaged services and their children to loopback. Chromium
+// initializes its own sandbox and cannot be nested under sandbox-exec.
+const OFFLINE = ['-p', '(version 1)(allow default)(deny network-outbound (remote ip "*:*"))(allow network-outbound (remote ip "localhost:*"))'];
+const SANDBOX = '/usr/bin/sandbox-exec';
+
+function bare(home) {
+  const tmp = join(scratch, 'tmp-' + basename(home));
+  mkdirSync(home);
+  mkdirSync(tmp);
+  return {HOME: home, PATH: '/usr/bin:/bin', TMPDIR: tmp + '/'};
+}
+
+async function stop(child) {
+  if (!child.pid || child.exitCode !== null || child.signalCode !== null) return;
+  const exited = new Promise((done) => child.once('exit', done));
+  child.kill('SIGTERM');
+  const timer = setTimeout(() => child.kill('SIGKILL'), 3000);
+  await exited;
+  clearTimeout(timer);
+}
+
+async function verifyAgent() {
+  const env = bare(join(scratch, 'agent-home'));
+  const vars = join(scratch, 'agent-var');
+  const taskId = cli(vars, ['task-new', '--title', 'Offline conversation']);
+  const child = spawn(SANDBOX, [...OFFLINE, foundry, 'agent-serve', '--var', vars, '--host', '127.0.0.1', '--port', '0'], {
+    env, cwd: scratch, stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  await once(child, 'spawn');
+  let diagnostics = '';
+  child.stderr.setEncoding('utf8').on('data', (value) => { diagnostics = (diagnostics + value).slice(-500); });
+  const timeout = setTimeout(() => child.kill('SIGKILL'), 60000);
+  try {
+    // Keep the bearer token in this process and never log the handshake.
+    const lines = createInterface({input: child.stdout});
+    let endpoint;
+    for await (const line of lines) {
+      try { endpoint = JSON.parse(line); } catch { continue; }
+      if (Number.isInteger(endpoint?.port) && endpoint.port > 0 && endpoint.port <= 65535 &&
+          typeof endpoint.token === 'string' && /^[\w-]{32,}$/.test(endpoint.token)) break;
+      endpoint = undefined;
+    }
+    if (!endpoint) throw new Error(`agent-serve handshake failed: ${diagnostics}`);
+    const address = 'http://127.0.0.1:' + endpoint.port + '/api/';
+    const request = async (path, data) => {
+      const response = await fetch(address + path, {
+        method: data ? 'POST' : 'GET', redirect: 'error', signal: AbortSignal.timeout(10000),
+        headers: {Authorization: 'Bearer ' + endpoint.token, 'Content-Type': 'application/json'},
+        body: data && JSON.stringify(data),
+      });
+      if (!response.ok) throw new Error(`agent-serve ${path} HTTP ${response.status}`);
+      return response.json();
+    };
+    const denied = await fetch(address + 'health', {redirect: 'error', signal: AbortSignal.timeout(10000)});
+    await denied.body?.cancel();
+    if (denied.status !== 401) throw new Error('agent allowed an unauthenticated request');
+    const health = await request('health');
+    if (health.ok !== true || health.protocol !== 1) throw new Error('unexpected agent protocol');
+    const {sessionId} = await request('sessions', {taskId, role: 'analysis'});
+    if (!/^[a-f0-9]{32}$/.test(sessionId)) throw new Error('invalid session id');
+    const history = await request('sessions/' + sessionId);
+    if (history.taskId !== taskId || history.sessionId !== sessionId || history.seat !== 'analysis' ||
+        history.running !== false || history.events?.length !== 0) throw new Error('invalid new session history');
+    const commands = tree(child.pid);
+    if (foreignProcesses([...commands.values()]).length || remoteSockets([...commands.keys()]).length) {
+      throw new Error('agent used an external process or socket');
+    }
+    return 'authenticated loopback, task and empty history verified';
+  } finally {
+    clearTimeout(timeout);
+    await stop(child);
+  }
+}
+
+// The native host starts on demand. Exercise its preload over Chromium's
+// private, inherited pipes, with no debugger listening on a TCP port.
+async function exerciseWindow(child) {
+  const [, , , input, output] = child.stdio;
+  let id = 0;
+  let buffer = '';
+  let external = false;
+  const pending = new Map();
+  const fail = (error) => {
+    for (const done of pending.values()) done({error});
+  };
+  input.on('error', fail);
+  output.on('error', fail);
+  child.once('error', fail);
+  output.setEncoding('utf8').on('data', (chunk) => {
+    buffer += chunk;
+    let end;
+    while ((end = buffer.indexOf('\0')) >= 0) {
+      const packet = JSON.parse(buffer.slice(0, end));
+      buffer = buffer.slice(end + 1);
+      if (packet.method === 'Network.requestWillBeSent') {
+        const url = new URL(packet.params.request.url);
+        if (/^https?:$/.test(url.protocol) && !LOOPBACK.test(url.hostname + ':')) external = true;
+      }
+      pending.get(packet.id)?.(packet);
+    }
+  });
+  function call(method, params = {}, sessionId) {
+    const key = ++id;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pending.delete(key);
+        reject(new Error(`${method} timed out`));
+      }, 20000);
+      pending.set(key, ({error, result}) => {
+        clearTimeout(timer);
+        pending.delete(key);
+        if (error) reject(new Error(error.message));
+        else resolve(result);
+      });
+      input.write(JSON.stringify({id: key, method, params, sessionId}) + '\0');
+    });
+  }
+  for (let attempt = 0; attempt < 100; attempt++) {
+    const {targetInfos} = await call('Target.getTargets');
+    const page = targetInfos.find(({type, url}) => type === 'page' && url.startsWith('file:') && url.includes('/app.asar/dist-vite/index.html'));
+    if (page) {
+      const {sessionId} = await call('Target.attachToTarget', {targetId: page.targetId, flatten: true});
+      await call('Network.enable', {}, sessionId);
+      const {result, exceptionDetails} = await call('Runtime.evaluate', {
+        awaitPromise: true, returnByValue: true,
+        expression: `(async () => {
+          const api = window.foundry;
+          if (!api || !document.querySelector('#root')?.innerText.trim()) return 'loading';
+          const task = await api.taskNew('离线独立包测试', '');
+          if (!task.ok) return 'task-new failed';
+          const opened = await api.harnessOpen('analysis', task.value.id);
+          if (!opened.ok) return 'open failed';
+          const history = await api.agentHistory(opened.value.sessionId);
+          return history.ok && history.value.sessionId === opened.value.sessionId &&
+            history.value.taskId === task.value.id && history.value.seat === 'analysis' &&
+            history.value.events.length === 0 ? 'ready' : 'history failed';
+        })()`,
+      }, sessionId);
+      await call('Target.detachFromTarget', {sessionId});
+      if (exceptionDetails) throw new Error('native conversation: ' + exceptionDetails.exception?.description);
+      if (external) throw new Error('renderer requested an external resource');
+      if (result.value === 'ready') return;
+      if (result.value !== 'loading') throw new Error('native conversation: ' + result.value);
+    }
+    await new Promise((resolve) => setTimeout(resolve, 200));
+  }
+  throw new Error('the packaged renderer did not become ready');
+}
 
 const results = [];
 async function step(name, body) {
@@ -51,7 +199,7 @@ async function step(name, body) {
 }
 
 const cli = (vars, args) =>
-  execFileSync(foundry, ['--var', vars, ...args], {encoding: 'utf8', env: BARE, stdio: ['ignore', 'pipe', 'pipe']}).trim();
+  execFileSync(SANDBOX, [...OFFLINE, foundry, '--var', vars, ...args], {encoding: 'utf8', env: BARE, cwd: scratch, timeout: 120000, stdio: ['ignore', 'pipe', 'pipe']}).trim();
 
 const LOOPBACK = /^(127\.0\.0\.1|\[::1\]|localhost):/;
 
@@ -65,6 +213,7 @@ function remoteSockets(pids) {
   try {
     out = execFileSync('/usr/sbin/lsof', ['-nP', '-a', '-i', '-p', pids.join(',')], {encoding: 'utf8'});
   } catch (error) {
+    if (error.status !== 1 || error.stderr?.trim()) throw error;
     out = String(error.stdout ?? ''); // lsof exits 1 when nothing matched
   }
   const found = [];
@@ -98,7 +247,7 @@ function tree(root) {
  * a system node, a Homebrew python, a `foundry` on PATH.
  */
 function foreignProcesses(commands) {
-  return commands.filter((command) => command && !command.startsWith(app) && !/^\/(usr|bin|sbin|System)\//.test(command));
+  return commands.filter((command) => command && !command.startsWith(app + '/') && !/^\/(?:usr\/(?:bin|sbin|libexec)|bin|sbin|System)\//.test(command));
 }
 
 /** A one-page PDF with one line of selectable Helvetica text. */
@@ -143,7 +292,7 @@ function convert(operation, payload) {
   `);
   const input = join(scratch, `${operation}-${Date.now()}.json`);
   writeFileSync(input, JSON.stringify({operation, payload}));
-  const out = execFileSync(executable, [driver, input], {encoding: 'utf8', env: {...BARE, ELECTRON_RUN_AS_NODE: '1'}, timeout: 120_000});
+  const out = execFileSync(SANDBOX, [...OFFLINE, executable, driver, input], {cwd: scratch, encoding: 'utf8', env: {...BARE, ELECTRON_RUN_AS_NODE: '1'}, timeout: 120_000});
   const message = JSON.parse(out);
   if (!message.ok) throw new Error(`${operation}: ${message.message}`);
   return message.value;
@@ -159,10 +308,12 @@ async function main() {
   await step('bundle carries every file it runs, all arm64', () => {
     checkPackagedFont(app);
     const result = checkPackagedBundle(app);
-    return `${result.machO} Mach-O files`;
+    return `${result.machO} Mach-O files, Resources ${result.resources.bytes} bytes, ${JSON.stringify(result.frozen)}`;
   });
 
   await step('frozen CLI probe', () => { cli(join(scratch, 'probe-var'), ['probe']); });
+
+  await step('frozen Python agent-serve', verifyAgent);
 
   await step('GBK 收费明细 to a collection rate', () => {
     const vars = join(scratch, 'collection-var');
@@ -216,48 +367,62 @@ async function main() {
   });
 
   await step('frozen Formulator serves the locked catalog', async () => {
+    // /bin/ps is setuid on macOS. An outer sandbox would prevent the CLI
+    // from proving the server's identity and releasing the locked catalog.
     const out = execFileSync(process.execPath, [join(KIT, 'app/scripts/gate-formulator.mjs'), '--bin', foundry, '--formulator', formulator, '--var', join(scratch, 'gate-var')], {
-      encoding: 'utf8', env: {...BARE, PATH: BARE.PATH}, timeout: 180_000,
+      encoding: 'utf8', env: bare(join(scratch, 'formulator-home')), cwd: scratch, timeout: 180_000,
     });
     const connectors = out.match(/connectors: (.*)/)?.[1] ?? '';
-    return connectors ? `connectors: ${connectors}` : undefined;
+    if (!out.includes('(identity confirmed)') || !connectors.split(', ').includes('locked_catalog')) {
+      throw new Error('the packaged Formulator did not confirm its identity and locked catalog');
+    }
+    return `identity confirmed, connectors: ${connectors}`;
   });
 
-  await step('cold start: harness up, nothing foreign started, no remote sockets', async () => {
+  await step('cold start: native conversation, bundled agent, no remote sockets', async () => {
     const userData = join(scratch, 'user-data');
-    const child = spawn(executable, [`--user-data-dir=${userData}`], {env: BARE, stdio: ['ignore', 'pipe', 'pipe']});
+    const env = bare(join(scratch, 'native-home'));
+    const child = spawn(executable, [
+      `--user-data-dir=${userData}`, '--remote-debugging-pipe',
+      '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1',
+      '--proxy-server=http://127.0.0.1:9', '--proxy-bypass-list=localhost;127.0.0.1;[::1]',
+    ], {cwd: scratch, env, stdio: ['ignore', 'pipe', 'pipe', 'pipe', 'pipe']});
+    await once(child, 'spawn');
     let output = '';
     child.stdout.on('data', (chunk) => { output += chunk; });
     child.stderr.on('data', (chunk) => { output += chunk; });
     const seen = new Map();
     const remote = new Set();
-    let harness = false;
+    const problems = [];
+    let agent = false;
+    const conversation = exerciseWindow(child).catch((error) => problems.push(error.message));
     try {
       for (let i = 0; i < 20; i += 1) {
         await new Promise((r) => setTimeout(r, 3000));
-        if (child.exitCode !== null) throw new Error(`the app exited with ${child.exitCode}: ${output.slice(-400)}`);
+        if (child.exitCode !== null || child.signalCode !== null) throw new Error(`the app exited with ${child.exitCode}: ${output.slice(-400)}`);
         const processes = tree(child.pid);
         for (const [pid, command] of processes) seen.set(pid, command);
         for (const socket of remoteSockets([...processes.keys()])) remote.add(socket);
-        const dsh = [...processes.values()].some((command) => command.includes('@deepseek-ai/dsh/lib/bin.js'));
-        if (dsh && existsSync(join(userData, 'harness', 'profiles'))) harness = true;
+        for (const command of processes.values()) {
+          if (command.startsWith(`${foundry} agent-serve --var ${join(userData, 'var')} `) &&
+              command.includes('--host 127.0.0.1 --port 0')) agent = true;
+        }
       }
+      await conversation;
     } finally {
-      child.kill('SIGTERM');
-      await new Promise((r) => setTimeout(r, 3000));
-      if (child.exitCode === null) child.kill('SIGKILL');
+      await stop(child);
     }
-    const problems = [];
-    if ([...seen.values()].some((command) => /dsh-univer-(office|gateway)/.test(command))) {
-      problems.push('the retired workbook gateway started');
+    if ([...seen.values()].some((command) => /dsh-univer-(office|gateway)|\/dsh\//.test(command))) {
+      problems.push('a retired runtime started');
     }
-    if (!harness) problems.push('the harness never started from the bundle with a profile');
+    if (!agent) problems.push('the native app never started its own agent-serve in temporary user data');
     const foreign = foreignProcesses([...seen.values()]);
     if (foreign.length) problems.push(`started outside the bundle: ${[...new Set(foreign)].map((command) => command.slice(0, 120)).join(', ')}`);
     if (remote.size) problems.push(`remote sockets: ${[...remote].join(', ')}`);
-    const errors = output.split('\n').filter((line) => /ENOENT|Cannot find module|not found|ERR_/.test(line));
+    const errors = output.split('\n').filter((line) => /ENOENT|Cannot find module|not found|ERR_|FATAL:|Traceback/.test(line));
     if (errors.length) problems.push(`errors on stdout/stderr: ${errors.slice(0, 5).join(' | ')}`);
-    const leftovers = ['.duckdb', '.npm', '.cache', '.local'].filter((name) => existsSync(join(home, name)));
+    const leftovers = [home, env.HOME, join(scratch, 'agent-home')].flatMap((root) =>
+      ['.duckdb', '.npm', '.cache', '.local'].map((name) => join(root, name)).filter(existsSync));
     if (leftovers.length) problems.push(`wrote into HOME: ${leftovers.join(', ')}`);
     if (problems.length) throw new Error(problems.join('; '));
     return `${seen.size} processes, all from the bundle or macOS`;
@@ -271,7 +436,11 @@ main()
     const report = join(scratch, 'report.json');
     writeFileSync(report, JSON.stringify({app, version: readVersion(), results}, null, 2));
     console.log(`\n${results.length - failed.length}/${results.length} passed; report ${report}`);
-    if (failed.length === 0) rmSync(join(scratch, 'home'), {recursive: true, force: true});
+    if (failed.length === 0) {
+      for (const name of ['home', 'native-home', 'agent-home', 'formulator-home']) {
+        rmSync(join(scratch, name), {recursive: true, force: true});
+      }
+    }
     process.exitCode = failed.length ? 1 : 0;
   });
 
