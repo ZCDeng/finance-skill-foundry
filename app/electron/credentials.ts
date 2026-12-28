@@ -21,7 +21,7 @@ export interface Provider {
   baseUrl: string;
   authMode: 'none' | 'api_key';
   models: ModelOption[];
-  compat: Record<string, boolean>;
+  compat: Record<string, boolean | string | number>;
   hasKey: boolean;
   hasHeaders: boolean;
 }
@@ -33,8 +33,8 @@ export interface Catalogue {
   selected?: { provider: string; model: string };
 }
 export interface Capabilities {
-  contextWindow: number;
-  totalSlots?: number;
+  contextWindow: number | null;
+  totalSlots?: number | null;
   models: string[];
 }
 
@@ -74,7 +74,10 @@ function validate(input: ProviderInput, previous?: Stored): Provider {
   });
   if (new Set(models.map(m => m.modelId)).size !== models.length) throw new Error('模型 ID 重复。');
   const compat = Object.fromEntries(Object.entries(input.compat ?? {}).map(([key, value]) => {
-    if (!/^[a-zA-Z_]{1,48}$/.test(key) || typeof value !== 'boolean') throw new Error('兼容设置无效。');
+    const ok = key === 'maxTokensField' ? ['max_tokens','max_completion_tokens'].includes(String(value))
+      : key === 'maxTokens' ? typeof value === 'number' && Number.isSafeInteger(value) && value > 0
+      : /^[a-zA-Z_]{1,48}$/.test(key) && typeof value === 'boolean';
+    if (!ok) throw new Error('兼容设置无效。');
     return [key, value];
   }));
   return { id: previous?.id ?? (input.id ? string(input.id) : randomUUID()), type, baseUrl,
@@ -162,6 +165,15 @@ export class ProviderStore {
     return this.write(db);
   }
 
+  async preview(input: ProviderInput, modelId: string) {
+    const db = await this.read();
+    const row = this.seal({...input, models: input.models.map(m => ({...m, modelId: m.modelId || 'discovery'}))},
+      db.providers.find(p => p.id === input.id));
+    const {type, baseUrl, authMode, compat} = row;
+    const model = row.models.find(m => m.modelId === modelId);
+    return {type, baseUrl, authMode, compat, ...model, modelId, ...this.open(row)};
+  }
+
   async resolve(id?: string, modelId?: string) {
     const db = await this.read();
     const row = db.providers.find(p => p.id === (id ?? db.selected?.provider));
@@ -169,7 +181,7 @@ export class ProviderStore {
     if (!row || !model) throw new Error('请先在设置中选择模型。');
     if (row.authMode === 'api_key' && !row.hasKey) throw new Error('请先填写服务密钥。');
     const {type, baseUrl, authMode, compat} = row;
-    return {type, baseUrl, authMode, compat, ...model, ...this.open(row)};
+    return {providerId:row.id, type, baseUrl, authMode, compat, ...model, ...this.open(row)};
   }
 }
 

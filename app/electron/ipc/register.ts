@@ -1,4 +1,4 @@
-import { providerOperation, providerStore, type Capabilities } from '../credentials.js';
+import { providerOperation, providerStore, type Capabilities, type ProviderInput } from '../credentials.js';
 import { type BrowserWindow, type OpenDialogOptions, app, ipcMain, shell, dialog, safeStorage } from 'electron';
 
 import type { Binding } from '../foundry.js';
@@ -156,8 +156,8 @@ export function registerIpc(
   const folder = () => panes?.userData() ?? app.getPath('userData');
   let store: ReturnType<typeof providerStore> | undefined;
   const providers = () => store ??= providerStore(folder(), safeStorage);
-  const check = async (id: string, model: string) =>
-    providerOperation<Capabilities>(folder(), 'preflight', await providers().resolve(id, model));
+  const check = async (id: string | ProviderInput, model: string) =>
+    providerOperation<Capabilities>(folder(), 'preflight', typeof id === 'string' ? await providers().resolve(id, model) : await providers().preview(id, model));
   ipcMain.handle(CHANNELS.providersList, () => answer(() => providers().list()));
   ipcMain.handle(CHANNELS.providerSave, (_event, input) => answer(() => providers().save(input)));
   ipcMain.handle(CHANNELS.providerDelete, (_event, id) => answer(() => providers().delete(id)));
