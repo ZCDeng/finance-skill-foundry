@@ -1,9 +1,6 @@
-"""Run and score r2 finance evaluations against the configured local model.
+"""Run and score synthetic financial cases. Only the child observer receives model credentials.
 
-Only synthetic fixture data is sent to the provider. The configured credential is
-copied into an ephemeral 0600 file and removed with the temporary harness home.
-The model owns the analysis turn; this verifier observes tool calls, persisted
-Foundry state, and raw messages, then scores them against Decimal fixture truth.
+Offline comparison, fixture validation and rescoring do not load a provider.
 """
 
 from __future__ import annotations
@@ -11,6 +8,7 @@ from __future__ import annotations
 import argparse
 from decimal import Decimal, InvalidOperation, localcontext
 import hashlib
+from importlib import metadata
 import json
 import math
 import os
@@ -19,19 +17,15 @@ import re
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import time
 from typing import Any
 
-import yaml
-
 
 REPO = Path(__file__).resolve().parents[1]
 DEFAULT_FIXTURE = REPO / "tests/fixtures/finance_evals/cases.json"
-DEFAULT_DSH_ROOT = REPO / "app/extra/dsh"
 DEFAULT_FOUNDRY = REPO / ".venv/bin/foundry"
-DEFAULT_PLUGIN = REPO / "dsh-plugin"
-DEFAULT_CREDENTIALS_HOME = Path("/Users/zcdeng/Library/Application Support/FA Foundry/harness")
 SCORING_CONTRACT_R3 = "r3-final-draft-text-bound-v3"
 SCORING_CONTRACT_R4_V2 = "r4-requirements-evidence-completion-v2"
 SCORING_CONTRACT_R4 = "r4-requirements-evidence-completion-v3"
@@ -128,11 +122,105 @@ def _load_fixture(path: Path = DEFAULT_FIXTURE) -> dict[str, Any]:
     return fixture
 
 
+def add_model_argument(parser):
+    parser.add_argument("--model-config", type=Path,
+                        help="Agent server JSON (type, modelId, contextWindow, baseUrl, authMode, optional apiKeyEnv). "
+                             "Live runs can also set FOUNDRY_EVAL_MODEL_CONFIG to its path")
+
+
+def read_model_config(path: Path | None, *, live=True) -> dict:
+    """Load only an explicitly requested route. Never consult desktop profiles or a default provider."""
+    if not path and live and os.environ.get("FOUNDRY_EVAL_MODEL_CONFIG"):
+        path = Path(os.environ["FOUNDRY_EVAL_MODEL_CONFIG"])
+    if not path:
+        raise ValueError("--model-config is required for model evaluation")
+    config = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(config, dict) or any(not isinstance(config.get(key), str) or not config[key].strip()
+                                           for key in ("type", "modelId")):
+        raise ValueError("model configuration requires type and modelId")
+    if type(config.get("contextWindow")) is not int or config["contextWindow"] < 32768:
+        raise ValueError("analysis requires contextWindow >= 32768")
+    config["modelId"] = config["modelId"].strip()
+    if "apiKeyEnv" in config:
+        key = config.pop("apiKeyEnv")
+        if "apiKey" in config or not isinstance(key, str) or not key:
+            raise ValueError("provide either apiKey or a nonempty apiKeyEnv")
+        if config.setdefault("authMode", "api_key") != "api_key":
+            raise ValueError("apiKeyEnv requires api_key authentication")
+        if live:
+            config["apiKey"] = os.environ.get(key)
+            if not config["apiKey"]:
+                raise ValueError("configured model credential is missing")
+    if live and config.get("authMode") == "api_key" and not config.get("apiKey"):
+        raise ValueError("configured model credential is missing")
+    return config
+
+
+def model_selection(config: dict) -> dict:
+    return {"provider": config["type"], "model": config["modelId"],
+            "reasoningEffort": config.get("reasoningEffort")}
+
+
+def model_fingerprint(config: dict) -> str:
+    # Never retain a key (even hashed), custom header values or the endpoint URL.
+    return _sha({"model": model_selection(config), "contextWindow": config["contextWindow"],
+                 "baseUrl": config.get("baseUrl"), "compat": config.get("compat"),
+                 "supportsThinking": config.get("supportsThinking"),
+                 "authMode": config.get("authMode", "api_key" if config.get("apiKey") else "none")})
+
+
+def sdk_identity() -> dict:
+    package = metadata.distribution("agentscope")
+    if package.version != "2.0.13":
+        raise ValueError("evaluation requires the pinned agentscope==2.0.13 runtime")
+    return {"agentscope_version": package.version,
+            "agentscope_lock": _sha({"version": package.version, "requires": sorted(package.requires or [])})}
+
+
+def observer_seed(seed: dict) -> dict:
+    # The scoring fixture includes expected answers, preconditions and private labels.
+    keys = ("id", "slot", "attempt", "taskId", "sessionId", "workspace", "question", "inputSha256", "explicit")
+    return {key: seed[key] for key in keys if key in seed}
+
+
+def run_observer(args, seeds, config, methods, *, report_name="session.json"):
+    """Run an isolated, independently supervised interpreter. Send config through stdin only."""
+    cases = [observer_seed(seed) for seed in seeds]
+    path = args.output / report_name
+    identities = sdk_identity()
+    payload = {"model": config, "runtime": identities, "cases": cases, "ids": methods["ids"],
+               "report": str(path), "foundry": str(args.foundry), "methodRoot": methods["root"],
+               "timeoutSeconds": args.timeout_seconds, "maxToolTurns": getattr(args, "max_tool_turns", 80)}
+    command = [sys.executable, "-I", str(REPO / "tools/verify_finance_evals_agent.py")]
+    timeout = getattr(args, "batch_timeout_seconds", args.timeout_seconds * len(cases) + 120)
+    with tempfile.TemporaryDirectory(prefix="finance-observer-") as scratch:
+        env = {"HOME": scratch, "PATH": os.environ.get("PATH", os.defpath), "OTEL_SDK_DISABLED": "true"}
+        if "FOUNDRY_OBSERVER_MAX_BUFFER_BYTES" in os.environ:
+            env["FOUNDRY_OBSERVER_MAX_BUFFER_BYTES"] = os.environ["FOUNDRY_OBSERVER_MAX_BUFFER_BYTES"]
+        with subprocess.Popen(command, cwd=scratch, env=env, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                              stderr=subprocess.DEVNULL, start_new_session=True) as child:
+            try:
+                with child.stdin:
+                    child.stdin.write(json.dumps(payload, ensure_ascii=False).encode())
+                observed = _wait_report(child, path, timeout, cases=cases)
+            finally:
+                _stop(child)
+    if (observed["model"] != model_selection(config)
+            or any(observed["runtime"].get(k) != v for k, v in identities.items())
+            or observed["runtime"].get("model_config") != model_fingerprint(config)):
+        raise ValueError("observed model or SDK differs from the pinned runtime")
+    if report_name == "session.json":
+        # Keep the historical filename for all offline readers.
+        with (args.output / "report.json").open("xb") as report:
+            report.write(path.read_bytes())
+    return observed
+
+
 def _clean_env(extra: dict[str, str]) -> dict[str, str]:
     env = {
         key: value
         for key, value in os.environ.items()
-        if not key.startswith(("DSH_", "FOUNDRY_"))
+        if not key.startswith("FOUNDRY_")
         and not any(word in key.upper() for word in ("API_KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL"))
     }
     env.update(extra)
@@ -142,7 +230,7 @@ def _clean_env(extra: dict[str, str]) -> dict[str, str]:
 def _stop(child: subprocess.Popen | None, *, grace_seconds: float = 15) -> None:
     if child is not None and grace_seconds == 0:
         # Kill the owned group even if its leader has just exited. A successful
-        # wait on Node alone cannot prove that a tool descendant stopped.
+        # wait on the observer alone cannot prove that a tool descendant stopped.
         try:
             os.killpg(child.pid, signal.SIGKILL)
         except ProcessLookupError:
@@ -204,32 +292,48 @@ def _supervisor_timeout(child, path, observed, active, cases, expires_monotonic)
 def _wait_report(child: subprocess.Popen, path: Path, timeout: int, *, cases=None) -> dict[str, Any]:
     deadline = time.monotonic() + timeout
     case_deadlines = {}
+    progress = path.with_name(path.name + ".active")
+    version, observed = None, None
     while time.monotonic() < deadline:
-        if path.exists():
-            try:
-                observed = json.loads(path.read_text(encoding="utf-8"))
-            except json.JSONDecodeError:
-                observed = None
-            if observed and observed.get("deadline_policy") == "absolute-case-v1":
-                for row in observed.get("cases", []):
-                    budget = row.get("deadline") or {}
-                    if (budget.get("schema_version") != 1 or budget.get("runtime_terminated")
-                            or (budget.get("execution_ended") and not budget.get("exceeded"))):
-                        continue
-                    key = (row["id"], budget.get("started_monotonic_ns"))
-                    if key not in case_deadlines:
-                        remaining = max(0, min(budget["limit_ms"], budget["expires_at_epoch_ms"] - time.time() * 1000))
-                        case_deadlines[key] = time.monotonic() + remaining / 1000
-                    if time.monotonic() >= case_deadlines[key]:
-                        return _supervisor_timeout(child, path, observed, row, cases, case_deadlines[key])
-            if observed and observed.get("status") != "running":
-                if observed.get("status") != "completed":
-                    raise RuntimeError(observed.get("error", "finance eval observation failed"))
-                return observed
+        # In a full run, the previous 282 rows can dwarf the current case. Only
+        # read the active row during dispatch; join it to the archive on a stop.
+        current = progress if progress.exists() else path
+        try:
+            stat = current.stat()
+            key = (current, stat.st_ino, stat.st_mtime_ns)
+            if key != version:
+                observed = json.loads(current.read_text(encoding="utf-8"))
+                version = key
+        except (FileNotFoundError, json.JSONDecodeError):
+            observed = None
+            version = None
+        if observed and observed.get("deadline_policy") == "absolute-case-v1":
+            for row in observed.get("cases", []):
+                budget = row.get("deadline") or {}
+                if (budget.get("schema_version") != 1 or budget.get("runtime_terminated")
+                        or (budget.get("execution_ended") and not budget.get("exceeded"))):
+                    continue
+                key = (row["id"], budget.get("started_monotonic_ns"))
+                if key not in case_deadlines:
+                    remaining = max(0, min(budget["limit_ms"], budget["expires_at_epoch_ms"] - time.time() * 1000))
+                    case_deadlines[key] = time.monotonic() + remaining / 1000
+                if budget.get("exceeded") or time.monotonic() >= case_deadlines[key]:
+                    if current == progress:
+                        observed = json.loads(path.read_text())
+                        observed["cases"].append(row)
+                    return _supervisor_timeout(child, path, observed, row, cases, case_deadlines[key])
+        if observed and observed.get("status") != "running":
+            if observed.get("status") != "completed":
+                raise RuntimeError(observed.get("error", "finance eval observation failed"))
+            return observed
         if child.poll() is not None:
-            raise RuntimeError(f"harness exited with code {child.returncode}; see runtime.log")
+            # The final atomic rename can race the previous read.
+            if (path.exists() and json.loads(path.read_text()).get("status") != "running") or (
+                    progress.exists() and current != progress):
+                continue
+            raise RuntimeError(f"observer exited with code {child.returncode}")
         time.sleep(0.05)
-    raise TimeoutError("finance eval harness timed out")
+    raise TimeoutError("finance eval observer timed out")
 
 
 def _call(foundry: Path, var: Path, command: str, *parts: Any, task: str | None = None, session: str | None = None, raw: bool = False) -> Any:
@@ -244,6 +348,7 @@ def _call(foundry: Path, var: Path, command: str, *parts: Any, task: str | None 
             *map(str, parts),
         ],
         capture_output=True,
+        env=_clean_env({}),
         text=True,
         check=True,
     )
@@ -1537,23 +1642,48 @@ def _selected_cases_from_observation(source: Path, fixture: dict[str, Any]) -> t
     return selected, session
 
 
+def read_snapshot(source: Path, row: dict) -> dict:
+    ref = row.get("state_snapshot") or {}
+    name = ref.get("path", "")
+    if not name or Path(name).name != name or (source / name).is_symlink():
+        raise ValueError("original state snapshot is absent or unsafe")
+    content = (source / name).read_bytes()
+    if hashlib.sha256(content).hexdigest() != ref.get("sha256"):
+        raise ValueError("original state snapshot hash mismatch")
+    return json.loads(content)
+
+
+def read_snapshots(source: Path, observed: dict) -> dict:
+    return {row["task_id"]: read_snapshot(source, row) for row in observed["cases"] if row.get("state_snapshot")}
+
+
 def rescore_observation(foundry: Path, fixture: dict[str, Any], source: Path, output: Path, *, scoring_contract: str = SCORING_CONTRACT_R3) -> dict[str, Any]:
     source = source.resolve()
     output = output.resolve()
-    if source == output:
+    if output.is_relative_to(source):
         raise AssertionError("rescore output must be a different directory")
     output.mkdir(parents=True, exist_ok=False)
     selected, observed = _selected_cases_from_observation(source, fixture)
     var = source / "var"
-    if not var.is_dir():
-        raise AssertionError("rescore source must contain the original var directory")
     source_verification_path = source / "verification.json"
     source_verification = (
         json.loads(source_verification_path.read_text(encoding="utf-8"))
         if source_verification_path.is_file()
         else {}
     )
-    score = score_observation(foundry, var, selected, observed, scoring_contract=scoring_contract)
+    if source_verification.get("session_evidence_sha256") not in (
+            None, hashlib.sha256((source / "session.json").read_bytes()).hexdigest()):
+        raise ValueError("source session changed after observation")
+    if any("state_snapshot" in row for row in observed["cases"]):
+        score = score_observation(foundry, var, selected, observed, scoring_contract=scoring_contract,
+                                  state_snapshots=read_snapshots(source, observed))
+    else:
+        if not var.is_dir():
+            raise AssertionError("rescore source must contain the original var directory")
+        # Older records have no snapshots. Even a read can acquire locks or upgrade old state.
+        with tempfile.TemporaryDirectory(prefix="finance-rescore-") as scratch:
+            copied = shutil.copytree(var, Path(scratch) / "var")
+            score = score_observation(foundry, copied, selected, observed, scoring_contract=scoring_contract)
     result = {
         **score,
         "fixture_version": fixture["version"],
@@ -1629,10 +1759,8 @@ def score_observation(foundry: Path, var: Path, cases: list[dict[str, Any]], obs
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--fixture", type=Path, default=DEFAULT_FIXTURE)
-    parser.add_argument("--dsh-root", type=Path, default=DEFAULT_DSH_ROOT)
+    add_model_argument(parser)
     parser.add_argument("--foundry", type=Path, default=DEFAULT_FOUNDRY)
-    parser.add_argument("--plugin", type=Path, default=DEFAULT_PLUGIN)
-    parser.add_argument("--credentials-home", type=Path, default=DEFAULT_CREDENTIALS_HOME)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--case-id", action="append", default=[], help="run a specific fixture case; may be repeated")
     parser.add_argument("--cases-limit", type=int, default=30)
@@ -1708,45 +1836,16 @@ def main() -> int:
     if not args.live:
         parser.error("--live is required unless --validate-fixture-only is used")
 
-    node = shutil.which("node")
-    if not node:
-        raise RuntimeError("Node is required for live DSH evals")
-    dsh = args.dsh_root / "node_modules/@deepseek-ai/dsh/lib/bin.js"
-    if not dsh.is_file():
-        raise RuntimeError(f"DSH runtime is missing: {dsh}")
-    if not args.foundry.is_file():
-        raise RuntimeError(f"foundry CLI is missing: {args.foundry}")
-
-    source_settings = yaml.safe_load((args.credentials_home / "settings.yaml").read_text(encoding="utf-8")) or {}
-    selection = source_settings.get("agent-default-model")
-    expected_model = fixture["model_contract"]
-    if (
-        not selection
-        or selection.get("provider") != expected_model["provider"]
-        or selection.get("model") != expected_model["model"]
-        or selection.get("reasoningEffort") != expected_model["reasoning_effort"]
-    ):
-        raise RuntimeError("configured model does not match the r2 finance eval contract; no provider was changed")
-    credentials = yaml.safe_load((args.credentials_home / ".credentials.yaml").read_text(encoding="utf-8")) or {}
-    reference = source_settings.get("llm-deepseek", {}).get("apiKeyEnv", "DEEPSEEK_API_KEY")
-    refs = credentials.get("refs", credentials)
-    if not refs.get(reference):
-        raise RuntimeError("configured provider credential is missing; no fallback credential was used")
-
+    if not runnable or args.timeout_seconds < 1:
+        parser.error("live execution requires at least one case and a positive timeout")
+    args.foundry = args.foundry.resolve()
+    config = read_model_config(args.model_config)
+    selection = model_selection(config)
     var = args.output / "var"
     seeded = _seed_cases(args.foundry, var, args.output, runnable)
     manifest = _call(args.foundry, var, "method-skills", "--json")
     if not manifest.get("exists") or manifest.get("missing"):
         raise RuntimeError("bundled method skills are not available for finance evals")
-    config = {
-        "dshRoot": str(args.dsh_root.resolve()),
-        "report": str(args.output / "session.json"),
-        "timeoutSeconds": args.timeout_seconds,
-        "agentsHome": "",
-        "ids": manifest["ids"],
-        "methodRoot": manifest["root"],
-        "cases": seeded,
-    }
     final = {
         "status": "running",
         "scoring_contract": SCORING_CONTRACT_R4 if args.r4 else SCORING_CONTRACT_R3,
@@ -1756,75 +1855,17 @@ def main() -> int:
         "selected_cases": [case["id"] for case in seeded],
         "pending_cases": pending,
     }
-    child: subprocess.Popen | None = None
-    with tempfile.TemporaryDirectory(prefix="foundry-finance-evals-") as scratch_text:
-        scratch = Path(scratch_text)
-        home = scratch / "harness"
-        home.mkdir()
-        config["agentsHome"] = str(scratch / "agents")
-        credential_path = home / ".credentials.yaml"
-        descriptor = os.open(credential_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(descriptor, "w") as sink:
-            yaml.safe_dump({"version": credentials.get("version", 1), "refs": {reference: refs[reference]}}, sink)
-        settings = {"agent-default-model": selection, "agent-presets": {"default": "analysis"}}
-        if "llm-deepseek" in source_settings:
-            settings["llm-deepseek"] = source_settings["llm-deepseek"]
-        (home / "settings.yaml").write_text(yaml.safe_dump(settings), encoding="utf-8")
-        env = _clean_env(
-            {
-                "DSH_HOME": str(home),
-                "DSH_AGENTS_HOME": str(scratch / "agents"),
-                "DSH_BUNDLED_SKILL_DIR": manifest["root"],
-                "FOUNDRY_VAR": str(var),
-                "FOUNDRY_BIN": str(args.foundry),
-            }
-        )
-        try:
-            _call(args.foundry, var, "install-presets", "--dsh-home", home, raw=True)
-            subprocess.run([node, str(dsh), "--profile", "web", "--dump-config"], env=env, cwd=scratch, capture_output=True, check=True)
-            probe = scratch / "probe"
-            probe.mkdir()
-            shutil.copyfile(REPO / "tools/verify_finance_evals.mjs", probe / "index.mjs")
-            (probe / "config.json").write_text(json.dumps(config), encoding="utf-8")
-            profile = home / "profiles/web"
-            package_path = profile / "package.json"
-            package = json.loads(package_path.read_text(encoding="utf-8"))
-            package.setdefault("dependencies", {})["finance-skill-foundry-dsh"] = f"link:{args.plugin.resolve()}"
-            bundles = package.setdefault("dsh", {}).setdefault("profile", {}).setdefault("bundles", [])
-            if "finance-skill-foundry-dsh" not in bundles:
-                bundles.append("finance-skill-foundry-dsh")
-            package_path.write_text(json.dumps(package), encoding="utf-8")
-            modules = profile / "node_modules"
-            modules.mkdir(exist_ok=True)
-            link = modules / "finance-skill-foundry-dsh"
-            if not link.exists():
-                link.symlink_to(args.plugin.resolve(), target_is_directory=True)
-            (profile / "cordis.patch.yml").write_text(
-                yaml.safe_dump([{"insert": [{"id": "foundry-finance-evals-verifier", "name": str(probe / "index.mjs")}]}]),
-                encoding="utf-8",
-            )
-            with (args.output / "runtime.log").open("w", encoding="utf-8") as sink:
-                child = subprocess.Popen(
-                    [node, str(dsh), "--profile", "web", "--no-open", "--port", "0"],
-                    cwd=scratch,
-                    env=env,
-                    stdout=sink,
-                    stderr=subprocess.STDOUT,
-                    start_new_session=True,
-                )
-                observed = _wait_report(child, args.output / "session.json", args.timeout_seconds * max(1, len(seeded)) + 120, cases=seeded)
-            if observed["model"] != selection:
-                raise AssertionError("actual session changed the configured model")
-            _verify_method_loads(observed, manifest)
-            score = score_observation(args.foundry, var, seeded, observed,
-                                      scoring_contract=SCORING_CONTRACT_R4 if args.r4 else SCORING_CONTRACT_R3)
-            final.update(score)
-            final["session_evidence_sha256"] = hashlib.sha256((args.output / "session.json").read_bytes()).hexdigest()
-            final["raw_session_path"] = str(args.output / "session.json")
-        except Exception as exc:
-            final.update(status="failed", error=str(exc))
-        finally:
-            _stop(child)
+    try:
+        observed = run_observer(args, seeded, config, manifest)
+        _verify_method_loads(observed, manifest)
+        final.update(score_observation(args.foundry, var, seeded, observed,
+                                       scoring_contract=final["scoring_contract"],
+                                       state_snapshots=read_snapshots(args.output, observed)))
+        final["session_evidence_sha256"] = hashlib.sha256((args.output / "session.json").read_bytes()).hexdigest()
+        final["raw_session_path"] = str(args.output / "session.json")
+        final["runtime"] = observed["runtime"]
+    except Exception as exc:
+        final.update(status="failed", error=str(exc))
     (args.output / "verification.json").write_text(json.dumps(final, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     print(json.dumps({"status": final["status"], "passed": final.get("passed"), "completed": final.get("completed"), "output": str(args.output), "error": final.get("error")}, ensure_ascii=False))
     return 0 if final["status"] == "passed" else 1

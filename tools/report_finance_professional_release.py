@@ -50,15 +50,25 @@ def aggregate(manifest: dict, attempts: list[dict], *, reviews: list[dict] | Non
     for attempt in attempts:
         run = runs.get(attempt.get("run_manifest_sha256"))
         identities = attempt.get("identities", {})
-        required = {"foundry_entry", "plugin", "dsh_lock", "dsh_pin", "methods", "frozen_manifest", *evaluation.DEPENDENCY_FILES}
+        historical = evaluation.is_historical(run or {})
+        dependencies = evaluation.dependency_keys(run or {})
+        required = {"foundry_entry", "methods", "frozen_manifest", *dependencies}
+        if historical:
+            required.update(("plugin", "dsh_lock", "dsh_pin"))
+            model_ok = run.get("model") == evaluation.model_selection(manifest.get("actual_model_contract", {}))
+        else:
+            required.update(("agentscope_version", "agentscope_lock", "model_config", "tool_contracts", "foundry_source"))
+            model = (run or {}).get("model") or {}
+            model_ok = bool(model.get("provider") and model.get("model") and (run or {}).get("version") == 3)
+
         if (not run or run.get("candidate") != attempt["slot"]["candidate"]
                 or run.get("candidate") != manifest.get("candidate_id")
-                or run.get("model") != evaluation.model_selection(manifest.get("actual_model_contract", {}))
+                or not model_ok
                 or run.get("identities") != identities or not all(identities.get(k) for k in required)
                 or not manifest_sha256 or identities.get("frozen_manifest") != manifest_sha256
                 or not (identities.get("candidate_source_manifest") or identities.get("foundry_source"))
                 or attempt["slot"] not in run.get("selected_slots", [])
-                or set(run.get("evaluator_dependencies", {})) != set(evaluation.DEPENDENCY_FILES)
+                or set(run.get("evaluator_dependencies", {})) != dependencies
                 or any(identities.get(k) != v.get("sha256") for k, v in run.get("evaluator_dependencies", {}).items())
                 or not attempt.get("seed_sha256") or attempt["seed_sha256"] not in run.get("seed_sha256", [])
                 or not run.get("initial_seeds_sha256")
@@ -66,7 +76,8 @@ def aggregate(manifest: dict, attempts: list[dict], *, reviews: list[dict] | Non
             identity_errors.append(attempt["slot"])
     if identity_errors or not attempts:
         blockers.append("candidate_runtime_scorer_snapshot_identity_unverified")
-    if len({evaluation.canonical_hash(a.get("identities", {})) for a in attempts}) > 1:
+    if (len({evaluation.canonical_hash(a.get("identities", {})) for a in attempts}) > 1
+            or len({evaluation.canonical_hash(r.get("model")) for r in runs.values()}) > 1):
         blockers.append("mixed_candidate_runtime_or_scorer_identity")
     if any(evaluation.canonical_hash(a) not in (verified_evidence or set()) for a in attempts):
         blockers.append("raw_observation_and_state_files_unverified")
@@ -153,6 +164,12 @@ def main() -> int:
         try:
             session = read(path.parent / "session.json")
             run_manifest = read(path.parent / "run-manifest.json")
+            if not evaluation.is_historical(run_manifest):
+                identities = run_manifest["identities"]
+                if (session.get("status") != "completed" or session.get("model") != run_manifest.get("model")
+                        or any(session["runtime"].get(k) != identities[k]
+                               for k in ("model_config", "agentscope_version", "agentscope_lock"))):
+                    raise ValueError("recorded model or SDK identity changed")
             seeds = read(path.parent / "initial-seeds.json")
             if evaluation.file_hash(path.parent / "initial-seeds.json") != run_manifest.get("initial_seeds_sha256"):
                 raise ValueError("initial seed file hash mismatch")

@@ -16,7 +16,7 @@ import shutil
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_FIXTURES = ROOT / 'tests/fixtures/finance_supplements/three_statement_v1'
 FROZEN_MANIFEST_SHA256 = 'd96b541d07c1e9af4c6e1a1538de65c51290325363ae1d6c9879f430d5cf6905'
-ORIGINAL_DRIVER_SHA256 = '7868708a037dce6fabd89a0b41915ded1dc31913e55bf216960e48f1e4a8c7bf'
+ORIGINAL_DRIVER_SHA256 = 'd5c7603e9be861aa34e7ca5d6fb3d536276c83bf57fb1c489cd9b2f0351f27d5'
 EMPTY_COLLECTIONS = ('runs', 'requirements', 'drafts', 'completions')
 PROFILE_FIELDS = ('purpose', 'effective_period.start', 'effective_period.end', 'functional_currency',
                   'presentation_currency', 'presentation_unit', 'entity_scope')

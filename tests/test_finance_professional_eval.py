@@ -286,13 +286,14 @@ def test_engineering_closed_scope_sources_do_not_enter_frozen_release_slots():
     assert "expected" not in json.dumps(selections[0]["public"])
 
 
-def test_real_plugin_tool_and_os_runner_oracle_isolation(tmp_path):
+def test_real_agent_tool_and_os_runner_oracle_isolation(tmp_path):
     if not E.legacy.DEFAULT_FOUNDRY.is_file():
         pytest.skip("Foundry executable unavailable")
+    pytest.importorskip("foundry.agent_server.dispatcher")
     from foundry.runner import runner_capabilities
     if not runner_capabilities()["available"]:
         pytest.skip("real macOS isolation unavailable")
-    result = E.isolation_probe(E.legacy.DEFAULT_FOUNDRY, E.legacy.DEFAULT_PLUGIN, tmp_path / "isolation")
+    result = E.isolation_probe(E.legacy.DEFAULT_FOUNDRY, tmp_path / "isolation")
     assert result["status"] == "passed", result
     assert len(result["checks"]) == 9
     assert all(result["checks"].values())
@@ -499,20 +500,28 @@ def test_dependency_closure_rejects_missing_and_changed_bootstrap_or_probe(tmp_p
     assert not E.verify_runtime_evidence(tmp_path, run)
 
 
-def test_release_rejects_omitted_adapter_or_seed_identity():
+@pytest.mark.parametrize("historical", [True, False])
+def test_release_rejects_omitted_adapter_or_seed_identity(historical):
     path = ROOT / "tests/fixtures/finance_evals/professional/release_manifest.json"
     frozen = json.loads(path.read_text())
     row = frozen["planned_slots"][0]
-    identities = {name: "frozen-" + name for name in ["foundry_entry", "foundry_source", "plugin", "dsh_lock", "dsh_pin", "methods", *E.DEPENDENCY_FILES]}
+    keys = (["plugin", "dsh_lock", "dsh_pin"] if historical else
+            ["agentscope_version", "agentscope_lock", "model_config", "tool_contracts"])
+    identities = {name: "frozen-" + name for name in ["foundry_entry", "foundry_source", "methods", *keys]}
     identities["frozen_manifest"] = E.file_hash(path)
-    run = {"candidate": frozen["candidate_id"], "model": E.model_selection(frozen["actual_model_contract"]),
-           "identities": identities, "selected_slots": [E.normalized_slot(row)], "seed_sha256": ["seed"], "initial_seeds_sha256": "seed-file",
-           "evaluator_dependencies": {k: {"path": v, "sha256": identities[k]} for k, v in E.DEPENDENCY_FILES.items()}}
+    model = E.model_selection(frozen["actual_model_contract"]) if historical else {"provider": "ollama", "model": "local"}
+    run = {"version": 2 if historical else 3, "candidate": frozen["candidate_id"], "model": model,
+           "identities": identities, "selected_slots": [E.normalized_slot(row)], "seed_sha256": ["seed"],
+           "initial_seeds_sha256": "seed-file"}
+    run["evaluator_dependencies"] = {}
+    for key in E.dependency_keys(run):
+        identities[key] = "frozen-" + key
+        run["evaluator_dependencies"][key] = {"path": E.DEPENDENCY_FILES[key], "sha256": identities[key]}
     observed = {**attempt(), "slot": E.normalized_slot(row), "fixture_sha256": row["fixture_sha256"], "seed_sha256": "seed",
                 "identities": identities, "run_manifest_sha256": E.canonical_hash(run), "state_snapshot_sha256": "state"}
     valid = R.aggregate(frozen, [observed], run_manifests=[run], manifest_sha256=E.file_hash(path))
     assert valid["identity_error_slots"] == []
-    for name in ("public_adapter", "state_bootstrap", "adapter_probe"):
+    for name in (*keys, *E.dependency_keys(run)):
         broken_run, broken_attempt = deepcopy(run), deepcopy(observed)
         del broken_run["identities"][name]
         broken_attempt["identities"] = broken_run["identities"]

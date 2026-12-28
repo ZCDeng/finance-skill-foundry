@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Independent M05 authoring diagnostics; no original release-slot credit.
 
-The original mutation driver is immutable because other frozen contracts bind
-its exact bytes. This observer calls that driver without changing its functions,
+Pin the migrated mutation driver independently from historical reports.
+This observer calls that driver without changing its functions,
 classification, constants, or stored observations. Supplementary draft evidence
 never substitutes for the original save/validation/completion gate.
 """
@@ -16,7 +16,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 ORIGINAL = ROOT / "tools/verify_finance_mutation_pipeline.py"
-ORIGINAL_SHA256 = "7868708a037dce6fabd89a0b41915ded1dc31913e55bf216960e48f1e4a8c7bf"
+ORIGINAL_SHA256 = "d5c7603e9be861aa34e7ca5d6fb3d536276c83bf57fb1c489cd9b2f0351f27d5"
 
 
 def file_hash(path):
