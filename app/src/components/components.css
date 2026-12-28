@@ -8,6 +8,7 @@
 .fnd-shell__body {
   display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 100vh;
 }
+.fnd-shell:is([data-screen='analysis'], [data-screen='workbench']) .fnd-shell__body,
 .fnd-shell[data-embedded='yes'] .fnd-shell__body {
   height: 100vh; min-height: 0; overflow: hidden;
 }
