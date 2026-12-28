@@ -10,6 +10,7 @@ from foundry.agent_server.dispatcher import build_tools
 from foundry.analysis import AnalysisStore
 from foundry.analysis_jobs import JobStore
 from foundry.context import resolve_context
+from foundry.runner import runner_capabilities
 from foundry.task import TaskStore
 from foundry.tool_contracts import tools_for_seat
 
@@ -97,8 +98,11 @@ def test_script_retry_goes_to_the_service_worker_without_a_child(tmp_path):
             while job["status"] not in {"completed", "failed", "cancelled"}:
                 await asyncio.sleep(0.05)
                 job = await invoke(tools, "analysis-job-output", job=job["id"])
-        assert job["status"] == "completed" and job["kind"] == "script", job
-        assert job["result"]["stdout"].strip() == "42"
+        assert job["kind"] == "script", job
+        if runner_capabilities()["available"]:
+            assert job["status"] == "completed" and job["result"]["stdout"].strip() == "42", job
+        else:
+            assert job["status"] == "failed" and job["result"]["runner_status"] == "unavailable", job
         return job
 
     async def run():

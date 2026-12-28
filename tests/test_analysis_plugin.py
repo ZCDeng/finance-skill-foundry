@@ -371,6 +371,8 @@ Path('summary.txt').write_text(str(value))
 print(value)
 """
         script = await invoke(tools, "analysis-script", spec={"bindings": binding, "code": code})
+        if script["runner_status"] == "unavailable":
+            pytest.skip("SQL/export paths passed; OS-isolated script runner is unavailable")
         assert script["execution_status"] == "succeeded", script
         assert script["stdout"].strip() == "70.01"
         output = AnalysisStore(task).output_path(script["id"], "summary.txt")
