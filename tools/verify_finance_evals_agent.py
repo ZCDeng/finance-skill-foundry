@@ -39,14 +39,26 @@ def build_agent(config, var, item, observer):
     from foundry.agent_server.agent import create_agent
     from foundry.agent_server.dispatcher import build_tools
     from foundry.agent_server.models import build_model
+    from foundry.agent_server.server import provider_identity, search_client
+    from foundry.agent_server.subagents import agent_delegate
     from foundry.agent_server.token_counter import install_token_counter
     from foundry.agent_server.tool_groups import ToolPages, full_roster, roster_mode
     from foundry.tool_contracts import tools_for_seat
 
     session = item["sessionId"]
-    model = install_token_counter(build_model(config))
-    model.foundry_provider = config.get("providerId") or (config["type"], config.get("baseUrl"))
-    tools = build_tools(var_root=var, session_id=session, seat="analysis", workspace=Path(item["workspace"]))
+    deadline_at = datetime.fromtimestamp(observer.deadline["expires_at_epoch_ms"] / 1000, timezone.utc)
+
+    def make_model():
+        created = install_token_counter(build_model(config))
+        created.foundry_provider = provider_identity(config)
+        return created
+
+    delegate = agent_delegate(var_root=var, model_factory=make_model,
+                              middlewares=[observer], deadline_at=deadline_at)
+    tools = build_tools(var_root=var, session_id=session, seat="analysis",
+                        workspace=Path(item["workspace"]), delegate=delegate,
+                        search=search_client(config))
+    model = make_model()
     pages = None
     if roster_mode("analysis", config["contextWindow"]) == "grouped":
         roster = tools
@@ -64,7 +76,7 @@ def build_agent(config, var, item, observer):
             if tool.name not in agent.state.permission_context.allow_rules:
                 agent._engine.add_rule(PermissionRule(tool_name=tool.name, rule_content=None,
                                        source="foundry-seat", behavior=PermissionBehavior.ALLOW))
-    agent.deadline_at = datetime.fromtimestamp(observer.deadline["expires_at_epoch_ms"] / 1000, timezone.utc)
+    agent.deadline_at = deadline_at
     return agent
 
 
@@ -87,6 +99,7 @@ class Observation(MiddlewareBase):
                     "usage": {"status": "unavailable", "requests": None, "input_tokens": None, "output_tokens": None}}
         self.calls = set()
         self.models = 0
+        self.usage = []
         self.mark("deadline_armed")
 
     def elapsed(self):
@@ -106,6 +119,15 @@ class Observation(MiddlewareBase):
             self.deadline.update(exceeded=True, phase=phase)
             raise TimeoutError
 
+    async def on_reply(self, agent, input_kwargs, next_handler):
+        from contextlib import aclosing
+
+        async with aclosing(next_handler()) as stream:
+            async for item in stream:
+                if isinstance(item, ev.ModelCallEndEvent):
+                    self.usage.append((item.input_tokens, item.output_tokens))
+                yield item
+
     async def on_model_call(self, agent, input_kwargs, next_handler):
         self.check("model_admission")
         self.models += 1
@@ -113,7 +135,8 @@ class Observation(MiddlewareBase):
         if actual != self.model["model"]:
             self.row["error"] = "model identity changed"
             raise ValueError(self.row["error"])
-        identity = {"session_id": self.session, "call_id": f"{self.session}:model:{self.models}",
+        session_id = agent.state.session_id if agent is not None else self.session
+        identity = {"session_id": session_id, "call_id": f"{session_id}:model:{self.models}",
                     "provider": self.model["provider"], "model": actual}
         self.mark("model_start", **identity)
         self.save()
@@ -152,16 +175,18 @@ class Observation(MiddlewareBase):
     async def on_acting(self, agent, input_kwargs, next_handler):
         self.check("tool_admission")
         tool = input_kwargs["tool_call"]
-        identity = {"session_id": self.session, "call_id": tool.id, "name": tool.name}
-        if tool.id in self.calls or len(self.calls) >= self.deadline["max_tool_turns"]:
-            reason = "duplicate_call" if tool.id in self.calls else "tool_limit"
+        session_id = agent.state.session_id if agent is not None else self.session
+        identity = {"session_id": session_id, "call_id": tool.id, "name": tool.name}
+        key = (session_id, tool.id)
+        if key in self.calls or len(self.calls) >= self.deadline["max_tool_turns"]:
+            reason = "duplicate_call" if key in self.calls else "tool_limit"
             self.row["error"] = (f"tool turn limit exceeded: {self.deadline['max_tool_turns']}"
                                  if reason == "tool_limit" else reason)
             self.row["completed"] = False
             self.mark("admission_rejected", requested_phase="tool_admission", reason=reason, **identity)
             self.save()
             raise ValueError(reason)
-        self.calls.add(tool.id)
+        self.calls.add(key)
         arguments = json.loads(tool.input)
         self.tool_event("start", identity, arguments)
         self.check("tool_dispatch")
@@ -171,6 +196,8 @@ class Observation(MiddlewareBase):
                 text = response_text(part)
                 failed = part.state != ToolResultState.SUCCESS
                 call = {"call_id": tool.id, "name": tool.name, "arguments": arguments, "isError": failed}
+                if session_id != self.session:
+                    call["session_id"] = session_id
                 if failed:
                     call["error"] = text
                 elif tool.name == "skill":
@@ -192,7 +219,7 @@ class Observation(MiddlewareBase):
         reply = PublicReply()
         row = self.row
         final, terminal = [], None
-        usage = []
+        direct_mock = not hasattr(agent, "_reply_middlewares")
         async for item in agent.reply_stream(UserMsg("user", question), yield_final_msg=True):
             self.check("reply_stream")
             if isinstance(item, ev.ReplyEndEvent):
@@ -200,8 +227,8 @@ class Observation(MiddlewareBase):
                     raise ValueError("foreign reply")
                 terminal = "error" if item.error else str(item.finished_reason)
                 row["events"].append({"type": "turn/end", "data": {"reason": {"kind": terminal}}})
-            elif isinstance(item, ev.ModelCallEndEvent):
-                usage.append((item.input_tokens, item.output_tokens))
+            elif isinstance(item, ev.ModelCallEndEvent) and direct_mock:
+                self.usage.append((item.input_tokens, item.output_tokens))
             elif isinstance(item, ev.ToolResultEndEvent) and item.state != ToolResultState.SUCCESS:
                 # Permission denials and rejected terminal proofs can occur outside on_acting.
                 if not any(c["call_id"] == item.tool_call_id and c["isError"] for c in row["calls"]):
@@ -218,9 +245,9 @@ class Observation(MiddlewareBase):
                     final.append(event["text"])
                 row["events"].append(event)
         # The SDK uses zeroes when a stream omits usage. Do not treat them as verified zero cost.
-        if usage and len(usage) == self.models and all(n > 0 for n, _ in usage):
-            row["usage"].update(status="reported", requests=len(usage),
-                                input_tokens=sum(n for n, _ in usage), output_tokens=sum(n for _, n in usage))
+        if self.usage and len(self.usage) == self.models and all(n > 0 for n, _ in self.usage):
+            row["usage"].update(status="reported", requests=len(self.usage),
+                                input_tokens=sum(n for n, _ in self.usage), output_tokens=sum(n for _, n in self.usage))
         elif self.models:
             row["usage"].update(requests=self.models, reason="missing or incomplete SDK token counts")
         if final:
@@ -259,6 +286,13 @@ class Observation(MiddlewareBase):
                 row.setdefault("error", f"{type(exc).__name__} during {self.deadline['current_phase']}")
             row["events"].append({"type": "turn.failed", "error": row["error"]})
         finally:
+            from foundry.agent_server.subagents import Subagents
+
+            lingering = [task for (_, owner, _), task in list(Subagents.active.items()) if owner == self.session]
+            for task in lingering:
+                task.cancel()
+            if lingering:
+                await asyncio.gather(*lingering, return_exceptions=True)
             row.update(completed_at=now(), duration_ms=math.ceil(self.elapsed()))
             row["turn_errors"] = [{"index": i, "event": e} for i, e in enumerate(row["events"])
                                   if e["type"] in {"turn.failed", "error"}]

@@ -398,3 +398,93 @@ def test_legacy_rescore_uses_only_copied_var_and_new_ones_bind_snapshot(tmp_path
     snapshot.write_text("{}")
     with pytest.raises(ValueError, match="hash mismatch"):
         controller.rescore_observation(None, fixture, source, tmp_path / "tampered")
+
+
+def test_observer_agent_wires_delegate_under_case_budget_and_cleans_up_children(tmp_path):
+    from aiohttp import web
+    from aiohttp.test_utils import TestServer
+    from foundry.agent_server.subagents import Subagents
+    from foundry.agent_server.token_counter import configure_offline
+    from foundry.task import TaskStore
+
+    configure_offline()
+
+    def sse(delta, finish):
+        chunk = {"id": "local", "object": "chat.completion.chunk", "model": "local",
+                 "created": 1, "choices": [{"index": 0, "finish_reason": finish, "delta": delta}]}
+        return web.Response(text=f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n",
+                            content_type="text/event-stream")
+
+    async def run():
+        var = tmp_path / "var"
+        workspace = tmp_path / "ws"
+        workspace.mkdir()
+        task = TaskStore(var).create(title="委派评测")
+        item = {**ITEM, "taskId": task.id, "workspace": str(workspace)}
+        parent_calls = 0
+        job_id = None
+        slow_child_entered = asyncio.Event()
+
+        async def model(request):
+            nonlocal parent_calls, job_id
+            body = await request.json()
+            first_user = next((m.get("content") or "" for m in body["messages"] if m.get("role") == "user"), "")
+            if isinstance(first_user, list):
+                first_user = first_user[0].get("text", "")
+            last = body["messages"][-1]
+            content = last.get("content") or ""
+            if isinstance(content, list):
+                content = content[0].get("text", "")
+            if first_user == "查子表":
+                if not any(m.get("role") == "tool" for m in body["messages"]):
+                    return sse({"role": "assistant", "tool_calls": [{
+                        "index": 0, "id": "call_0", "type": "function",
+                        "function": {"name": "analysis-state", "arguments": "{}"},
+                    }]}, "tool_calls")
+                return sse({"role": "assistant", "content": "子任务核对完毕"}, "stop")
+            if first_user == "慢速子任务":
+                slow_child_entered.set()
+                await asyncio.sleep(10)
+                return sse({"role": "assistant", "content": "迟到"}, "stop")
+            parent_calls += 1
+            if parent_calls == 1:
+                return sse({"role": "assistant", "tool_calls": [{
+                    "index": 0, "id": "call_0", "type": "function",
+                    "function": {"name": "analysis-delegate", "arguments": json.dumps({
+                        "mode": "spawn", "label": "子核对", "prompt": "查子表",
+                    })},
+                }]}, "tool_calls")
+            if parent_calls == 2:
+                job_id = json.loads(content)["id"]
+                for _ in range(50):
+                    if not Subagents.active:
+                        break
+                    await asyncio.sleep(0.02)
+                return sse({"role": "assistant", "tool_calls": [{
+                    "index": 0, "id": "call_1", "type": "function",
+                    "function": {"name": "analysis-job-output", "arguments": json.dumps({"job": job_id})},
+                }]}, "tool_calls")
+            if parent_calls == 3:
+                assert "子任务核对完毕" in content
+                return sse({"role": "assistant", "tool_calls": [{
+                    "index": 0, "id": "call_2", "type": "function",
+                    "function": {"name": "analysis-delegate", "arguments": json.dumps({
+                        "mode": "spawn", "label": "后台未完", "prompt": "慢速子任务",
+                    })},
+                }]}, "tool_calls")
+            await slow_child_entered.wait()
+            return sse({"role": "assistant", "content": "主任务收尾"}, "stop")
+
+        llm_app = web.Application()
+        llm_app.router.add_post("/v1/chat/completions", model)
+        async with TestServer(llm_app) as llm:
+            config = {"type": "openai_compatible", "modelId": "local", "contextWindow": 131072,
+                      "baseUrl": str(llm.make_url("/v1")), "authMode": "none"}
+            trace = observer.Observation(item, MODEL, 15, 10, lambda: None)
+            await trace.execute(item, config, var)
+            assert trace.row["completed"] is True
+            assert not [k for k in Subagents.active if k[1] == item["sessionId"]]
+            assert any(c.get("session_id") and c["name"] == "analysis-state" for c in trace.row["calls"])
+            assert trace.models >= 6
+
+    asyncio.run(run())
