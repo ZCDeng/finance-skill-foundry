@@ -18,8 +18,8 @@ import './FigureSource.css';
  * A figure a manager can open to see where it came from. A figure without a value (—) stays plain text: there is
  * nothing to trace. The card only reads; 问助手解释 fills the conversation and sends nothing.
  */
-export function FigureSource({ text, info, hang = false, exact = false, pin }: {
-  text: string; info?: FigureSourceInfo; hang?: boolean; exact?: boolean;
+export function FigureSource({ text, info, hang = false, exact = false, pin, detailsOnly }: {
+  text: string; info?: FigureSourceInfo; hang?: boolean; exact?: boolean; detailsOnly?: boolean;
   /** The card 钉到看板 puts on the task's board; without one the source card offers no pin. */
   pin?: CardDraft | null;
 }) {
@@ -34,8 +34,8 @@ export function FigureSource({ text, info, hang = false, exact = false, pin }: {
   return <Popover open={visible} onOpenChange={(open) => { setVisible(open); if (open) tried('source'); else setCopied(false); }}>
     <PopoverTrigger asChild>
       <button type="button" className="fnd-figure-source" data-stale={info.stale || undefined}
-        aria-label={`${info.metric}${info.part} ${info.value}${info.stale ? '（资料已更新，待重算）' : ''}，查看来源`}>
-        <Figure text={text} hang={hang} exact={exact} />
+        aria-label={detailsOnly ? `${info.metric}${info.part} 查看来源` : `${info.metric}${info.part} ${info.value}${info.stale ? '（资料已更新，待重算）' : ''}，查看来源`}>
+        {detailsOnly ? <small>查看来源</small> : <Figure text={text} hang={hang} exact={exact} />}
       </button>
     </PopoverTrigger>
     <PopoverContent className="fnd-source-card" aria-label={`${info.metric}${info.part}的来源`}>
