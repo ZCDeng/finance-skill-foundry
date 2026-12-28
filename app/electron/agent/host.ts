@@ -75,6 +75,12 @@ export class AgentHost {
     child?.kill();
   }
 
+  async resume(taskId: string) {
+    const client = await this.connect();
+    const {sessionId} = await client.json<{sessionId: string}>('resume', {taskId});
+    return {...await this.show(sessionId), preset: 'analysis'};
+  }
+
   async open(intent: Intent) {
     return {sessionId: randomUUID().replaceAll('-', ''), preset: PRESET_BY_INTENT[intent]};
   }

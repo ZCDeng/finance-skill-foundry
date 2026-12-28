@@ -751,7 +751,9 @@ export function App() {
       setSession(null);
       let connected = false;
       try {
-        const result = await api.harnessOpen!('analysis', target, {
+        const result = question === undefined && draftId === undefined && !options?.submit && api.agentResume
+          ? await api.agentResume(target)
+          : await api.harnessOpen!('analysis', target, {
           verbatim: question, draftId, submit: options?.submit, requestId: options?.requestId,
         });
         if (!result.ok) throw new Error(result.message);
@@ -769,23 +771,6 @@ export function App() {
         if (!connected && currentRef.current === target) setConversationProblem(error instanceof Error ? error.message : '对话连接失败，请重试。');
         throw error;
       } finally {
-        // A background seed may have moved the one resident native view. Rebind
-        // the visible task before revealing it, even if current never changed.
-        const visibleTask = currentRef.current;
-        const visibleRow = visibleTask ? tasksRef.current.find((row) => row.id === visibleTask) : undefined;
-        if (visibleTask && visibleTask !== target && (!visibleRow || (visibleRow.lifecycle_status ?? 'active') === 'active')) {
-          try {
-            const restored = await api.harnessOpen!('analysis', visibleTask);
-            if (currentRef.current === visibleTask) {
-              if (restored.ok) {
-                setSession({ ...restored.value, intent: 'analysis', taskId: visibleTask });
-                setConversationProblem(null);
-              } else setConversationProblem(restored.message);
-            }
-          } catch (error) {
-            if (currentRef.current === visibleTask) setConversationProblem(error instanceof Error ? error.message : '对话连接失败，请重试。');
-          }
-        }
         setOpening(false);
       }
     });

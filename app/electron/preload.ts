@@ -97,6 +97,7 @@ const api = {
   previewPage: (task: string, sha: string, request: unknown) =>
     ipcRenderer.invoke('preview:page', task, sha, request),
   previewClose: () => ipcRenderer.invoke('preview:close'),
+  agentResume: (task: string) => ipcRenderer.invoke('agent:resume', task),
   agentHistory: (id: string) => ipcRenderer.invoke('agent:history', id),
   agentSend: (id: string, input: unknown) => ipcRenderer.invoke('agent:send', id, input),
   agentControl: (id: string, action: string, text?: string) => ipcRenderer.invoke('agent:control', id, action, text),

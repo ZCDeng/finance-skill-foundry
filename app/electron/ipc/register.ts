@@ -915,6 +915,8 @@ export function registerIpc(
   const harness = panes;
   ipcMain.handle(CHANNELS.harnessStatus, () => answer(async () =>
     ({wiring: harness.wiring(), consequence: null, origin: null})));
+  ipcMain.handle(CHANNELS.agentResume, (_event, rawTask) =>
+    serializeOpen(undefined, 'analysis', rawTask, () => answer(() => panes.host.resume(taskId(rawTask)))));
   ipcMain.handle(CHANNELS.agentHistory, (_e, id) => answer(() => panes.host.history(id)));
   ipcMain.handle(CHANNELS.agentSend, (_e, id, input) => answer(() => panes.host.send(id, input)));
   ipcMain.handle(CHANNELS.agentControl, (_e, id, action, text) => answer(() => panes.host.control(id, action, text)));

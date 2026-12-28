@@ -102,6 +102,24 @@ def register(root, data):
     return {"sessionId": sid, "seat": SEATS[data["role"]]}
 
 
+def resume_analysis(root, task_id, active):
+    """Resolve the latest root only. Never widen child or in-flight snapshots."""
+    from foundry.analysis import AnalysisStore
+    task = TaskStore(root).get(task_id)
+    if task.lifecycle_status() != "active":
+        raise FoundryError("Inactive task")
+    row = next((row for row in reversed(task.sessions()) if row["role"] == "analysis"
+                and not row.get("parent_session_id")), None)
+    if row is None:
+        return register(root, {"taskId": task.id, "role": "analysis"})
+    sid = row["session_id"]
+    if sid not in active:
+        visible = [item["id"] for item in AnalysisStore(task).published_datasets()]
+        if set(visible) != set(row.get("snapshot_ids", [])):
+            task.update_session_context(sid, snapshot_ids=visible)
+    return {"sessionId": sid, "seat": "analysis"}
+
+
 def load_session(root, sid):
     ctx = resolve_context(root, session_id=sid)
     row = next(row for row in ctx.task.sessions() if row["session_id"] == sid)
@@ -129,6 +147,7 @@ class Conversations:
         self.active = {}
         self.endpoints = {}
         self.listeners = set()
+        self.opening = asyncio.Lock()
 
     async def children(self, request):
         response = web.StreamResponse(headers={"Content-Type": "text/event-stream",
@@ -188,6 +207,12 @@ class Conversations:
 
     async def create(self, request):
         return web.json_response(await asyncio.to_thread(register, self.root, await request.json()))
+
+    async def resume(self, request):
+        task = (await request.json())["taskId"]
+        async with self.opening:
+            result = await asyncio.to_thread(resume_analysis, self.root, task, set(self.active))
+        return web.json_response(result)
 
     async def history(self, request):
         sid = request.match_info["sid"]
@@ -321,6 +346,7 @@ def create_app(root: Path, token: str):
                     web.get("/api/children", sessions.children),
                     web.post("/api/preflight", probe),
                     web.post("/api/sessions", sessions.create),
+                    web.post("/api/resume", sessions.resume),
                     web.get(base, sessions.history),
                     web.post(base + "/{action:turn|answer}", sessions.turn),
                     web.post(base + "/{action:steer|stop}", sessions.control)])

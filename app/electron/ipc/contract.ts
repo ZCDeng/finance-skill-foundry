@@ -118,6 +118,7 @@ export const CHANNELS = {
   masterMapExport: 'master-map:export',
   harnessStatus: 'harness:status',
   harnessOpen: 'harness:open',
+  agentResume: 'agent:resume',
   agentHistory: 'agent:history',
   agentSend: 'agent:send',
   agentControl: 'agent:control',

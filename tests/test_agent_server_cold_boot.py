@@ -234,3 +234,22 @@ def test_optional_search_only_sends_queries_and_its_own_credential(monkeypatch):
     search = server.search_client({"apiKey": "model", "searchUrl": "https://example.invalid",
                                    "searchKey": "only-search"})
     assert asyncio.run(search(["行业报告"])) == {"items": []}
+
+
+def test_concurrent_desktop_resume_uses_one_root_and_keeps_child_snapshot(tmp_path):
+    async def run():
+        root = tmp_path.resolve() / 'var'
+        task = TaskStore(root).create(title="分析")
+        async with TestClient(TestServer(server.create_app(root, "test"))) as client:
+            async def resume():
+                r = await client.post('/api/resume', headers={"Authorization": "Bearer test"},
+                                      json={"taskId": task.id})
+                assert r.status == 200
+                return (await r.json())["sessionId"]
+
+            one, two = await asyncio.gather(resume(), resume())
+            assert one == two and len(task.sessions()) == 1
+            task.record_session('child', role='analysis', parent_session_id=one)
+            assert await resume() == one
+            assert task.sessions()[-1]["session_id"] == "child"
+    asyncio.run(run())

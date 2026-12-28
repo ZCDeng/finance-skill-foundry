@@ -421,6 +421,7 @@ export interface HarnessStatus {
 import type { Catalogue, Capabilities, ProviderInput } from '../electron/credentials';
 import type { AgentEvent, ChatRequest, History } from '../electron/agent/client';
 export interface Bridge {
+  agentResume?(task: string): Promise<Answer<{sessionId: string; preset: string; submitted?: boolean; blockedReason?: string}>>;
   agentHistory?(id: string): Promise<Answer<History & {
     draft?: string; draftReference?: {draftId: string; revision: number};
     shortcuts: Array<{id:string; label:string; prompt:string; section:string; keywords:string[]}>;
