@@ -178,6 +178,24 @@ async function runDesktop(name, check, beforeSettings) {
     const prepared = await beforeSettings?.(ctx);
     step('keyless_settings');
     await configure(page, model);
+    if (name === 'native') {
+      // Measure the renderer-to-daemon round trip, including IPC and credential lookup.
+      const times = await page.evaluate(async () => {
+        const api = window.foundry;
+        const catalogue = await api.providersList();
+        const {provider, model} = catalogue.value.selected;
+        const samples = [];
+        for (let i = 0; i < 7; i++) {
+          const start = performance.now();
+          const reply = await api.providerPreflight(provider, model);
+          if (!reply.ok || !reply.value.models.includes(model)) throw new Error('Local model missing');
+          samples.push(performance.now() - start);
+        }
+        return samples;
+      });
+      report.preflight = {times, median: [...times].sort((a,b) => a-b)[3]};
+      assert.ok(report.preflight.median <= 50, 'Warm loopback preflight above 50 ms');
+    }
     Object.assign(report, await check(ctx, prepared));
     await app.close();
     app = undefined;

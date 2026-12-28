@@ -410,29 +410,19 @@ def legacy_routes(data):
     return result
 
 
-def provider_operation(action):
-    import sys
-    data = json.load(sys.stdin)
-    if action == "import":
-        result = legacy_routes(data)
-    else:
-        from .endpoint_preflight import preflight
-        result = asyncio.run(preflight(data))
-    print(json.dumps(result, ensure_ascii=False))
-    return 0
-
-
 def main(argv):
     parser = argparse.ArgumentParser(prog="foundry agent-serve")
     parser.add_argument("--var", required=True)
     parser.add_argument("--host", choices=["127.0.0.1"], default="127.0.0.1")
     parser.add_argument("--port", type=int, choices=[0], default=0)
     parser.add_argument("--self-test", action="store_true")
-    parser.add_argument("--provider-operation", choices=["import", "preflight"])
+    parser.add_argument("--provider-operation", choices=["import"])
     args = parser.parse_args(argv)
     if args.provider_operation:
         try:
-            return provider_operation(args.provider_operation)
+            import sys
+            print(json.dumps(legacy_routes(json.load(sys.stdin)), ensure_ascii=False))
+            return 0
         except Exception:
             return 1
     os.umask(0o077)

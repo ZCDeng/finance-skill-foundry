@@ -197,15 +197,15 @@ export class ProviderStore {
 
 // The frozen Python runtime already includes a safe YAML loader. Pass secrets
 // through anonymous pipes only, never through argv, environment or log output.
-export function providerOperation<T>(folder: string, action: 'import' | 'preflight', data = {}): Promise<T> {
+function importProfile(folder: string, data: {settings: string; credentials: string}): Promise<ImportResult> {
   return new Promise((resolve, reject) => {
     const child = execFile(process.env.FOUNDRY_BIN ?? 'foundry',
-      ['agent-serve', '--var', join(folder, 'var'), '--provider-operation', action],
+      ['agent-serve', '--var', join(folder, 'var'), '--provider-operation', 'import'],
       {timeout: 15000, maxBuffer: 2 ** 20}, (error, stdout) => {
         if (!error) {
           try { resolve(JSON.parse(stdout)); return; } catch { /* reject without child output */ }
         }
-        reject(new Error(action === 'import' ? '旧模型配置导入失败。' : '检测失败，请检查服务地址、模型与认证信息。'));
+        reject(new Error('旧模型配置导入失败。'));
       });
     child.stdin?.on('error', () => reject(new Error('未能连接模型服务。')));
     child.stdin?.end(JSON.stringify(data));
@@ -214,7 +214,7 @@ export function providerOperation<T>(folder: string, action: 'import' | 'preflig
 
 export function providerStore(folder: string, vault: Vault) {
   return new ProviderStore(folder, vault, () => existsSync(join(folder, 'harness', 'settings.yaml'))
-    ? providerOperation<ImportResult>(folder, 'import', {
+    ? importProfile(folder, {
       settings: readFileSync(join(folder, 'harness', 'settings.yaml'), 'utf8'),
       credentials: existsSync(join(folder, 'harness', '.credentials.yaml'))
         ? readFileSync(join(folder, 'harness', '.credentials.yaml'), 'utf8') : '',

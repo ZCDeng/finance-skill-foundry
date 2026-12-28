@@ -1,4 +1,4 @@
-import { providerOperation, providerStore, type Capabilities, type ProviderInput } from '../credentials.js';
+import { providerStore, type Capabilities, type ProviderInput } from '../credentials.js';
 import { type BrowserWindow, type OpenDialogOptions, app, ipcMain, shell, dialog, safeStorage } from 'electron';
 
 import type { Binding } from '../foundry.js';
@@ -145,8 +145,16 @@ export function registerIpc(
   const folder = () => panes?.userData() ?? app.getPath('userData');
   let store: ReturnType<typeof providerStore> | undefined;
   const providers = () => store ??= providerStore(folder(), safeStorage);
-  const check = async (id: string | ProviderInput, model: string) =>
-    providerOperation<Capabilities>(folder(), 'preflight', typeof id === 'string' ? await providers().resolve(id, model) : await providers().preview(id, model));
+  const check = async (id: string | ProviderInput, model: string) => {
+    if (!panes) throw new Error('模型服务不可用。');
+    const config = typeof id === 'string' ? await providers().resolve(id, model) : await providers().preview(id, model);
+    const client = await panes.host.connect();
+    try {
+      return await client.json<Capabilities>('preflight', config);
+    } catch {
+      throw new Error('检测失败，请检查服务地址、模型与认证信息。');
+    }
+  };
   ipcMain.handle(CHANNELS.providersList, () => answer(() => providers().list()));
   ipcMain.handle(CHANNELS.providerSave, (_event, input) => answer(() => providers().save(input)));
   ipcMain.handle(CHANNELS.providerDelete, (_event, id) => answer(() => providers().delete(id)));

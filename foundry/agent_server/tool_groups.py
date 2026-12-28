@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 
 from agentscope.message import TextBlock, ToolResultState
-from agentscope.tool import FunctionTool, RegisteredTool, ToolChunk, Toolkit
+from agentscope.tool import FunctionTool, RegisteredTool, ToolChunk
 import tiktoken
 
 STAGES = ("intake", "compute", "delivery")
