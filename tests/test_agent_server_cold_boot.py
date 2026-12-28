@@ -252,4 +252,144 @@ def test_concurrent_desktop_resume_uses_one_root_and_keeps_child_snapshot(tmp_pa
             task.record_session('child', role='analysis', parent_session_id=one)
             assert await resume() == one
             assert task.sessions()[-1]["session_id"] == "child"
+
+    asyncio.run(run())
+
+
+def test_aborted_or_failed_stream_persists_completed_tool_state(tmp_path):
+    def sse(delta, finish):
+        chunk = {"id": "local", "object": "chat.completion.chunk", "model": "mock",
+                 "created": 1, "choices": [{"index": 0, "finish_reason": finish, "delta": delta}]}
+        return web.Response(text=f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n",
+                            content_type="text/event-stream")
+
+    async def verify_case(root, mode):
+        task = TaskStore(root).create(title=f"中断-{mode}")
+        requests = []
+        second_step = asyncio.Event()
+        failing = mode == "provider_error"
+
+        async def model(request):
+            body = await request.json()
+            requests.append(body)
+            if len(requests) == 1:
+                return sse({"role": "assistant", "tool_calls": [{
+                    "index": 0, "id": "call_create", "type": "function",
+                    "function": {"name": "create", "arguments": "{}"},
+                }]}, "tool_calls")
+            if failing:
+                return web.Response(status=400, text='{"error":{"message":"upstream failure"}}',
+                                    content_type="application/json")
+            if len(requests) == 2 and mode == "disconnect":
+                await second_step.wait()
+            return sse({"role": "assistant", "content": "已衔接"}, "stop")
+
+        llm_app = web.Application()
+        llm_app.router.add_post("/v1/chat/completions", model)
+        headers = {"Authorization": "Bearer test"}
+        app = server.create_app(root, "test")
+        async with TestServer(llm_app) as llm, TestClient(TestServer(app)) as client:
+            info = await (await client.post("/api/sessions", headers=headers,
+                          json={"taskId": task.id, "role": "period"})).json()
+            sid = info["sessionId"]
+            base = f"/api/sessions/{sid}"
+            config = {"baseUrl": str(llm.make_url("/v1")), "modelId": "mock",
+                      "type": "openai_compatible", "authMode": "none", "contextWindow": 65536}
+            if mode == "provider_error":
+                first = await client.post(base + "/turn", headers=headers,
+                                          json={"model": config, "text": "创建窗口"})
+                body = await first.text()
+                assert '"type":"error"' in body
+                failing = False
+            else:
+                resp = await client.post(base + "/turn", headers=headers,
+                                         json={"model": config, "text": "创建窗口"})
+                seen = bytearray()
+                while b'"type":"result"' not in seen:
+                    chunk = await resp.content.readany()
+                    assert chunk
+                    seen.extend(chunk)
+                resp.close()
+                await asyncio.sleep(0.05)
+                second_step.set()
+                for _ in range(50):
+                    state = await (await client.get(base, headers=headers)).json()
+                    if not state["running"]:
+                        break
+                    await asyncio.sleep(0.02)
+                assert state["events"][-1] == {"type": "stopped"}
+            assert len(task.windows()) == 1
+            resumed = await client.post(base + "/turn", headers=headers,
+                                        json={"model": config, "text": "继续核对"})
+            assert "已衔接" in await resumed.text()
+            replayed = json.dumps(requests[-1]["messages"], ensure_ascii=False)
+            assert "创建窗口" in replayed
+            assert "call_create" in replayed
+            assert task.windows()[0]["window_id"] in replayed
+
+    async def run():
+        await verify_case(tmp_path / "err", "provider_error")
+        await verify_case(tmp_path / "disc", "disconnect")
+
+    asyncio.run(run())
+
+
+def test_edited_provider_destination_cleans_foreign_signatures(tmp_path):
+    from agentscope.message import AssistantMsg, ThinkingBlock, ToolCallBlock, ToolResultBlock, ToolResultState
+    from agentscope.state import AgentState
+    from foundry.agent_server.middlewares import _sync_provider
+
+    root = tmp_path / "var"
+    task = TaskStore(root).create(title="切换供应商")
+    info = server.register(root, {"taskId": task.id, "role": "period"})
+    sid = info["sessionId"]
+    state = AgentState(session_id=sid, context=[
+        AssistantMsg("period", [
+            ThinkingBlock(thinking="核对口径", signature="sig-gemini"),
+            ToolCallBlock(id="gemini_ts:call1", name="create", input="{}"),
+            ToolResultBlock(id="gemini_ts:call1", name="create", output="{}", state=ToolResultState.SUCCESS),
+        ]),
+    ])
+    state.middle_context["finance"] = {
+        "provider": server.provider_identity({"providerId": "route-1", "type": "gemini", "baseUrl": ""}),
+    }
+    edited = {
+        "providerId": "route-1", "type": "openai_compatible", "baseUrl": "http://127.0.0.1:8080/v1/",
+        "modelId": "local", "authMode": "none", "contextWindow": 65536,
+    }
+    agent = server.build_agent(root, sid, "period", server.workspace_for(root, task.id), edited, [], state)
+    _sync_provider(agent, agent.model)
+    blocks = agent.state.context[0].get_content_blocks()
+    assert not (blocks[0].model_extra or {}).get("signature")
+    assert not blocks[1].id.startswith("gemini_ts:")
+    assert blocks[1].id == blocks[2].id
+
+
+def test_limits_reuses_cached_slot_limiter_when_later_discovery_fails(tmp_path, monkeypatch):
+    from foundry.agent_server import endpoint_preflight
+
+    outcomes = iter([
+        {"contextWindow": 32768, "totalSlots": 1},
+        RuntimeError("endpoint busy"),
+        {"contextWindow": 32768, "totalSlots": None},
+    ])
+
+    async def fake_preflight(_config):
+        item = next(outcomes)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+    monkeypatch.setattr(endpoint_preflight, "preflight", fake_preflight)
+
+    async def run():
+        sessions = server.Conversations(tmp_path)
+        config = {"type": "openai_compatible", "baseUrl": "http://127.0.0.1:8080/v1",
+                  "modelId": "local", "authMode": "none", "contextWindow": 65536}
+        first = await sessions.limits(dict(config))
+        assert first is not None and first.total == 1
+        second = await sessions.limits(dict(config))
+        third = await sessions.limits(dict(config))
+        assert second is first and third is first
+
     asyncio.run(run())
