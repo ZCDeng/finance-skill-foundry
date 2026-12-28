@@ -1,4 +1,4 @@
-import { useContext, useState } from 'react';
+import { useContext, useEffect, useRef, useState } from 'react';
 import { RiFileCopyLine, RiMessage3Line } from '@remixicon/react';
 import { Figure } from '../../components/Figure.js';
 import { Button } from '../../components/ui/button.js';
@@ -24,6 +24,10 @@ export function FigureSource({ text, info, hang = false, exact = false, pin, det
   pin?: CardDraft | null;
 }) {
   const [visible, setVisible] = useState(false);
+  const opening = useRef<number | null>(null);
+  useEffect(() => () => {
+    if (opening.current !== null) cancelAnimationFrame(opening.current);
+  }, []);
   const [copied, setCopied] = useState(false);
   const technical = useTechnical();
   const tried = useMarkTried();
@@ -31,7 +35,25 @@ export function FigureSource({ text, info, hang = false, exact = false, pin, det
   const copy = () => {
     void navigator.clipboard?.writeText(sourceText(info)).then(() => setCopied(true), () => setCopied(false));
   };
-  return <Popover open={visible} onOpenChange={(open) => { setVisible(open); if (open) tried('source'); else setCopied(false); }}>
+  function changeVisibility(open: boolean) {
+    if (opening.current !== null) cancelAnimationFrame(opening.current);
+    if (!open) {
+      opening.current = null;
+      setVisible(false);
+      setCopied(false);
+      return;
+    }
+    // React Aria dismisses on ancestor scroll. Let the browser deliver the
+    // scroll that revealed this trigger before the popover starts listening.
+    const focused = document.activeElement;
+    opening.current = requestAnimationFrame(() => {
+      opening.current = null;
+      if (document.activeElement !== focused) return;
+      setVisible(true);
+      tried('source');
+    });
+  }
+  return <Popover open={visible} onOpenChange={changeVisibility}>
     <PopoverTrigger asChild>
       <button type="button" className="fnd-figure-source" data-stale={info.stale || undefined}
         aria-label={detailsOnly ? `${info.metric}${info.part} 查看来源` : `${info.metric}${info.part} ${info.value}${info.stale ? '（资料已更新，待重算）' : ''}，查看来源`}>

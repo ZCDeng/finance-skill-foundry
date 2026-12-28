@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BusinessResultView } from '../src/views/analysis/BusinessResultView.js';
 import { askAboutFigure, figureSource, runIsStale, sourceText, type FigureSourceContext } from '../src/views/analysis/figureSourceInfo.js';
@@ -93,6 +93,18 @@ describe('a figure\'s source', () => {
 });
 
 describe('figures on a result', () => {
+  it('ignores the pending scroll that brought a figure into view but closes on later scrolling', async () => {
+    const {container} = render(<BusinessResultView run={run()} source={context()} />);
+    const amount = within(screen.getByLabelText('关键指标')).getByRole('button', {name: /收入实际 .*查看来源/});
+    container.scrollTop = 14;
+    fireEvent.click(amount);
+    fireEvent.scroll(container);
+    await screen.findByLabelText('收入实际的来源');
+    container.scrollTop = 60;
+    fireEvent.scroll(container);
+    await waitFor(() => expect(screen.queryByLabelText('收入实际的来源')).toBeNull());
+  });
+
   it('open a source card from a KPI card and fill the conversation without sending', async () => {
     const asked = vi.fn();
     window.addEventListener(ASK_EVENT, asked);
