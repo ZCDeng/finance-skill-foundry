@@ -1,87 +1,161 @@
-"""Public check assertions are held at the real SDK delivery boundary."""
+"""Exercise the real AgentScope stream, replacing only the external model endpoint."""
+import asyncio
 import json
-import os
-import subprocess
-import sys
+from copy import deepcopy
+from unittest.mock import patch
 
-from test_finance_runtime_payload import ROOT
-from test_method_skill_runtime import _runtime_or_skip
+from agentscope.event import ReplyEndEvent, TextBlockDeltaEvent, ToolResultEndEvent
+from agentscope.formatter import AnthropicChatFormatter
+from agentscope.message import TextBlock, ToolCallBlock, ToolResultState, UserMsg
+from agentscope.model import ChatModelBase, ChatResponse
 
-
-def test_public_text_runtime_order_identity_and_fail_closed():
-    observed = subprocess.run(['node', str(ROOT / 'tests/finance_public_stream_runtime.mjs')],
-                              cwd=ROOT, text=True, capture_output=True, timeout=30)
-    assert observed.returncode == 0, observed.stderr
-    assert json.loads(observed.stdout)['passed']
+from foundry.agent_server import dispatcher, middlewares
+from foundry.agent_server.agent import create_agent
+from foundry.finance_claim_semantics import CLAIM_SEMANTICS_VERSION
 
 
-def test_public_text_real_sdk_delivery_and_pending_user(tmp_path):
-    modules = _runtime_or_skip()
-    observed = subprocess.run(['node', str(ROOT / 'tests/finance_public_stream_sdk.mjs'),
-                               str(modules), str(tmp_path)], cwd=ROOT, text=True,
-                              capture_output=True, timeout=60)
-    assert observed.returncode == 0, observed.stderr
-    assert json.loads(observed.stdout)['passed']
+def call(tool, identity, **arguments):
+    return ToolCallBlock(name=tool, id=identity, input=json.dumps(arguments, ensure_ascii=False))
 
 
-def test_production_sdk_guard_uses_actual_native_cli_and_result(tmp_path):
+def scenario(initial):
+    return [call("finance_scenario_run", "run", spec={"scenario_id": initial["result"]["scenario_id"]})]
+
+
+def prepare(raw):
+    return [call("prepare_explanation", "prepare", spec={"run_ids": [raw["finance_scenario_run"]["id"]]})]
+
+
+class ScriptedModel(ChatModelBase):
+    model = "offline-test"
+    provider = "offline"
+    formatter = AnthropicChatFormatter()
+    context_size = 131072
+    max_continuations = 0
+
+    def __init__(self):
+        self.requests = []
+        self.results = {}
+        self.steps = iter(())
+
+    async def __call__(self, **kwargs):
+        self.requests.append(deepcopy(kwargs["messages"]))
+        step = next(self.steps)
+        blocks = step(self.results) if callable(step) else step
+
+        async def stream():
+            # Unguarded forwarding of deltas would publish this before verification.
+            yield ChatResponse(content=[TextBlock(text="UNVERIFIED_PARTIAL")], is_last=False)
+            yield ChatResponse(content=blocks, is_last=True)
+
+        return stream()
+
+    async def count_tokens(self, messages, tools):
+        return sum(len(m.get_text_content()) + 1 for m in messages)
+
+
+class Session:
+    """Observe projections and proofs without supplying evidence to the agent."""
+
+    def __init__(self, task, session="finance-test", seat="analysis"):
+        self.model = ScriptedModel()
+        self.raw = self.model.results
+        self.proofs = []
+        self.events = []
+        self.session = session
+        workspace = task.root / "analysis"
+        workspace.mkdir(exist_ok=True)
+        task.record_session(session, role="followup" if seat == "f3" else seat, workspace_path=workspace)
+        options = dict(var_root=task.store.var_root, session_id=session, seat=seat)
+        tools = dispatcher.build_tools(**options, workspace=workspace)
+        self.agent = create_agent(**options, model=self.model, tools=tools, steering=[])
+
+    def reply(self, *steps, text="核对数据并保存"):
+        self.model.steps = iter(steps)
+        self.events = []
+        project = dispatcher._project
+        verify = middlewares.verify_public_text
+
+        def observe(name, result):
+            chunk = project(name, result)
+            if "raw_json" in chunk.metadata:
+                self.raw[name] = json.loads(chunk.metadata["raw_json"])
+            return chunk
+
+        def proof(store, spec):
+            answer = verify(store, spec)
+            self.proofs.append((spec, answer, len(self.events)))
+            return answer
+
+        async def run():
+            async with asyncio.timeout(45):
+                async for event in self.agent.reply_stream(UserMsg("user", text), yield_final_msg=True):
+                    self.events.append(event)
+
+        with patch.object(dispatcher, "_project", observe), patch.object(middlewares, "verify_public_text", proof):
+            asyncio.run(run())
+        end, = [e for e in self.events if isinstance(e, ReplyEndEvent)]
+        assert end.finished_reason == "completed"
+        assert "UNVERIFIED_PARTIAL" not in self.public
+        assert "UNVERIFIED_PARTIAL" not in self.agent.state.model_dump_json()
+        assert all("raw_json" not in result.metadata for result in self.tools)
+        return self
+
+    @property
+    def tools(self):
+        return [e for e in self.events if isinstance(e, ToolResultEndEvent)]
+
+    @property
+    def public(self):
+        return "".join(e.delta for e in self.events if isinstance(e, TextBlockDeltaEvent))
+
+    @property
+    def deliveries(self):
+        return [e.metadata["final_delivery"] for e in self.tools if "final_delivery" in e.metadata]
+
+
+def assert_public_round(session, raw, expected, capture):
+    assert all(e.state == ToolResultState.SUCCESS for e in session.tools)
+    (spec, proof, index), = [r for r in session.proofs if r[0]["text"] == raw]
+    assert not any(isinstance(e, TextBlockDeltaEvent) for e in session.events[:index])
+    assert spec["capture"]["tool_name"] == capture
+    assert proof["status"] == expected
+    if expected == "unverifiable":
+        assert not proof["verified"] and proof["bindings"] is None
+    else:
+        assert proof["verified"]
+        assert proof["bindings"]["run_id"] == session.raw["finance_scenario_run"]["id"]
+        assert proof["bindings"]["claim_semantics_version"] == CLAIM_SEMANTICS_VERSION
+    selected = proof["delivered_text"]
+    assert (selected == raw) == (expected == "unchanged")
+    assert session.public == selected + "已继续准备。"
+    messages = session.model.requests[-1]
+    wire = asyncio.run(session.model.formatter.format(messages))
+    for data in (session.agent.state.model_dump_json(), json.dumps(wire, ensure_ascii=False),
+                 json.dumps([msg.model_dump(mode="json") for msg in messages], ensure_ascii=False)):
+        assert json.dumps(selected, ensure_ascii=False)[1:-1] in data
+        if raw != selected:
+            assert json.dumps(raw, ensure_ascii=False)[1:-1] not in data
+    return proof
+
+
+def check_scenario_claim(tmp_path, line, contradicted):
     from test_finance_professional_protocol import _template_case
-    from foundry.finance_claim_semantics import CLAIM_SEMANTICS_VERSION
+
     manager, _, _, initial = _template_case(tmp_path)
-    session_id = 'native-sdk-public'
-    manager.task.record_session(session_id, role='analysis')
-    modules = _runtime_or_skip() / '@deepseek-ai'
-    driver = tmp_path / 'native-public-loop.mjs'
-    imports = '\n'.join(f"import {name} from {(modules / package / 'lib/index.js').as_uri()!r};"
-        for name, package in [('Agents', 'dsh-agent'), ('Sessions', 'dsh-session'), ('Llm', 'dsh-llm'),
-                              ('Tools', 'dsh-tools'), ('Prompt', 'dsh-system-prompt'), ('Loop', 'dsh-agent-loop')])
-    driver.write_text(imports + f'''
-import assert from 'node:assert/strict';
-import {{Context}} from {(modules / 'cordis/lib/index.js').as_uri()!r};
-import {{LlmAdapter,createUserMessage}} from {(modules / 'dsh-llm/lib/index.js').as_uri()!r};
-import {{apply}} from {(ROOT / 'dsh-plugin/analysis.js').as_uri()!r};
-const ctx=new Context();const diagnostics=[];
-ctx.on('finance/delivery-observation',event=>diagnostics.push(event));
-await ctx.plugin(Agents,{{}});await ctx.plugin(Sessions,{{}});await ctx.plugin(Llm,{{}});
-await ctx.plugin(Prompt,{{includeHarnessIdentity:false,includeRuntimeContext:false}});
-await ctx.plugin(Tools,{{}});await ctx.plugin(Loop,{{agents:[],maxParallelToolCalls:1}});ctx.provide('subagents',{{}});
-let calls=0,runId,toolCalls=[];
-const raw='普通进度🙂。\\nAll 12 model checks `pass` (differences = 0).\\n现在准备说明。';
-function* tool(name,id,spec){{const args=JSON.stringify({{spec}});
-yield{{type:'block-start',index:1,blockType:'tool-call'}};yield{{type:'tool-call-delta',index:1,id,name,argumentsDelta:args}};
-yield{{type:'block-end',index:1,block:{{type:'tool-call',id,name,arguments:args}}}};}}
-class Offline extends LlmAdapter{{async *stream(){{calls++;
-if(calls===1){{yield*tool('finance_scenario_run','native-run',{{scenario_id:{initial['result']['scenario_id']!r}}});}}
-else if(calls===2){{yield{{type:'block-start',index:0,blockType:'text'}};for(const text of raw)yield{{type:'text-delta',index:0,text}};
-yield{{type:'block-end',index:0,block:{{type:'text',text:raw}}}};yield*tool('prepare_explanation','prepare',{{run_ids:[runId]}});}}
-else{{yield{{type:'block-start',index:0,blockType:'text'}};yield{{type:'text-delta',index:0,text:'已继续准备。'}};
-yield{{type:'block-end',index:0,block:{{type:'text',text:'已继续准备。'}}}};}}
-yield{{type:'finish',reason:{{kind:calls<3?'tool-calls':'stop'}}}};}}}}
-ctx.llm.registerAdapter(['offline'],new Offline());
-const handle=await ctx.agents.create({{sessionId:{session_id!r},agentOptions:{{provider:'offline',model:'fake'}},setup(agentCtx){{
-apply(agentCtx);agentCtx.on('tools/result',(exec,result)=>{{toolCalls.push({{name:exec.name,isError:result.isError}});
-if(exec.name==='finance_scenario_run'&&!result.isError)runId=JSON.parse(result.value.stdout).id;}});}}}});
-handle.agent.followup(createUserMessage({{content:[{{type:'text',text:'核对三表。'}}],source:{{kind:'user'}}}}));
-await handle.agent.whenIdle();const events=handle.agent.session.events;
-const held=diagnostics.find(e=>e.type==='finance/public-text-delivery'&&e.data.phase==='held'&&e.data.raw_text===raw);
-const selected=diagnostics.find(e=>e.type==='finance/public-text-delivery'&&e.data.phase==='selected'&&e.data.raw_text===raw);
-assert.ok(held&&selected,JSON.stringify({{calls,toolCalls}}));assert.equal(selected.data.status,'contradicted');
-assert.equal(selected.data.server_source_binding.run_id,runId);assert.equal(selected.data.server_source_binding.claim_semantics_version,{CLAIM_SEMANTICS_VERSION});
-assert.ok(selected.data.delivered_text.startsWith('普通进度🙂。\\n'));assert.ok(selected.data.delivered_text.endsWith('\\n现在准备说明。'));
-const first=events.find(e=>e.type==='assistant/chunk'&&e.data.chunk.type==='text-delta');
-assert.ok(diagnostics.indexOf(held)<diagnostics.indexOf(selected)&&selected.observed_after_seq<first.seq);
-assert.equal(events.filter(e=>e.type==='assistant/message').flatMap(e=>e.data.message.content).filter(b=>b.type==='text')[0].text,selected.data.delivered_text);
-assert.ok(!events.filter(e=>e.type==='assistant/chunk'&&e.data.chunk.type==='text-delta').some(e=>e.data.chunk.text.includes('differences = 0')));
-assert.ok(!JSON.stringify(handle.agent.session.deriveMessages()).includes('differences = 0'));
-assert.equal(toolCalls.filter(c=>c.name==='finance_scenario_run'&&!c.isError).length,1);
-assert.equal(toolCalls.filter(c=>c.name==='prepare_explanation'&&!c.isError).length,1);
-await handle.dispose();console.log(JSON.stringify({{passed:true,calls,toolCalls,provider_calls:0}}));
-''')
-    launcher = tmp_path / 'foundry'
-    launcher.write_text(f'#!{sys.executable}\nimport runpy,sys\nsys.path.insert(0,{str(ROOT)!r})\n'
-                        'runpy.run_module("foundry.cli",run_name="__main__")\n')
-    launcher.chmod(0o700)
-    observed = subprocess.run(['node', str(driver)], cwd=ROOT, text=True, capture_output=True,
-        env=os.environ | {'FOUNDRY_BIN': str(launcher), 'FOUNDRY_VAR': str(tmp_path / 'var')}, timeout=60)
-    assert observed.returncode == 0, observed.stderr
-    assert json.loads(observed.stdout)['passed']
+    raw = f"普通进度🙂。\r\n{line}\r\n现在准备说明。"
+    session = Session(manager.task).reply(
+        scenario(initial),
+        lambda result: [TextBlock(text=raw), *prepare(result)],
+        [TextBlock(text="已继续准备。")],
+    )
+    assert len(session.model.requests) == 3 and len(session.tools) == 2
+    proof = assert_public_round(session, raw, "contradicted" if contradicted else "unchanged",
+                                "finance_scenario_run")
+    assert proof["delivered_text"].startswith("普通进度🙂。\r\n")
+    assert proof["delivered_text"].endswith("\r\n现在准备说明。")
+    assert (line in session.public) != contradicted
+
+
+def test_check_claim_is_held_through_verification_and_next_request(tmp_path):
+    check_scenario_claim(tmp_path, "All 12 model checks `pass` (differences = 0).", True)

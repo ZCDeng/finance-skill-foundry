@@ -2,16 +2,13 @@
 from copy import deepcopy
 import hashlib
 import json
-import os
-import subprocess
-import sys
 
 import pytest
 
 from foundry.finance_claim_semantics import CLAIM_SEMANTICS_VERSION
 from test_finance_performance_semantics import performance_case
-from test_finance_runtime_payload import ROOT, model_view, restore_table
-from test_method_skill_runtime import _runtime_or_skip
+from test_finance_runtime_payload import model_view, restore_table
+
 
 
 PAIR = "本期履约收入与其对应收款分别按履约确认与债权形成追踪。"
@@ -22,20 +19,11 @@ QUALITY = ("status", "issues", "readability", "status_dimensions", "claim_semant
 
 
 def render(raw, tool="save_explanation_draft"):
-    result = subprocess.run(["node", "--input-type=module", "-e", """
-import fs from 'node:fs';
-import {definitions} from './dsh-plugin/analysis.js';
-const {raw,name}=JSON.parse(fs.readFileSync(0,'utf8'));
-const tool=definitions(undefined,async()=>raw).find(t=>t.name===name);
-const value=await tool.execute({spec:{}},{agent:{id:'receipt-render-session'}});
-const blocks=tool.output.render({},value);
-process.stdout.write(JSON.stringify({value,blocks}));
-"""], cwd=ROOT, input=json.dumps({"raw": raw, "name": tool}), text=True,
-        capture_output=True, check=True)
-    observed = json.loads(result.stdout)
-    assert observed["value"]["stdout"] == raw
-    assert len(observed["blocks"]) == 1 and observed["blocks"][0]["type"] == "text"
-    return observed, json.loads(observed["blocks"][0]["text"])
+    from foundry.model_result import project_tool_output
+
+    observed = project_tool_output(tool, raw)
+    assert observed["raw_json"] == raw
+    return observed, json.loads(observed["model_text"])
 
 
 def residual(data, omitted):
@@ -226,98 +214,26 @@ def test_malformed_save_keeps_existing_raw_or_explicit_overflow(raw):
 @pytest.mark.parametrize("repair", [False, True], ids=["complete-final", "repair-and-qualification"])
 def test_production_sdk_next_model_tool_result_keeps_raw_native_authority(tmp_path, repair):
     service, context, _, initial = performance_case(tmp_path)
-    session = "readable-receipt-sdk"
-    service.task.record_session(session, role="analysis")
-    modules = _runtime_or_skip() / "@deepseek-ai"
-    imports = "\n".join(f"import {name} from {(modules / package / 'lib/index.js').as_uri()!r};"
-        for name, package in [("Agents", "dsh-agent"), ("Sessions", "dsh-session"), ("Llm", "dsh-llm"),
-                              ("Tools", "dsh-tools"), ("Prompt", "dsh-system-prompt"), ("Loop", "dsh-agent-loop")])
-    driver = tmp_path / "receipt-sdk.mjs"
-    driver.write_text(imports + f'''
-import {{writeFileSync}} from 'node:fs';
-import {{Context}} from {(modules / 'cordis/lib/index.js').as_uri()!r};
-import {{LlmAdapter,createUserMessage}} from {(modules / 'dsh-llm/lib/index.js').as_uri()!r};
-import {{apply,definitions}} from {(ROOT / 'dsh-plugin/analysis.js').as_uri()!r};
-const ctx=new Context();const diagnostics=[];
-ctx.on('finance/delivery-observation',event=>diagnostics.push(event));
-await ctx.plugin(Agents,{{}});await ctx.plugin(Sessions,{{}});await ctx.plugin(Llm,{{}});
-await ctx.plugin(Prompt,{{includeHarnessIdentity:false,includeRuntimeContext:false}});
-await ctx.plugin(Tools,{{}});await ctx.plugin(Loop,{{agents:[],maxParallelToolCalls:1}});ctx.provide('subagents',{{}});
-let calls=0,runId,prepared;const results=[],rounds=[];
-const publicRaw={json.dumps('来源绑定输入均具备金额证据资格。Input_facts are model_verified.' if repair else '按来源核对履约与债权清偿。', ensure_ascii=False)};
-function* text(s){{yield{{type:'block-start',index:0,blockType:'text'}};yield{{type:'text-delta',index:0,text:s}};
-yield{{type:'block-end',index:0,block:{{type:'text',text:s}}}};}}
-function* tool(name,id,spec){{const args=JSON.stringify({{spec}});yield{{type:'block-start',index:1,blockType:'tool-call'}};
-yield{{type:'tool-call-delta',index:1,id,name,argumentsDelta:args}};
-yield{{type:'block-end',index:1,block:{{type:'tool-call',id,name,arguments:args}}}};}}
-class Offline extends LlmAdapter{{async *stream(options){{calls++;rounds.push(structuredClone(options.messages));
-if(calls===1)yield*tool('finance_scenario_run','receipt-run',{{scenario_id:{initial['result']['scenario_id']!r}}});
-else if(calls===2)yield*tool('prepare_explanation','receipt-prepare',{{run_ids:[runId]}});
-else if(calls===3){{yield*text(publicRaw);yield*tool('save_explanation_draft','receipt-save',
- {{...prepared.save_template_spec,qualitative_note:{json.dumps(PAIR + UNCITED if repair else CLEAR, ensure_ascii=False)}}});}}
-else yield*text('模型扩写了正文没有的检查明细。');
-yield{{type:'finish',reason:{{kind:calls<4?'tool-calls':'stop'}}}};
-}}}}
-ctx.llm.registerAdapter(['offline'],new Offline());
-const handle=await ctx.agents.create({{sessionId:{session!r},agentOptions:{{provider:'offline',model:'fake'}},setup(agentCtx){{
-apply(agentCtx);agentCtx.on('tools/result',(exec,result)=>{{
- const value=result.value;results.push({{name:exec.name,isError:result.isError,value,
- rendered:value?definitions().find(t=>t.name===exec.name).output.render({{}},value):null}});
- if(!result.isError&&exec.name==='finance_scenario_run')runId=JSON.parse(value.stdout).id;
- if(!result.isError&&exec.name==='prepare_explanation')prepared=JSON.parse(value.stdout);
-}});}}}});
-handle.agent.followup(createUserMessage({{content:[{{type:'text',text:'按当前来源核对并保存三表。'}}],source:{{kind:'user'}}}}));
-await handle.agent.whenIdle();const events=handle.agent.session.events;
-const {{DeepSeekAdapter,resolveAdapterOptions}}=await import({(modules / 'dsh-llm-deepseek/lib/index.js').as_uri()!r});
-const serializedMessages=results.at(-1).value?.final_delivery?handle.agent.session.deriveMessages():rounds.at(-1);
-const originalFetch=globalThis.fetch;let wire,transportCalls=0;
-globalThis.fetch=async(_url,options)=>{{transportCalls++;wire=JSON.parse(options.body);return new Response(
- 'data: {{"choices":[{{"delta":{{"content":"ok"}},"finish_reason":"stop"}}]}}\\n\\ndata: [DONE]\\n\\n',
- {{status:200,headers:{{'content-type':'text/event-stream'}}}});}};
-try{{const connection=resolveAdapterOptions({{baseURL:'https://offline.invalid',models:[{{id:'fake'}}]}},undefined);
- const adapter=new DeepSeekAdapter({{options:()=>connection,resolveApiKey:async()=> 'offline-stub',resolveUserId:()=> 'offline'}});
- for await(const _chunk of adapter.stream({{model:'fake',messages:serializedMessages}})){{}}
-}}finally{{globalThis.fetch=originalFetch;}}
-const observation={{calls,results,rounds,serializedMessages,wire,transportCalls,events,diagnostics,publicRaw,provider_calls:0}};
-writeFileSync({str(tmp_path / 'sdk-observation.json')!r},JSON.stringify(observation,null,2));
-await handle.dispose();process.stdout.write(JSON.stringify({{calls,provider_calls:0}}));
-''')
-    launcher = tmp_path / "foundry"
-    launcher.write_text(f'#!{sys.executable}\nimport runpy,sys\nsys.path.insert(0,{str(ROOT)!r})\n'
-                        'runpy.run_module("foundry.cli",run_name="__main__")\n')
-    launcher.chmod(0o700)
-    process = subprocess.run(["node", str(driver)], cwd=ROOT, text=True, capture_output=True,
-        env=os.environ | {"FOUNDRY_BIN": str(launcher), "FOUNDRY_VAR": str(tmp_path / "var")}, timeout=90)
-    (tmp_path / "sdk-process.json").write_text(json.dumps({"exit_code": process.returncode,
-        "stdout": process.stdout, "stderr": process.stderr, "provider_calls": 0}, ensure_ascii=False, indent=2))
-    assert process.returncode == 0, process.stderr
-    observed = json.loads((tmp_path / "sdk-observation.json").read_text())
-    assert observed["calls"] == (4 if repair else 3) and observed["provider_calls"] == 0 and observed["transportCalls"] == 1
-    assert [r["name"] for r in observed["results"]] == ["finance_scenario_run", "prepare_explanation", "save_explanation_draft"]
-    assert all(r["isError"] is False for r in observed["results"])
-    raw = observed["results"][-1]["value"]["stdout"]
-    saved = json.loads(raw)
-    packet = json.loads(observed["results"][-1]["rendered"][0]["text"]) if repair else render(raw)[1]
-    (tmp_path / "saved-raw.json").write_text(raw)
-    # Repair reaches the next real LlmAdapter call; a complete receipt ends at
-    # its native tool/result. Serialize each actual SDK history through DeepSeek.
-    rendered_text = observed["results"][-1]["rendered"][0]["text"]
-    def strings(value):
-        if isinstance(value, str):
-            yield value
-        elif isinstance(value, dict):
-            for item in value.values():
-                yield from strings(item)
-        elif isinstance(value, list):
-            for item in value:
-                yield from strings(item)
-    assert rendered_text in list(strings(observed["serializedMessages"]))
-    assert any(m.get("role") == "tool" and m.get("content") == rendered_text for m in observed["wire"]["messages"])
-    tool_events = [e for e in observed["events"] if e["type"] == "tool/result"]
-    assert tool_events[-1]["data"]["message"]["content"][0]["content"] == [{"type": "text", "text": rendered_text}]
+    from test_finance_public_stream_runtime import Session, TextBlock, ToolResultState, call, prepare, scenario
+
+    public = ("来源绑定输入均具备金额证据资格。Input_facts are model_verified." if repair
+              else "按来源核对履约与债权清偿。")
+
+    def save(result):
+        spec = {**result["prepare_explanation"]["save_template_spec"],
+                "qualitative_note": PAIR + UNCITED if repair else CLEAR}
+        return [TextBlock(text=public), call("save_explanation_draft", "receipt-save", spec=spec)]
+
+    session = Session(service.task).reply(scenario(initial), prepare, save, [TextBlock(text="模型扩写了正文没有的检查明细。")])
+    assert len(session.model.requests) == (4 if repair else 3)
+    assert len(session.tools) == 3 and all(e.state == ToolResultState.SUCCESS for e in session.tools)
+    saved = session.raw["save_explanation_draft"]
+    raw = json.dumps(saved, ensure_ascii=False)
+    view, packet = render(raw)
+    assert session.tools[-1].metadata["model_result_render"] == view["metadata"]["model_result_render"]
     assert_snapshot(packet, saved, raw)
-    assert saved["completion"]["status"] != "complete" if repair else saved["completion"]["status"] == "complete"
-    prepared = json.loads(observed["results"][1]["value"]["stdout"])
+    assert saved["completion"]["status"] == ("repair_available" if repair else "complete")
+    prepared = session.raw["prepare_explanation"]
     assert len(prepared["facts"]) == 13 and len(prepared["input_facts"]) == 16
     assert all(not f["evidence_eligibility"]["counts_as_amount_evidence"] for f in prepared["input_facts"])
     assert all(f["evidence_eligibility"]["counts_as_amount_evidence"] for f in prepared["facts"])
@@ -327,38 +243,20 @@ await handle.dispose();process.stdout.write(JSON.stringify({{calls,provider_call
     if repair:
         assert UNCITED in persisted["body_template"]
         assert any(i["code"] == "uncited_number" and i["text"] == "0" for i in packet["receipt"]["quality"]["issues"])
-    audits = [e for e in observed["diagnostics"] if e["type"] == "finance/final-delivery"]
+    _, proof, _ = next(r for r in session.proofs if r[0]["text"] == public)
+    assert proof["status"] == ("contradicted" if repair else "unchanged")
+    assert proof["bindings"]["claim_semantics_version"] == CLAIM_SEMANTICS_VERSION
+    assert "模型扩写" not in session.public
     if repair:
-        assert len(audits) == 1 and audits[0]["data"]["status"] == "replaced"
-        bindings = audits[0]["data"]["bindings"]
-        assert audits[0]["data"]["delivered_text"] == saved["final_response"]
+        assert not session.deliveries
+        assert session.public == proof["delivered_text"] + saved["final_response"]
+        assert "repair_available" in session.model.requests[-1][-1].model_dump_json()
+        assert public not in session.agent.state.model_dump_json()
     else:
-        assert audits == []
-        delivery = tool_events[-1]["data"]["meta"]["final_delivery"]
-        bindings = delivery["bindings"]
+        assert session.public == public
+        delivery, = session.deliveries
         assert delivery["status"] == "verified" and delivery["final_response"] == saved["final_response"]
         assert delivery["final_response_sha256"] == hashlib.sha256(saved["final_response"].encode()).hexdigest()
-    assert bindings["draft_id"] == saved["id"]
-    assert bindings["receipt_id"] == saved["completion"]["id"]
-    assert bindings["draft_content_hash"] == saved["content_hash"]
-    selected = [e for e in observed["diagnostics"] if e["type"] == "finance/public-text-delivery" and e["data"]["phase"] == "selected"]
-    assert len(selected) == 1 and selected[0]["data"]["status"] == ("contradicted" if repair else "unchanged")
-    assert selected[0]["data"]["server_source_binding"]["claim_semantics_version"] == CLAIM_SEMANTICS_VERSION
-    delivered = selected[0]["data"]["delivered_text"]
-    texts = [e["data"]["chunk"]["text"] for e in observed["events"] if e["type"] == "assistant/chunk" and e["data"]["chunk"]["type"] == "text-delta"]
-    assert texts == ([delivered, saved["final_response"]] if repair else [delivered])
-    block_ends = [e["data"]["chunk"]["block"]["text"] for e in observed["events"]
-        if e["type"] == "assistant/chunk" and e["data"]["chunk"]["type"] == "block-end"
-        and e["data"]["chunk"]["block"]["type"] == "text"]
-    messages = [block["text"] for e in observed["events"] if e["type"] == "assistant/message"
-        for block in e["data"]["message"]["content"] if block["type"] == "text"]
-    assert block_ends == messages == texts
-    held = [e for e in observed["diagnostics"] if e["type"] == "finance/public-text-delivery" and e["data"]["phase"] == "held"]
-    delta_events = [e for e in observed["events"] if e["type"] == "assistant/chunk" and e["data"]["chunk"]["type"] == "text-delta"]
-    assert observed["diagnostics"].index(held[0]) < observed["diagnostics"].index(selected[0])
-    assert selected[0]["observed_after_seq"] < delta_events[0]["seq"]
-    assert delivered in list(strings(observed["serializedMessages"]))
-    if repair:
-        assert observed["publicRaw"] not in list(strings(observed["serializedMessages"]))
-    ends = [e for e in observed["events"] if e["type"] == "turn/end"]
-    assert ends[-1]["data"]["reason"]["kind"] == "completed"
+        assert delivery["bindings"]["draft_id"] == saved["id"]
+        assert delivery["bindings"]["receipt_id"] == saved["completion"]["id"]
+        assert delivery["bindings"]["draft_content_hash"] == saved["content_hash"]

@@ -1,9 +1,6 @@
 """Finite diff aliases share current native, save, and actual SDK boundaries."""
 from copy import deepcopy
 import json
-import os
-import subprocess
-import sys
 
 import pytest
 
@@ -12,8 +9,7 @@ from foundry.finance_explanations import saved_claim_semantic_issues
 from test_finance_performance_semantics import performance_case
 from test_finance_professional_protocol import _template_case
 from test_finance_public_text_verification import public_proof as public_proof, tree, verify
-from test_finance_runtime_payload import ROOT
-from test_method_skill_runtime import _runtime_or_skip
+
 
 CODE = 'model_check_difference_claim_mismatch'
 LIVE_LINE = '**12 项 model_checks 全部 pass**（diff 均为 0）'
@@ -168,154 +164,34 @@ def test_python_missing_authority_named_alias_fallback_is_finite(public_proof, t
                                         if affected else raw)
 
 
-def test_runtime_diff_fallback_and_strict_current_epoch_without_new_routes(tmp_path):
-    driver = tmp_path / 'diff-runtime.mjs'
-    driver.write_text('''
-import assert from 'node:assert/strict';
-import {createHash} from 'node:crypto';
-import {writeFileSync} from 'node:fs';
-import {installFinalDeliveryRuntime} from RUNTIME;
-const hash=t=>createHash('sha256').update(t).digest('hex');
-async function probe(text,epoch) {
- const events=[{seq:0,type:'user/message',data:{id:'u',source:{kind:'user'}}}];
- const session={events,append(type,data){const e={seq:events.length,type,data:structuredClone(data)};events.push(e);return e;}};
- const agent={id:'s1',session},handlers={};let checks=0;
- const ctx={on(n,f){handlers[n]=f;},emit(_name,event){events.push({...event,seq:events.length});},agents:{get:id=>id==='s1'?agent:undefined,currentInitiator:()=>agent}};
- installFinalDeliveryRuntime(ctx,async()=>({verified:false}),async spec=>{
-  checks++;if(epoch==='unavailable')throw Error('unavailable');
-  const bindings={...spec.capture,request_key:spec.request_key,nonce:spec.nonce,
-   authority:'server_current_native_checks',request_authority:'runtime_must_verify_current_request_and_capture'};
-  if(epoch!=='missing')bindings.claim_semantics_version=epoch;
-  return {schema_version:1,verified:true,status:'unchanged',raw_text_sha256:hash(spec.text),delivered_text:spec.text,
-   delivered_text_sha256:hash(spec.text),issues:[],bindings};
- });
- session.append('tool/call',{name:'finance_scenario_run',callId:'call'});
- handlers['tools/result']({name:'finance_scenario_run',callId:'call',agent},{isError:false,value:{tool:'finance_scenario_run',stdout:JSON.stringify({
-  id:'run',task_id:'task',requirements_id:'req',output_hash:'output',context_revision:3,session_id:'s1',
-  result:{template_id:'three_statement',scenario_id:'scenario'}})}});
- const chunks=[{type:'block-start',index:0,blockType:'text'},{type:'text-delta',index:0,text},
-  {type:'block-end',index:0,block:{type:'text',text}},{type:'finish',reason:{kind:'stop'}}];
- const out=[];for await(const c of handlers['llm/stream']({sessionId:'s1'},async function*(){yield*chunks;}))out.push(c);
- return {raw:text,epoch,checks,delivered:out.filter(c=>c.type==='text-delta').map(c=>c.text).join(''),events};
-}
-const rows=[];const neutral='该模型检查摘要暂未核验，请以当前运行记录为准。';
-const currentEpoch=CURRENT_EPOCH;
-for(const [line,affected] of MATRIX){const raw='普通进度。\\n'+line+'\\n继续。';
- const row=await probe(raw,'unavailable');rows.push(row);
- row.expected=affected?'普通进度。\\n'+neutral+'\\n继续。':raw;
-}
-for(const epoch of [currentEpoch,currentEpoch-1,17,16,currentEpoch+1,String(currentEpoch),'17',null,'missing']){
- const row=await probe('all model_checks（diff=0）',epoch);
- row.expected=epoch===currentEpoch?row.raw:neutral;rows.push(row);}
-writeFileSync(OBSERVATION,JSON.stringify({rows,external_provider_calls:0},null,2));
-for(const row of rows){assert.equal(row.checks,1);assert.equal(row.delivered,row.expected,JSON.stringify(row));}
-'''.replace('RUNTIME', repr((ROOT / 'dsh-plugin/final-delivery-runtime.js').as_uri()))
-        .replace('CURRENT_EPOCH', str(CLAIM_SEMANTICS_VERSION))
-        .replace('MATRIX', json.dumps([[BARE_LINE, True], ['cash_sufficiency diff=0', True],
-            ['cash_sufficiency diffs=0', True], ['cash_sufficiency diff均为0', True],
-            ['cash_sufficiency difference=0', True],
-            ['cash_sufficiency diffusion=0', False], ['cash_sufficiency nondiff=0', False],
-            ['普通业务 diff=0', False]], ensure_ascii=False))
-        .replace('OBSERVATION', repr(str(tmp_path / 'actual-diff-runtime.json'))))
-    result = subprocess.run(['node', str(driver)], cwd=ROOT, text=True, capture_output=True, timeout=30)
-    (tmp_path / 'runtime-process.json').write_text(json.dumps({'exit': result.returncode,
-        'stdout': result.stdout, 'stderr': result.stderr}, indent=2))
-    assert result.returncode == 0, result.stderr
+@pytest.mark.parametrize("epoch", [CLAIM_SEMANTICS_VERSION, CLAIM_SEMANTICS_VERSION - 1,
+                                   CLAIM_SEMANTICS_VERSION + 1, str(CLAIM_SEMANTICS_VERSION), None, "missing"])
+def test_runtime_diff_rejects_stale_proofs(tmp_path, monkeypatch, epoch):
+    from foundry.agent_server import middlewares
+    from test_finance_public_stream_runtime import Session, TextBlock, scenario
+
+    manager, _, _, initial = _template_case(tmp_path)
+    verify = middlewares.verify_public_text
+
+    def mismatched(store, spec):
+        proof = verify(store, spec)
+        assert proof["verified"]
+        if epoch == "missing":
+            del proof["bindings"]["claim_semantics_version"]
+        else:
+            proof["bindings"]["claim_semantics_version"] = epoch
+        return proof
+
+    monkeypatch.setattr(middlewares, "verify_public_text", mismatched)
+    session = Session(manager.task).reply(scenario(initial), [TextBlock(text=CORRECT_LINE)])
+    assert len(session.proofs) == 1
+    assert (session.public == CORRECT_LINE) == (epoch == CLAIM_SEMANTICS_VERSION)
+    if epoch != CLAIM_SEMANTICS_VERSION:
+        assert "尚未核实" in session.public
 
 
 @pytest.mark.parametrize('line,contradicted', [(LIVE_LINE, True), (BARE_LINE, True), (CORRECT_LINE, False)])
-def test_actual_sdk_cli_diff_alias_across_next_messages_and_deepseek_wire(tmp_path, line, contradicted):
-    manager, _, _, initial = _template_case(tmp_path)
-    session_id = 'native-sdk-diff-alias'
-    manager.task.record_session(session_id, role='analysis')
-    modules = _runtime_or_skip() / '@deepseek-ai'
-    driver = tmp_path / 'native-diff-loop.mjs'
-    imports = '\n'.join(f"import {name} from {(modules / package / 'lib/index.js').as_uri()!r};"
-        for name, package in [('Agents', 'dsh-agent'), ('Sessions', 'dsh-session'), ('Llm', 'dsh-llm'),
-                              ('Tools', 'dsh-tools'), ('Prompt', 'dsh-system-prompt'), ('Loop', 'dsh-agent-loop')])
-    driver.write_text(imports + f'''
-import assert from 'node:assert/strict';
-import {{writeFileSync}} from 'node:fs';
-import {{Context}} from {(modules / 'cordis/lib/index.js').as_uri()!r};
-import {{LlmAdapter,createUserMessage}} from {(modules / 'dsh-llm/lib/index.js').as_uri()!r};
-import {{apply}} from {(ROOT / 'dsh-plugin/analysis.js').as_uri()!r};
-const ctx=new Context();const diagnostics=[];
-ctx.on('finance/delivery-observation',event=>diagnostics.push(event));
-await ctx.plugin(Agents,{{}});await ctx.plugin(Sessions,{{}});await ctx.plugin(Llm,{{}});
-await ctx.plugin(Prompt,{{includeHarnessIdentity:false,includeRuntimeContext:false}});
-await ctx.plugin(Tools,{{}});await ctx.plugin(Loop,{{agents:[],maxParallelToolCalls:1}});ctx.provide('subagents',{{}});
-let calls=0,runId,toolCalls=[],nextMessages;
-const line={json.dumps(line, ensure_ascii=False)},raw='普通进度🙂。\\r\\n'+line+'\\r\\n现在准备说明。';
-function* tool(name,id,spec){{const args=JSON.stringify({{spec}});
-yield{{type:'block-start',index:1,blockType:'tool-call'}};yield{{type:'tool-call-delta',index:1,id,name,argumentsDelta:args}};
-yield{{type:'block-end',index:1,block:{{type:'tool-call',id,name,arguments:args}}}};}}
-class Offline extends LlmAdapter{{async *stream(options){{calls++;
-if(calls===1){{yield*tool('finance_scenario_run','diff-native-run',{{scenario_id:{initial['result']['scenario_id']!r}}});}}
-else if(calls===2){{yield{{type:'block-start',index:0,blockType:'text'}};
-for(const text of raw)yield{{type:'text-delta',index:0,text}};
-yield{{type:'block-end',index:0,block:{{type:'text',text:raw}}}};
-yield*tool('prepare_explanation','diff-prepare',{{run_ids:[runId]}});}}
-else{{nextMessages=options.messages;yield{{type:'block-start',index:0,blockType:'text'}};
-yield{{type:'text-delta',index:0,text:'已继续准备。'}};
-yield{{type:'block-end',index:0,block:{{type:'text',text:'已继续准备。'}}}};}}
-yield{{type:'finish',reason:{{kind:calls<3?'tool-calls':'stop'}}}};}}}}
-ctx.llm.registerAdapter(['offline'],new Offline());
-const handle=await ctx.agents.create({{sessionId:{session_id!r},agentOptions:{{provider:'offline',model:'fake'}},setup(agentCtx){{
-apply(agentCtx);agentCtx.on('tools/result',(exec,result)=>{{toolCalls.push({{name:exec.name,isError:result.isError}});
-if(exec.name==='finance_scenario_run'&&!result.isError)runId=JSON.parse(result.value.stdout).id;}});}}}});
-handle.agent.followup(createUserMessage({{content:[{{type:'text',text:'核对三表。'}}],source:{{kind:'user'}}}}));
-await handle.agent.whenIdle();const events=handle.agent.session.events;
-const held=diagnostics.find(e=>e.type==='finance/public-text-delivery'&&e.data.phase==='held'&&e.data.raw_text===raw);
-const selected=diagnostics.find(e=>e.type==='finance/public-text-delivery'&&e.data.phase==='selected'&&e.data.raw_text===raw);
-const chunks=events.filter(e=>e.type==='assistant/chunk'&&e.data.chunk.type==='text-delta');
-const ends=events.filter(e=>e.type==='assistant/chunk'&&e.data.chunk.type==='block-end'&&e.data.chunk.block.type==='text');
-const messages=events.filter(e=>e.type==='assistant/message').flatMap(e=>e.data.message.content).filter(b=>b.type==='text').map(b=>b.text);
-const derived=handle.agent.session.deriveMessages().flatMap(m=>m.content??[]).filter(b=>b.type==='text').map(b=>b.text);
-const observation={{raw,run_id:runId,held,selected,actual_text_deltas:chunks.map(e=>({{seq:e.seq,text:e.data.chunk.text}})),
-actual_block_ends:ends.map(e=>({{seq:e.seq,text:e.data.chunk.block.text}})),actual_message_texts:messages,
-derived_texts:derived,next_round_public_texts:(nextMessages??[]).flatMap(m=>m.content??[]).filter(b=>b.type==='text').map(b=>b.text),
-calls,toolCalls,provider_calls:0,private_reasoning_extracted:false}};
-const {{DeepSeekAdapter,resolveAdapterOptions}}=await import({(modules / 'dsh-llm-deepseek/lib/index.js').as_uri()!r});
-const fetchOriginal=globalThis.fetch;let wire;
-globalThis.fetch=async(_url,options)=>{{wire=JSON.parse(options.body);return new Response(
- 'data: {{"choices":[{{"delta":{{"content":"ok"}},"finish_reason":"stop"}}]}}\\n\\ndata: [DONE]\\n\\n',
- {{status:200,headers:{{'content-type':'text/event-stream'}}}});}};
-try{{const connection=resolveAdapterOptions({{baseURL:'https://offline.invalid',models:[{{id:'fake'}}]}},undefined);
- const adapter=new DeepSeekAdapter({{options:()=>connection,resolveApiKey:async()=> 'offline-stub',resolveUserId:()=> 'offline'}});
- for await(const _chunk of adapter.stream({{model:'fake',messages:nextMessages}})){{}}
- observation.adapter_serialized_public_texts=wire.messages.map(m=>m.content).filter(t=>typeof t==='string');
-}}finally{{globalThis.fetch=fetchOriginal;}}
-writeFileSync({str(tmp_path / 'actual-native-sdk-diff.json')!r},JSON.stringify(observation,null,2));
-await handle.dispose();
-assert.ok(held&&selected,JSON.stringify({{calls,toolCalls}}));
-assert.equal(selected.data.status,{json.dumps('contradicted' if contradicted else 'unchanged')});
-assert.equal(selected.data.server_source_binding.run_id,runId);
-assert.equal(selected.data.server_source_binding.claim_semantics_version,{CLAIM_SEMANTICS_VERSION});
-assert.ok(diagnostics.indexOf(held)<diagnostics.indexOf(selected)&&selected.observed_after_seq<chunks[0].seq);
-const chosen=selected.data.delivered_text;
-assert.ok(chosen.startsWith('普通进度🙂。\\r\\n'));assert.ok(chosen.endsWith('\\r\\n现在准备说明。'));
-const firstBlockDeltas=chunks.filter(e=>e.seq<ends[0].seq).map(e=>e.data.chunk.text);
-assert.equal(firstBlockDeltas.join(''),chosen);assert.equal(ends[0].data.chunk.block.text,chosen);assert.equal(messages[0],chosen);
-assert.ok(derived.includes(chosen));assert.ok(observation.next_round_public_texts.includes(chosen));
-assert.ok(wire.messages.some(m=>m.role==='assistant'&&m.content===chosen));
-for(const surface of [[firstBlockDeltas.join('')],ends.map(e=>e.data.chunk.block.text),messages,derived,
- observation.next_round_public_texts,observation.adapter_serialized_public_texts]){{
- assert.equal(surface.some(text=>text.includes(line)),{json.dumps(not contradicted)});
-}}
-if({json.dumps(not contradicted)}){{assert.equal(chosen,raw);assert.deepEqual(firstBlockDeltas,[...raw]);}}
-else assert.deepEqual(firstBlockDeltas,[chosen]);
-assert.equal(toolCalls.filter(c=>c.name==='finance_scenario_run'&&!c.isError).length,1);
-assert.equal(toolCalls.filter(c=>c.name==='prepare_explanation'&&!c.isError).length,1);
-console.log(JSON.stringify({{passed:true,calls,toolCalls,provider_calls:0}}));
-''')
-    launcher = tmp_path / 'foundry'
-    launcher.write_text(f'#!{sys.executable}\nimport runpy,sys\nsys.path.insert(0,{str(ROOT)!r})\n'
-                        'runpy.run_module("foundry.cli",run_name="__main__")\n')
-    launcher.chmod(0o700)
-    observed = subprocess.run(['node', str(driver)], cwd=ROOT, text=True, capture_output=True,
-        env=os.environ | {'FOUNDRY_BIN': str(launcher), 'FOUNDRY_VAR': str(tmp_path / 'var')}, timeout=60)
-    (tmp_path / 'actual-native-sdk-diff-process.json').write_text(json.dumps({
-        'exit_code': observed.returncode, 'stdout': observed.stdout, 'stderr': observed.stderr,
-        'provider_calls': 0}, ensure_ascii=False, indent=2))
-    assert observed.returncode == 0, observed.stderr
-    assert json.loads(observed.stdout)['passed']
+def test_actual_sdk_diff_alias_across_stream_history_and_wire(tmp_path, line, contradicted):
+    from test_finance_public_stream_runtime import check_scenario_claim
+
+    check_scenario_claim(tmp_path, line, contradicted)

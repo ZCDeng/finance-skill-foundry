@@ -1,23 +1,29 @@
 """Method-first instructions and actual SDK reads retain their original ordering."""
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import importlib.util
 import json
-import os
-import subprocess
-import sys
+from pathlib import Path
+from threading import Event
+from unittest.mock import patch
 
 import pytest
 
+from agentscope.message import ToolResultState
+from foundry.agent_server.dispatcher import build_tools
+from foundry.method_skills import read_method_resource
 from foundry.finance_service import FinanceStore
 from foundry.task import TaskStore
-from test_method_skill_runtime import ROOT, _runtime_or_skip
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 @pytest.mark.parametrize("prefix", ["", "foundry/resources/"])
 def test_active_variance_route_cannot_substitute_connectors_for_checks(prefix):
-    preset = (ROOT / prefix / "dsh-plugin/presets/analysis/agent.cordis.yml").read_text()
+    from foundry.host_profile import ANALYSIS_INSTRUCTIONS as preset
+
     skill = (ROOT / prefix / "method/variance-analysis/SKILL.md").read_text()
     fence = (ROOT / prefix / "method/FOUNDRY.md").read_text()
     assert "FOUNDRY.md 或 CONNECTORS.md" not in preset
@@ -31,17 +37,11 @@ def test_active_variance_route_cannot_substitute_connectors_for_checks(prefix):
 
 
 def test_all_finance_execution_entrypoints_offer_the_same_preflight():
-    script = """
-import {definitions} from './dsh-plugin/analysis.js';
-const names = ['run_metric','explain_variance','finance_scenario_run',
- 'analysis-run','analysis-script','analysis-script-start'];
-console.log(JSON.stringify(definitions().filter(x=>names.includes(x.name))
- .map(x=>({name:x.name,description:x.description}))));
-"""
-    observed = subprocess.run(["node", "--input-type=module", "-e", script], cwd=ROOT,
-                              capture_output=True, text=True, timeout=30)
-    assert observed.returncode == 0, observed.stderr
-    schemas = json.loads(observed.stdout)
+    from foundry.tool_contracts import tools_for_seat
+
+    names = {"run_metric", "explain_variance", "finance_scenario_run",
+             "analysis-run", "analysis-script", "analysis-script-start"}
+    schemas = [t for t in tools_for_seat("analysis") if t["name"] in names]
     assert len(schemas) == 6
     for schema in schemas:
         description = schema["description"]
@@ -59,9 +59,75 @@ def _scorer():
     return module
 
 
+async def _ordered_calls(store, session, mode, bindings, scope):
+    tools = {t.name: t for t in build_tools(var_root=store.task.store.var_root, session_id=session,
+                                           seat="analysis", workspace=store.task.root / "analysis")}
+    events = []
+
+    async def invoke(tool, *, error=False, **args):
+        key = hashlib.sha256(json.dumps(args, sort_keys=True).encode()).hexdigest()
+        entry = dict(name=tool, session_id=session, arguments=args, arguments_sha256=key,
+                     call_id=f"tool-{len(events)}")
+        events.append(dict(entry, phase="start", seq=len(events)))
+        result = await tools[tool](**args)
+        assert result.state == (ToolResultState.ERROR if error else ToolResultState.SUCCESS), result.content
+        text = result.content[0].text
+        value = text if tool == "skill" or error else json.loads(text)
+        content = text.strip() if tool == "skill" else value["content"] if tool == "method-resource" else text
+        if tool == "skill":
+            assert content == (ROOT / "method" / args["name"] / "SKILL.md").read_text().split("---", 2)[2].strip()
+        if tool == "method-resource":
+            assert content == (ROOT / "method" / args["resource"]).read_text()
+        events.append(dict(entry, phase="end", seq=len(events), is_error=error,
+                           content_sha256=hashlib.sha256(content.encode()).hexdigest()))
+        return value
+
+    skill = "close" if mode == "wrong_skill" else "variance-analysis"
+    await invoke("skill", name=skill)
+    await invoke("method-resource", skill=skill, resource="FOUNDRY.md")
+    if mode not in ("early_diagnostic", "concurrent_read"):
+        await invoke("method-resource", skill=skill,
+                     resource="CONNECTORS.md" if mode == "missing_checks" else "model-checks.md")
+    context = await invoke("finance_context_save", spec={"bindings": bindings, "scopes": {"sales": scope}})
+    dimensions = {"method": "volume_mix_price", "actual_scenario": "actual", "baseline_scenario": "budget"}
+    spec = {"context_id": context["id"], "kind": "price_quantity", **dimensions}
+    if mode == "early_diagnostic":
+        await invoke("explain_variance", spec={**spec, "context_id": "f" * 32}, error=True)
+        await invoke("method-resource", skill=skill, resource="model-checks.md")
+    await invoke("analysis_requirements_save", spec={
+        "context_id": context["id"], "question": "Explain the revenue variance and its three contributions",
+        "items": [{"id": "bridge", "metric": "price_quantity", "requires_drilldown": False,
+                   "dimensions": dimensions}],
+    })
+    if mode == "concurrent_read":
+        # Let the real worker read the bytes, then hold its return across the
+        # calculation. A read start alone cannot satisfy the method preflight.
+        started, release = Event(), Event()
+
+        def hold_read(skill_id, resource_name):
+            result = read_method_resource(skill_id, resource_name)
+            started.set()
+            assert release.wait(10)
+            return result
+
+        with patch("foundry.method_skills.read_method_resource", hold_read):
+            pending = asyncio.create_task(invoke("method-resource", skill=skill, resource="model-checks.md"))
+            try:
+                assert await asyncio.to_thread(started.wait, 5)
+                await invoke("explain_variance", spec=spec)
+            finally:
+                release.set()
+                await pending
+    else:
+        await invoke("explain_variance", spec=spec)
+    calculations = [e for e in events if e["phase"] == "end" and e["name"] == "explain_variance"]
+    return dict(mode=mode, session=session, events=events,
+                successful_calculations=sum(not e["is_error"] for e in calculations),
+                failed_calculations=sum(e["is_error"] for e in calculations))
+
+
 def test_actual_sdk_method_reads_and_first_calculation_are_not_reordered(tmp_path):
     """The local scripted caller is engineering evidence, not model acceptance."""
-    modules = _runtime_or_skip()
     scope = {"ledger": "SDK", "organization": "Method Lab", "period": "2026-10",
              "currency": "CNY", "unit": "元"}
     rows = [{**scope, "product": product, "scenario": scenario,
@@ -73,27 +139,12 @@ def test_actual_sdk_method_reads_and_first_calculation_are_not_reordered(tmp_pat
     source.write_text(json.dumps(rows))
     modes = ["ordered", "missing_checks", "early_diagnostic", "wrong_skill", "concurrent_read"]
     sessions = {mode: f"sdk-method-{mode}" for mode in modes}
-    bindings = {}
+    evidence = {"cases": []}
     for mode, session in sessions.items():
         store = FinanceStore(TaskStore(tmp_path / "var").create(title=f"Method read ordering: {mode}"))
         dataset = store.analysis.add_dataset(source, name="Method ordering source")
         store.task.record_session(session, role="analysis")
-        bindings[mode] = {"sales": dataset["id"]}
-    config = tmp_path / "sdk-config.json"
-    config.write_text(json.dumps({"sessions": sessions, "bindings": bindings,
-                                 "scope": scope, "root": str(ROOT), "tmp": str(tmp_path)}))
-    launcher = tmp_path / "foundry"
-    launcher.write_text(f"#!{sys.executable}\nimport sys\nsys.dont_write_bytecode=True\n"
-                        f"sys.path.insert(0,{str(ROOT)!r})\nfrom foundry.cli import main\n"
-                        "raise SystemExit(main())\n")
-    launcher.chmod(0o700)
-    result = subprocess.run(["node", str(ROOT / "tests/finance_method_read_order_sdk.mjs"),
-                             str(modules), str(config)], cwd=ROOT, capture_output=True, text=True,
-                            env=os.environ | {"FOUNDRY_BIN": str(launcher),
-                                              "FOUNDRY_VAR": str(tmp_path / "var")}, timeout=100)
-    assert result.returncode == 0, result.stderr
-    evidence = json.loads(result.stdout)
-    assert evidence["provider_calls"] == 0
+        evidence["cases"].append(asyncio.run(_ordered_calls(store, session, mode, {"sales": dataset["id"]}, scope)))
     skill_body = (ROOT / "method/variance-analysis/SKILL.md").read_text().split("---", 2)[2].strip()
     resources = [{"tool": "skill", "arguments": {"name": "variance-analysis"},
                   "sha256": hashlib.sha256(skill_body.encode()).hexdigest()}]
@@ -108,7 +159,6 @@ def test_actual_sdk_method_reads_and_first_calculation_are_not_reordered(tmp_pat
         verdicts[row["mode"]] = verdict
         assert verdict["status"] == ("passed" if row["mode"] == "ordered" else "failed"), row
         assert row["successful_calculations"] == 1
-        assert row["resource_bodies_preserved"]
         if row["mode"] == "early_diagnostic":
             assert row["failed_calculations"] == 1
             assert verdict["calculation_count"] == 2

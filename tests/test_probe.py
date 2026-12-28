@@ -25,9 +25,6 @@ from foundry.window import Window, WindowStore
 from openpyxl import Workbook
 
 FIXTURES = Path(__file__).resolve().parents[1] / "fixtures" / "period-smoke"
-# host-smoke loads the shipped dsh bundle, so it needs node the way the
-# node-driven tests in test_plugin.py do.
-needs_node = pytest.mark.skipif(shutil.which("node") is None, reason="node is not on PATH")
 
 
 def authored_skill_text() -> str:
@@ -200,7 +197,6 @@ def test_mark_done_leaves_the_operator_current_window_alone(tmp_path: Path) -> N
     assert WindowStore(var).current().id == operator.id
 
 
-@needs_node
 def test_host_smoke_cli_leaves_the_operator_current_window_alone(tmp_path: Path) -> None:
     from foundry.cli import main as cli_main
 

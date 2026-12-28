@@ -1,16 +1,11 @@
 """The model view is compact; the registry and evaluator retain exact raw evidence."""
 import json
 from pathlib import Path
-import subprocess
+
+from foundry.model_result import project_tool_output
 
 
 ROOT = Path(__file__).resolve().parents[1]
-
-
-def node(script):
-    result = subprocess.run(["node", "--input-type=module", "-e", script], cwd=ROOT,
-                            text=True, capture_output=True, check=True)
-    return json.loads(result.stdout)
 
 
 def restore(value, root):
@@ -43,15 +38,7 @@ def restore_table(packet):
 
 
 def model_view(tool, raw):
-    # stdin avoids shell quoting and OS argument-size limits for large evidence.
-    result = subprocess.run(["node", "--input-type=module", "-e", """
-      import fs from 'node:fs';
-      import {workflowModelResult} from './dsh-plugin/model-result.js';
-      const {tool,raw}=JSON.parse(fs.readFileSync(0,'utf8'));
-      process.stdout.write(workflowModelResult(tool,raw));
-    """], cwd=ROOT, input=json.dumps({"tool": tool, "raw": raw}), text=True,
-        capture_output=True, check=True)
-    return result.stdout
+    return project_tool_output(tool, raw)["model_text"]
 
 
 def test_tabular_view_preserves_every_value_and_qualification_below_spill_budget():
@@ -123,81 +110,24 @@ def test_model_projection_preserves_raw_and_all_financial_evidence():
                       "quality": {"issues": [{"code": "missing_source", "severity": "error"}],
                                   "facts": rows}, "completion": {"status": "needs_review"}},
                      ensure_ascii=False)
-    report = node(f"""
-      import {{definitions}} from './dsh-plugin/analysis.js';
-      const raw = {json.dumps(raw)};
-      const tool = definitions(undefined, async () => raw).find(t => t.name === 'finance_scenario_run');
-      const value = await tool.execute({{spec: {{scenario_id: 'scenario-1'}}}}, {{agent: {{id:'session-1'}}}});
-      const text = tool.output.render({{}}, value)[0].text;
-      process.stdout.write(JSON.stringify({{value, text}}));
-    """)
-    assert report["value"]["stdout"] == raw
-    assert len(report["text"]) < len(raw) * .45
-    projected = json.loads(report["text"])
+    report = project_tool_output("finance_scenario_run", raw)
+    assert report["raw_json"] == raw
+    assert len(report["model_text"]) < len(raw) * .45
+    projected = json.loads(report["model_text"])
     assert projected["_model_projection"]["lossless"] is True
     del projected["_model_projection"]
     assert restore(projected, projected) == json.loads(raw)
-    assert "missing_source" in report["text"] and "needs_review" in report["text"]
+    assert "missing_source" in report["model_text"] and "needs_review" in report["model_text"]
 
 
 def test_projection_does_not_interpret_reserved_source_fields_or_non_json():
     samples = ['plain error, not JSON', '{broken', '{"$foundry_ref":"#/private"}',
                '{"_model_projection":{"lossless":false}}']
-    report = node(f"""
-      import {{definitions}} from './dsh-plugin/analysis.js';
-      const tool = definitions().find(t => t.name === 'analysis-state');
-      process.stdout.write(JSON.stringify({json.dumps(samples)}.map(stdout => tool.output.render({{}}, {{stdout}})[0].text)));
-    """)
-    assert report == samples
+    assert [model_view("analysis-state", raw) for raw in samples] == samples
 
 
 def test_projection_never_rounds_json_numeric_amounts():
     numbers = ["9007199254740993", "1e400", "1e-400", "0.123456789012345678901", "-0"]
     samples = ['{"amount":' + number + ',"source_rows":' + json.dumps([{"source": "x" * 500}] * 20) + '}'
                for number in numbers]
-    report = node(f"""
-      import {{definitions}} from './dsh-plugin/analysis.js';
-      const tool = definitions().find(t => t.name === 'analysis-state');
-      process.stdout.write(JSON.stringify({json.dumps(samples)}.map(stdout => tool.output.render({{}}, {{stdout}})[0].text)));
-    """)
-    assert report == samples
-
-
-def test_cancel_diagnostic_distinguishes_disposal_and_timeout_without_secret_values():
-    report = node("""
-      import {invokeFoundry} from './dsh-plugin/index.js';
-      process.env.FOUNDRY_VAR='/unused';
-      const results=[];
-      for (const reason of [{kind:'disposed'}, {kind:'hook',reason:'finance completion timeout'},
-          {kind:'unknown', api_key:'DO_NOT_DISPLAY_SECRET'}, new DOMException('expired','TimeoutError')]) {
-        const controller=new AbortController(); controller.abort(reason);
-        try {await invokeFoundry(['save-explanation-draft','--spec','{}'],
-          {agent:{id:'session-1'},callId:'call-1',signal:controller.signal});}
-        catch(error) {results.push({message:error.message,name:error.name,cancelled:error.cancelled});}
-      }
-      process.stdout.write(JSON.stringify(results));
-    """)
-    assert all(item["cancelled"] and item["name"] == "FoundryCancelled" for item in report)
-    diagnostics = [json.loads(item["message"]) for item in report]
-    assert [item["cause_kind"] for item in diagnostics] == ["disposed", "hook", "unknown", "timeout"]
-    assert all(item["code"] == "FOUNDRY_CANCELLED" and item["call_id"] == "call-1" for item in diagnostics)
-    assert "DO_NOT_DISPLAY_SECRET" not in str(report)
-    assert all("not confirmed" in item["message"] for item in diagnostics)
-
-
-def test_cancel_diagnostic_does_not_copy_arbitrary_exception_messages():
-    report = node(r'''
-      import {invokeFoundry} from './dsh-plugin/index.js';
-      process.env.FOUNDRY_VAR='/unused';
-      const results=[];
-      for (const message of ['{"api_key":"SYNTHETIC_REVIEW_SECRET"}',
-          'password="SYNTHETIC REVIEW SECRET"', 'C:\\Users\\synthetic\\private\\file.txt']) {
-        const controller=new AbortController(); controller.abort(new Error(message));
-        try {await invokeFoundry(['save-explanation-draft'],
-          {agent:{id:'session-1'},callId:'call-1',signal:controller.signal});}
-        catch(error) {results.push(JSON.parse(error.message));}
-      }
-      process.stdout.write(JSON.stringify(results));
-    ''')
-    assert all("reason" not in item and item["code"] == "FOUNDRY_CANCELLED" for item in report)
-    assert "SECRET" not in str(report) and "private" not in str(report)
+    assert [model_view("analysis-state", raw) for raw in samples] == samples

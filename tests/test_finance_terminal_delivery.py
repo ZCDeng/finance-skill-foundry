@@ -6,7 +6,7 @@ import json
 import pytest
 
 from foundry.finance_claim_semantics import CLAIM_SEMANTICS_VERSION
-from test_finance_runtime_payload import ROOT, model_view, restore_table
+from test_finance_runtime_payload import model_view, restore_table
 
 
 def terminal_save():
@@ -121,11 +121,10 @@ def test_repair_or_conflicting_save_does_not_receive_terminal_direction(mutation
 
 
 def test_terminal_reply_guidance_preserves_repair_path_and_bookkeeping_order():
-    prompt = (ROOT / "dsh-plugin/presets/analysis/agent.cordis.yml").read_text()
+    from foundry.host_profile import ANALYSIS_INSTRUCTIONS as prompt
+
     assert "如使用 todo_write" in prompt and "最终保存前" in prompt
     assert "不是 response_status" in prompt
     assert "原样回复 final_response" in prompt
     assert "终态之后禁止 todo_write" in prompt
     assert "completion.repair_allowed 为真" in prompt
-    mirror = ROOT / "foundry/resources/dsh-plugin/presets/analysis/agent.cordis.yml"
-    assert mirror.read_text() == prompt

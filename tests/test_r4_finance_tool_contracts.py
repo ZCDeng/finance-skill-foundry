@@ -185,13 +185,8 @@ def test_mcp_requirements_are_bound_to_granted_context(tmp_path: Path):
         )
 
 
-def test_dsh_and_method_r4_contracts_are_mirrored_into_resources():
+def test_method_r4_contracts_are_mirrored_into_resources():
     mirrored = [
-        ("dsh-plugin/finance-tools.js", "foundry/resources/dsh-plugin/finance-tools.js"),
-        (
-            "dsh-plugin/presets/analysis/agent.cordis.yml",
-            "foundry/resources/dsh-plugin/presets/analysis/agent.cordis.yml",
-        ),
         ("method/FOUNDRY.md", "foundry/resources/method/FOUNDRY.md"),
         (
             "method/financial-statements/SKILL.md",
@@ -217,15 +212,14 @@ def test_dsh_and_method_r4_contracts_are_mirrored_into_resources():
     assert "repair_allowed" in finance_tools
     assert "千分位" in finance_tools
 
-    persona = (ROOT / "dsh-plugin/presets/analysis/agent.cordis.yml").read_text(
-        encoding="utf-8"
-    )
+    from foundry.host_profile import ANALYSIS_INSTRUCTIONS as persona
+
     assert "analysis_requirements_save" in persona
     assert "inputs.status_filter" in persona
     assert "completion.repair_allowed" in persona
     assert "stop_reason 为 no_progress" in persona
     assert "千分位" in persona and "presentation" in persona
-    # The persona is a template: only {{model}} may sit in double braces there.
+    # Fact markers belong in a generated document, not the seat instructions.
     assert "{{fact" not in persona
 
     foundry_note = (ROOT / "method/FOUNDRY.md").read_text(encoding="utf-8")
@@ -238,26 +232,10 @@ def test_dsh_and_method_r4_contracts_are_mirrored_into_resources():
     assert "需要 presentation" in persona and "负值直接写负号" in persona
 
 
-def test_script_tool_descriptions_carry_the_result_row_contract_in_both_shipped_copies(tmp_path: Path):
-    import os
-    import shutil
-    import subprocess
+def test_script_tool_descriptions_carry_the_result_row_contract():
+    from foundry.tool_contracts import tools_for_seat
 
-    shipped = (ROOT / "dsh-plugin/analysis.js").read_text(encoding="utf-8")
-    assert shipped == (ROOT / "foundry/resources/dsh-plugin/analysis.js").read_text(encoding="utf-8")
-    node = shutil.which("node")
-    if not node:
-        pytest.skip("node is unavailable")
-    driver = tmp_path / "driver.mjs"
-    driver.write_text(
-        f'import {{ apply }} from "{(ROOT / "dsh-plugin/analysis.js").as_uri()}";\n'
-        "const seen = [];\n"
-        "apply({on: () => {}, tools: {register: (d) => seen.push(d), restrict: () => {}, schemas: () => [], guard: () => {}}});\n"
-        "process.stdout.write(JSON.stringify(Object.fromEntries(seen.map((d) => [d.name, d.description]))));\n"
-    )
-    ran = subprocess.run([node, str(driver)], text=True, capture_output=True, env=dict(os.environ), timeout=30)
-    assert ran.returncode == 0, ran.stderr
-    descriptions = json.loads(ran.stdout)
+    descriptions = {tool["name"]: tool["description"] for tool in tools_for_seat("analysis")}
     for tool in ("analysis-script", "analysis-script-start"):
         text = descriptions[tool]
         # Metric and scenario names, the period-suffix form, the unit table, the 口径 label and the basis column.

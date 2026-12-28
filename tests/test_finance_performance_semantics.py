@@ -2,7 +2,6 @@
 from copy import deepcopy
 import json
 from pathlib import Path
-import subprocess
 
 import pytest
 
@@ -284,7 +283,7 @@ def test_source_proof_is_read_only_and_shared_authorization_is_sufficient(proved
 @pytest.mark.parametrize('short', [False, True])
 def test_real_cli_and_model_renderer_preserve_proof_and_local_diagnostics(tmp_path, capsys, short):
     from foundry.cli import main
-    from test_finance_runtime_payload import ROOT, restore, restore_table
+    from test_finance_runtime_payload import model_view, restore, restore_table
 
     service, _, _, run = performance_case(tmp_path)
 
@@ -293,15 +292,7 @@ def test_real_cli_and_model_renderer_preserve_proof_and_local_diagnostics(tmp_pa
                      command, '--spec', json.dumps(spec)]) == 0
         raw = capsys.readouterr().out
         original = json.loads(raw)
-        process = subprocess.run(['node', '--input-type=module', '-e', '''
-          import fs from 'node:fs';
-          import {definitions} from './dsh-plugin/analysis.js';
-          const tool = definitions().find(t => t.name === process.argv[1]);
-          const out = tool.output.render({}, {stdout:fs.readFileSync(0,'utf8')});
-          if(out.length !== 1 || out[0].type !== 'text') throw Error('unexpected render');
-          process.stdout.write(out[0].text);
-        ''', tool], cwd=ROOT, input=raw, text=True, capture_output=True, check=True)
-        packet = json.loads(process.stdout)
+        packet = json.loads(model_view(tool, raw))
         decoded = (restore_table(packet) if packet.get('_model_projection', {}).get('schema') == 'foundry.model-result.v2'
                    else restore(packet, packet))
         return original, decoded

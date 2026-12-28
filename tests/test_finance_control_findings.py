@@ -87,8 +87,11 @@ def test_a_finding_about_another_difference_is_outdated_not_current():
     hashes = {"d1": "a" * 64}
     result = {"status": "break", "difference": "11655", "source_hashes": hashes}
     row = {"state": "confirmed", "control": {"label": "坏账分项"}, "result": result}
-    about = lambda difference, set_by, finding_type, seq: {
-        "status": "break", "difference": difference, "source_hashes": hashes, "set_by": set_by, "finding_type": finding_type, "seq": seq}
+
+    def about(difference, set_by, finding_type, seq):
+        return {"status": "break", "difference": difference, "source_hashes": hashes,
+                "set_by": set_by, "finding_type": finding_type, "seq": seq}
+
     assert control_finding(row, [about("11000", "manager", "source_conflict", 1)]) == {"set_by_manager": False, "outdated": True}
     # A suggestion about the current difference is still offered beside an outdated decision.
     assert control_finding(row, [about("11000", "manager", "source_conflict", 1), about("11655", "assistant", "not_updated", 2)]) == {
@@ -237,20 +240,17 @@ def test_the_cli_records_a_suggestion_unstamped_and_a_decision_as_the_manager(tm
 
 
 def test_the_assistant_gets_only_the_suggestion_tool_and_its_words_say_so():
-    root = Path(__file__).resolve().parents[1]
-    profile = json.loads((root / "dsh-plugin/package.json").read_text())["dsh"]["foundry"]["profiles"]["analysis"]
-    tools = profile["tools"]
+    from foundry.host_profile import ANALYSIS_INSTRUCTIONS
+    from foundry.tool_contracts import tools_for_seat
+
+    tools = [t["name"] for t in tools_for_seat("analysis")]
     assert tools[tools.index("finance_controls_list") + 1] == "finance_control_finding_save"
     # Deciding, accepting and reviewing stay with the manager; a delegated sub-agent does not write suggestions.
     assert not set(tools) & {"finance_controls_confirm", "finance_controls_retire", "finance_control_settings_save",
                              "finance_control_disposition_save", "finance_control_disposition_review"}
-    assert "finance_control_finding_save" not in profile["childTools"]
-    from foundry.tool_contracts import tools_for_seat
-
+    assert "finance_control_finding_save" not in {t["name"] for t in tools_for_seat("child")}
     finding = next(t for t in tools_for_seat("analysis") if t["command"] == "finance-control-finding-save")
     assert finding["kind"] == "edit" and finding["mutates_state"]
     assert "只记录建议：问题类型由经理在界面确认或改选" in finding["description"]
-    persona = (root / "dsh-plugin/presets/analysis/agent.cordis.yml").read_text(encoding="utf-8")
+    persona = ANALYSIS_INSTRUCTIONS
     assert "finance_control_finding_save" in persona and "不要说类型已定" in persona
-    for relative in ("finance-tools.js", "package.json", "client.js", "presets/analysis/agent.cordis.yml"):
-        assert (root / "dsh-plugin" / relative).read_bytes() == (root / "foundry/resources/dsh-plugin" / relative).read_bytes(), relative

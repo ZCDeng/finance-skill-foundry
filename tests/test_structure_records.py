@@ -225,12 +225,9 @@ def test_a_table_dataset_outside_the_flow_stays_bindable(tmp_path: Path) -> None
 
 def test_the_assistant_is_offered_reads_and_one_confirmation_and_nothing_else() -> None:
     """U6: the assistant can propose and confirm; settling stays with the manager."""
-    import json
+    from foundry.tool_contracts import tools_for_seat
 
-    profile = json.loads(Path("dsh-plugin/package.json").read_text())["dsh"]["foundry"][
-        "profiles"
-    ]["analysis"]
-    tools = set(profile["tools"])
+    tools = {tool["name"] for tool in tools_for_seat("analysis")}
     assert {
         "structure_proposal_list",
         "structure_proposal_confirm",
@@ -243,7 +240,7 @@ def test_the_assistant_is_offered_reads_and_one_confirmation_and_nothing_else() 
         "structure_withdraw",
         "structure_template_disable",
     }
-    child = set(profile["childTools"])
+    child = {tool["name"] for tool in tools_for_seat("child")}
     assert "structure_proposal_confirm" not in child
     assert {"structure_proposal_list", "structure_template_list"} <= child
 

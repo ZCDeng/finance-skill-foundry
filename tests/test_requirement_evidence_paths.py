@@ -15,6 +15,7 @@ from types import SimpleNamespace
 
 import pytest
 
+from foundry.host_profile import ANALYSIS_INSTRUCTIONS
 from foundry.analysis import AnalysisStore, _new
 from foundry.errors import FoundryError
 from foundry.finance_completion import record_completion
@@ -2442,15 +2443,13 @@ def test_tool_descriptions_say_engine_paths_need_bound_rows():
     from foundry.finance_mcp import _tools
 
     tools = FINANCE_TOOLS.read_text(encoding='utf-8')
-    preset = (ROOT / 'dsh-plugin' / 'presets' / 'analysis' / 'agent.cordis.yml').read_text(encoding='utf-8')
+    preset = ANALYSIS_INSTRUCTIONS
     draft = next(tool for tool in _tools() if tool['name'] == 'save_explanation_draft')['description']
 
     assert 'bindings_without_engine_rows' in tools and 'bindings_without_engine_rows' in draft
     assert '在其他快照上保存财务口径或运行都不计入' in tools
     assert 'never counts (other bindings)' in draft
     assert '引擎路径交经理' in preset
-    assert (ROOT / 'foundry' / 'resources' / 'dsh-plugin' / 'presets' / 'analysis' / 'agent.cordis.yml').read_text(
-        encoding='utf-8') == preset
 
 
 def test_tool_descriptions_name_the_aggregate_and_price_quantity_paths_and_exact_decimals():
@@ -2459,7 +2458,7 @@ def test_tool_descriptions_name_the_aggregate_and_price_quantity_paths_and_exact
     from foundry.finance_mcp import _tools
 
     tools = FINANCE_TOOLS.read_text(encoding='utf-8')
-    preset = (ROOT / 'dsh-plugin' / 'presets' / 'analysis' / 'agent.cordis.yml').read_text(encoding='utf-8')
+    preset = ANALYSIS_INSTRUCTIONS
     draft = next(tool for tool in _tools() if tool['name'] == 'save_explanation_draft')['description']
 
     for text in (tools, draft, preset):
@@ -2470,8 +2469,6 @@ def test_tool_descriptions_name_the_aggregate_and_price_quantity_paths_and_exact
     assert 'not binary floats' in draft
     assert 'drilldown_fact 只核查 finance 引擎和 structured_aggregate 的行' in tools
     assert 'drilldown_fact only verifies finance-engine and structured_aggregate rows' in draft
-    assert (ROOT / 'foundry' / 'resources' / 'dsh-plugin' / 'presets' / 'analysis' / 'agent.cordis.yml').read_text(
-        encoding='utf-8') == preset
 
 
 # --- round 5: a finance run on several bound inputs ------------------------------------------------
@@ -3132,7 +3129,7 @@ def test_tool_descriptions_state_the_round_7_rules():
     from foundry.finance_mcp import _tools
 
     tools = FINANCE_TOOLS.read_text(encoding='utf-8')
-    preset = (ROOT / 'dsh-plugin' / 'presets' / 'analysis' / 'agent.cordis.yml').read_text(encoding='utf-8')
+    preset = ANALYSIS_INSTRUCTIONS
     draft = next(tool for tool in _tools() if tool['name'] == 'save_explanation_draft')['description']
 
     assert 'Every value the draft cites for a requirement grain must count' in draft
@@ -3141,8 +3138,6 @@ def test_tool_descriptions_state_the_round_7_rules():
     assert 'A workbook bound beside a table the engine reads blocks nothing' in draft
     assert '列名都不是上述名称的表' in tools and '没有金额列的表' in preset
     assert 'engine_run_does_not_cover_requirement' in draft and 'engine_run_does_not_cover_requirement' in tools
-    assert (ROOT / 'foundry' / 'resources' / 'dsh-plugin' / 'presets' / 'analysis' / 'agent.cordis.yml').read_text(
-        encoding='utf-8') == preset
 
 
 # --- review fixes, round 8 (PR #23) -----------------------------------------------------------------
@@ -3808,7 +3803,7 @@ def test_tool_descriptions_state_the_round_8_rules():
     from foundry.finance_mcp import _tools
 
     tools = FINANCE_TOOLS.read_text(encoding='utf-8')
-    preset = (ROOT / 'dsh-plugin' / 'presets' / 'analysis' / 'agent.cordis.yml').read_text(encoding='utf-8')
+    preset = ANALYSIS_INSTRUCTIONS
     draft = next(tool for tool in _tools() if tool['name'] == 'save_explanation_draft')['description']
 
     # Issue #27: their aliases in any case too.
@@ -3825,8 +3820,6 @@ def test_tool_descriptions_state_the_round_8_rules():
     assert 'requirements_id names the current one' in draft
     assert 'requirements_id 为当前版本 id' in tools and 'requirements_id为当前版本id' in preset
     assert 'required_scope' in draft and 'required_scope' in tools
-    assert (ROOT / 'foundry' / 'resources' / 'dsh-plugin' / 'presets' / 'analysis' / 'agent.cordis.yml').read_text(
-        encoding='utf-8') == preset
 
 
 # --- review fixes, round 9 (PR #23): regressions against main ---------------------------------------

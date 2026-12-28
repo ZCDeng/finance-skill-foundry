@@ -613,8 +613,10 @@ def test_report_review_cli_reads_a_spec_file(pack, tmp_path: Path, capsys) -> No
 
 
 def test_report_review_is_not_an_assistant_tool() -> None:
-    for name in ("dsh-plugin/client.js", "dsh-plugin/finance-tools.js", "foundry/resources/tool_contracts/finance_tools.json"):
-        text = (ROOT / name).read_text(encoding="utf-8")
+    from foundry.tool_contracts import finance_shortcuts, tools_for_seat
+
+    for surface in (tools_for_seat("analysis"), tools_for_seat("child"), finance_shortcuts()):
+        text = json.dumps(surface).replace("_", "-")
         assert "report-review" not in text and "report-pptx-read" not in text
 
 

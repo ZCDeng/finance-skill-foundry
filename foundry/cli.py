@@ -348,7 +348,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--session",
         default="",
-        help="conversation id this call happened in; the harness supplies it per call",
+        help="conversation id this call happened in; the agent supplies it per call",
     )
     parser.add_argument(
         "--actor",
@@ -394,15 +394,6 @@ def main(argv: list[str] | None = None) -> int:
 
     p_method_skills = sub.add_parser("method-skills")
     p_method_skills.add_argument("--json", action="store_true", help="print the bundled skill root, ids, and file hashes")
-    sub.add_parser("harness")
-
-    p_presets = sub.add_parser("install-presets")
-    p_presets.add_argument(
-        "--dsh-home",
-        default="",
-        help="the harness home; omit to take DSH_HOME from the environment",
-    )
-
     p_query = sub.add_parser("query-locked")
     p_query.add_argument("--text", required=True)
     p_query.add_argument("--tables", required=True)
@@ -699,20 +690,6 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
             for skill_id, path in bundled_skill_files().items():
                 print(f"{skill_id}\t{path}")
-            return 0
-        if args.cmd == "harness":
-            from foundry.harness import harness_text
-
-            print(harness_text())
-            return 0
-        if args.cmd == "install-presets":
-            from foundry.harness import install_presets
-
-            home = args.dsh_home or os.environ.get("DSH_HOME") or ""
-            if not home:
-                raise FoundryError("install-presets needs --dsh-home or DSH_HOME")
-            for path in install_presets(Path(home)):
-                print(path)
             return 0
         addressed_id = (
             getattr(args, "brief_window", "") or getattr(args, "window", "") or None

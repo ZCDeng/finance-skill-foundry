@@ -2,11 +2,10 @@
 from copy import deepcopy
 import hashlib
 import json
-import subprocess
 
 import pytest
 
-from test_finance_runtime_payload import ROOT, model_view, restore_table
+from test_finance_runtime_payload import model_view, restore_table
 from test_finance_terminal_delivery import residual, terminal_save
 
 
@@ -159,41 +158,26 @@ def test_conflicting_or_exhausted_snapshot_has_no_repair_direction(mutation):
 
 def test_actual_tool_render_preserves_full_persisted_result():
     raw = json.dumps(repair_save(), ensure_ascii=False)
-    script = r'''
-import fs from 'node:fs';
-import {definitions} from './dsh-plugin/analysis.js';
-const raw=fs.readFileSync(0,'utf8');
-const tool=definitions(undefined,async()=>raw).find(t=>t.name==='save_explanation_draft');
-const value=await tool.execute({spec:{body:'draft',run_ids:['run-1']}},{agent:{id:'session-1'}});
-process.stdout.write(JSON.stringify({value,content:tool.output.render({},value)}));
-'''
-    result = subprocess.run(["node", "--input-type=module", "-e", script], cwd=ROOT,
-                            input=raw, text=True, capture_output=True, timeout=30)
-    assert result.returncode == 0, result.stderr
-    report = json.loads(result.stdout)
-    assert report["value"]["stdout"] == raw
-    packet = json.loads(report["content"][0]["text"])
+    from foundry.model_result import project_tool_output
+
+    view = project_tool_output("save_explanation_draft", raw)
+    assert view["raw_json"] == raw
+    packet = json.loads(view["model_text"])
     assert packet["_model_projection"]["next_action"]["requirements_id"] == "req-current"
 
 
 def test_guidance_frontloads_registration_context_and_supported_native_paths():
-    script = "import {definitions} from './dsh-plugin/analysis.js';process.stdout.write(JSON.stringify(Object.fromEntries(definitions().map(t=>[t.name,t.description]))));"
-    result = subprocess.run(["node", "--input-type=module", "-e", script], cwd=ROOT,
-                            text=True, capture_output=True, check=True)
-    descriptions = json.loads(result.stdout)
+    from foundry.host_profile import ANALYSIS_INSTRUCTIONS
+    from foundry.tool_contracts import tools_for_seat
+
+    descriptions = {t["name"]: t["description"] for t in tools_for_seat("analysis")}
     registration = descriptions["analysis_requirements_save"]
     assert "诊断" in registration and "scope.purpose" in registration and "question" in registration
     assert "preflight" in registration and "execution_specs" in registration
     assert "public_facts" in descriptions["finance_context_save"]
     assert "accounts" in descriptions["run_metric"] and "control_totals" in descriptions["run_metric"]
     assert "相同 run_ids" in descriptions["save_explanation_draft"]
-    prompt = (ROOT / "dsh-plugin/presets/analysis/agent.cordis.yml").read_text()
+    prompt = ANALYSIS_INSTRUCTIONS
     assert "诊断之前" in prompt and "scope.purpose" in prompt
     assert "public_facts" in prompt and "execution_specs" in prompt
     assert "result_key_columns" in prompt and "group_by" in prompt and ":period" in prompt
-
-
-@pytest.mark.parametrize("path", ["finance-tools.js", "model-result.js", "final-delivery-runtime.js",
-                                  "presets/analysis/agent.cordis.yml"])
-def test_plugin_resource_mirrors_are_exact(path):
-    assert (ROOT / "dsh-plugin" / path).read_bytes() == (ROOT / "foundry/resources/dsh-plugin" / path).read_bytes()
