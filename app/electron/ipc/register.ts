@@ -4,11 +4,8 @@ import { type BrowserWindow, type OpenDialogOptions, app, ipcMain, shell, dialog
 import type { Binding } from '../foundry.js';
 import { FoundryFailure, FoundryRefusal, REFUSED, runFoundry } from '../foundry.js';
 import type { FormulatorHost } from '../formulator.js';
-import { ROLE_BY_INTENT, type Intent } from '../harness/boot.js';
-import { ensureTaskWorkspace, taskWorkspace } from '../harness/workspace.js';
-import { WIRING_CONSEQUENCE, type Wiring } from '../harness/wiring.js';
-import type { HarnessHost } from '../harness/host.js';
-import { followupDraft } from '../harness/handoff.js';
+import { ROLE_BY_INTENT, type Intent, ensureTaskWorkspace, taskWorkspace, followupDraft } from '../agent/workspace.js';
+import type { AgentHost } from '../agent/host.js';
 import {
   analysisExportPath,
   dashboardSnapshotPath,
@@ -96,10 +93,10 @@ export function lineOf(value: unknown, what: string, max: number): string {
 export function registerIpc(
   binding: Omit<Binding, 'task' | 'session'>,
   panes?: {
-    host: HarnessHost;
+    host: AgentHost;
     formulator: FormulatorHost;
     /** How the wiring went. Read, never awaited: a failed run has no harness to wait on. */
-    wiring: () => Wiring;
+    wiring: () => {state: 'ready'};
     /** Shared startup gate: sessions wait for plugin, presets and pane attachment. */
     ready?: () => Promise<void>;
     window: () => BrowserWindow | null;
@@ -837,14 +834,8 @@ export function registerIpc(
     answer(async () => {
       if (!appearance) throw new Error('settings are not available in this build');
       const saved = writePreferences(appearance.folder(), preferencesPatchOf(raw));
-      panes?.host.applyAccent?.(saved.accent);
       return saved;
     }));
-  if (appearance && panes) {
-    try {
-      panes.host.applyAccent?.(readPreferences(appearance.folder()).accent);
-    } catch { /* ignore unreadable initial folder */ }
-  }
   ipcMain.handle(CHANNELS.appInfo, () =>
     answer(async () => ({ version: app.getVersion(), data_folder: binding.varRoot })));
   ipcMain.handle(CHANNELS.appRevealData, () =>
@@ -922,26 +913,47 @@ export function registerIpc(
 
   if (!panes) return { shutdown };
   const harness = panes;
-
-  /**
-   * What the workbench needs to know before it draws anything.
-   *
-   * Deliberately does not start the harness. The old version awaited
-   * `host.start()`, which meant the one call a screen would make to find out
-   * whether the wiring failed either hung on a start that was never going to
-   * happen or reported the timeout instead of the reason.
-   */
-  ipcMain.handle(CHANNELS.harnessStatus, () =>
-    answer(async () => {
-      const state = harness.wiring();
-      return {
-        wiring: state,
-        consequence: state.state === 'failed' ? WIRING_CONSEQUENCE[state.step] : null,
-        origin: harness.host.origin(),
-      };
-    }),
-  );
-
+  ipcMain.handle(CHANNELS.harnessStatus, () => answer(async () =>
+    ({wiring: harness.wiring(), consequence: null, origin: null})));
+  ipcMain.handle(CHANNELS.agentHistory, (_e, id) => answer(() => panes.host.history(id)));
+  ipcMain.handle(CHANNELS.agentSend, (_e, id, input) => answer(() => panes.host.send(id, input)));
+  ipcMain.handle(CHANNELS.agentControl, (_e, id, action, text) => answer(() => panes.host.control(id, action, text)));
+  ipcMain.handle(CHANNELS.agentAttach, (_event, rawTask, dropped: unknown) => answer(async () => {
+    const task = taskId(rawTask);
+    if (!Array.isArray(dropped) || dropped.length > 32) throw new Error('一次最多加入 32 个附件。');
+    const files = dropped.length ? dropped : (await chooseFiles('materials.import', {
+      title: '加入对话资料', properties: ['openFile', 'multiSelections'],
+      filters: [{name: '工作簿和文稿', extensions: ['csv', 'xlsx', 'pdf', 'docx']}],
+    })).filePaths;
+    const ids: string[] = [];
+    try {
+      for (const file of files) {
+        if (typeof file !== 'string' || !path.isAbsolute(file) || !/\.(xlsx|csv|docx|pdf)$/i.test(file))
+          throw new Error('请选择 Excel、CSV、PDF 或 Word 文件。');
+        if (/\.(xlsx|csv)$/i.test(file)) {
+          const item = await analysisCall(task, 'dataset-add', ['--path', file, '--name', path.basename(file)]);
+          ids.push(item.id);
+          continue;
+        }
+        const {source} = await analysisCall(task, 'report-source-add', ['--path', file]);
+        ids.push(source.id);
+        const imported = await (await reports()).import(task, {sourceId: source.id});
+        if (!imported.document) throw new Error('原件已保存，未能识别文稿内容。');
+        const {documentToMarkdown} = await import('../reports/format.js');
+        const {mkdtemp, writeFile, rm} = await import('node:fs/promises');
+        const folder = await mkdtemp(path.join(app.getPath('temp'), 'foundry-attachment-'));
+        try {
+          const name = path.join(folder, 'reference.md');
+          await writeFile(name, documentToMarkdown(imported.document), {mode: 0o600});
+          await analysisCall(task, 'dataset-add', ['--path', name, '--name', path.basename(file),
+            '--meta', JSON.stringify({report_source_id: source.id, needs_review: true})]);
+        } finally { await rm(folder, {recursive: true, force: true}); }
+      }
+    } finally {
+      if (ids.length) await refreshRootAnalysisSession(task);
+    }
+    return ids;
+  }));
   /**
    * Open a conversation, bound before it exists.
    *
@@ -1020,7 +1032,7 @@ export function registerIpc(
           windowId = (await runFoundry({ ...binding, task }, 'create')).trim();
         }
         if (windowId && !/^[0-9a-f]{32}$/.test(windowId)) throw new Error('invalid window id');
-        const opened = await harness.host.open(intent, workspace, undefined, true);
+        const opened = await harness.host.open(intent);
         // Register before the page exposes the conversation to user input.
         await runFoundry({ ...binding, task, session: opened.sessionId }, 'record-session', [
           '--role', ROLE_BY_INTENT[intent], '--workspace', workspace,
@@ -1076,12 +1088,6 @@ export function registerIpc(
    * that decides which rectangle is real, and it places both so a switch cannot
    * leave two stacked.
    */
-  ipcMain.handle(CHANNELS.harnessLayout, (event, value: unknown) => answer(async () => {
-    const window = panes.window();
-    if (!window || event.sender !== window.webContents) throw new Error('invalid layout sender');
-    return {accepted: panes.host.layout(window, value, event.sender.getZoomFactor())};
-  }));
-
   /** 汇报模式 takes the window full screen and gives it back; `was` says whether it already was. */
   ipcMain.handle(CHANNELS.windowFullScreen, (event, on: unknown) => answer(async () => {
     const window = panes.window();
@@ -1098,7 +1104,6 @@ export function registerIpc(
       panes.remember(name);
       const window = panes.window();
       if (window) {
-        panes.host.place(window, name === 'workbench');
         panes.formulator.place(window, name === 'formulator');
       }
       return { screen: name };

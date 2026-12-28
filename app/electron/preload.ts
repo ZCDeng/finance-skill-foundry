@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 
 /**
  * The bridge.
@@ -97,7 +97,15 @@ const api = {
   previewPage: (task: string, sha: string, request: unknown) =>
     ipcRenderer.invoke('preview:page', task, sha, request),
   previewClose: () => ipcRenderer.invoke('preview:close'),
-  harnessLayout: (layout: unknown) => ipcRenderer.invoke('harness:layout', layout),
+  agentHistory: (id: string) => ipcRenderer.invoke('agent:history', id),
+  agentSend: (id: string, input: unknown) => ipcRenderer.invoke('agent:send', id, input),
+  agentControl: (id: string, action: string, text?: string) => ipcRenderer.invoke('agent:control', id, action, text),
+  agentAttach: (task: string, files: File[]) => ipcRenderer.invoke('agent:attach', task, files.map(file => webUtils.getPathForFile(file))),
+  onAgentEvent: (cb: (id: string, event: unknown) => void) => {
+    const relay = (_e: unknown, id: string, event: unknown) => cb(id, event);
+    ipcRenderer.on('agent:event', relay);
+    return () => { ipcRenderer.off('agent:event', relay); };
+  },
   paneVisible: (screen: string) => ipcRenderer.invoke('pane:visible', screen),
   /**
    * A channel main pushes on (see `PUSHED` in reads.test.ts). Returns its own unsubscribe, because a

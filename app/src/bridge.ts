@@ -419,7 +419,16 @@ export interface HarnessStatus {
 }
 
 import type { Catalogue, Capabilities, ProviderInput } from '../electron/credentials';
+import type { AgentEvent, ChatRequest, History } from '../electron/agent/client';
 export interface Bridge {
+  agentHistory?(id: string): Promise<Answer<History & {
+    draft?: string; draftReference?: {draftId: string; revision: number};
+    shortcuts: Array<{id:string; label:string; prompt:string; section:string; keywords:string[]}>;
+  }>>;
+  agentSend?(id: string, input: ChatRequest): Promise<Answer<{submitted: boolean}>>;
+  agentControl?(id: string, action: 'steer' | 'stop', text?: string): Promise<Answer<{ok: boolean}>>;
+  onAgentEvent?(cb: (id: string, event: AgentEvent) => void): () => void;
+  agentAttach?(task: string, files: File[]): Promise<Answer<unknown>>;
   providersList?(): Promise<Answer<Catalogue>>;
   providerSave?(input: ProviderInput): Promise<Answer<Catalogue>>;
   providerDelete?(id: string): Promise<Answer<Catalogue>>;
