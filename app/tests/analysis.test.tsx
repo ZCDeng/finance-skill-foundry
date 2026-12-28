@@ -3122,7 +3122,8 @@ ${canonicalAppendix} 已改写`;
     const checkedDraft: AnalysisDraft = { ...draft, run_ids: [financeRun.id], quality: { status: 'passed', issues: [] } };
     const sourceLocatorOpen = vi.fn(async () => success({
       status: 'ok',
-      viewer: 'univer' as const,
+      viewer: 'workbook' as const,
+      page: { sheet: '费用' } as import('../src/bridge.js').WorkbookPage,
       task: task.id,
       sha256: source.source_hash,
       locator: { kind: 'xlsx', excel_range: '费用!D18', preview_available: true },
@@ -3140,7 +3141,7 @@ ${canonicalAppendix} 已改写`;
     fireEvent.click(await screen.findByText('可引用事实 · 1 条'));
     fireEvent.click(screen.getByRole('button', { name: '打开原文定位' }));
     await waitFor(() => expect(sourceLocatorOpen).toHaveBeenCalledWith(task.id, { fact_id: 'fact-expense' }));
-    await waitFor(() => expect(onLocatorPreview).toHaveBeenCalledWith({ task: task.id, sha256: source.source_hash, excel_range: '费用!D18' }));
+    await waitFor(() => expect(onLocatorPreview).toHaveBeenCalledWith({ task: task.id, sha256: source.source_hash, page: { sheet: '费用' }, excel_range: '费用!D18' }));
     const handed = onLocatorPreview.mock.calls[0][0] as Record<string, unknown>;
     expect(handed).not.toHaveProperty('origin');
     expect(handed).not.toHaveProperty('file');

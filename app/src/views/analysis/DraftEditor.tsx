@@ -274,8 +274,8 @@ export function DraftEditor({ taskId, draft, drafts, busy, runs, datasets, analy
         await openFact(fact);
         return;
       }
-      if (located.viewer === 'univer' && located.sha256 && located.task) {
-        onLocatorPreview?.({ task: located.task, sha256: located.sha256, excel_range: typeof located.locator?.excel_range === 'string' ? located.locator.excel_range : undefined });
+      if (located.viewer === 'workbook' && located.sha256 && located.task && located.page) {
+        onLocatorPreview?.({ task: located.task, sha256: located.sha256, page: located.page, excel_range: typeof located.locator?.excel_range === 'string' ? located.locator.excel_range : undefined });
         return;
       }
       if (located.viewer === 'pdf') {

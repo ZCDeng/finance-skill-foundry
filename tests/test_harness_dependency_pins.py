@@ -122,3 +122,10 @@ def test_harness_refuses_a_nested_incompatible_copy(
     assert str(nested.relative_to(stage)) in result.stderr
     assert "1.1.0" in result.stderr
     assert "1.0.17" in result.stderr
+
+
+def test_harness_check_rejects_a_stale_gateway(staged_harness: tuple[Path, Path]) -> None:
+    script, stage = staged_harness
+    _write_json(stage / "node_modules/dsh-univer-office/package.json", {})
+    result = _run(script, "--check")
+    assert result.returncode != 0 and "dsh-univer-office" in result.stderr

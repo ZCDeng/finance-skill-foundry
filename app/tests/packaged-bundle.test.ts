@@ -36,9 +36,6 @@ const RESOURCE_FILES = [
   'dsh/PIN',
   'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js',
   'dsh/node_modules/finance-skill-foundry-dsh/package.json',
-  'dsh/node_modules/dsh-univer-office/artifacts/gateway.cjs',
-  'dsh/node_modules/dsh-univer-office/artifacts/unit-content-worker.mjs',
-  'dsh/node_modules/dsh-univer-office/artifacts/viewer/index.html',
   'dsh-plugin/package.json',
   'fonts/OFL.txt',
   'fonts/asap-sharp/OFL.txt',
@@ -85,6 +82,12 @@ async function fixture(options: {asarFiles?: Record<string, string>} = {}) {
 }
 
 describe('packaged bundle completeness', () => {
+  it('rejects stale workbook viewer installations', async () => {
+    const {app, resources} = await fixture();
+    put(join(resources, 'dsh/node_modules/dsh-univer-office/package.json'), '{}');
+    expect(() => checkPackagedBundle(app)).toThrow(/dsh-univer-office/);
+  });
+
   it('passes a bundle that carries everything', async () => {
     const {app} = await fixture();
     expect(checkPackagedBundle(app)).toMatchObject({status: 'passed', machO: 3});

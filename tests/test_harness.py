@@ -332,40 +332,11 @@ def test_period_deletes_exactly_the_procedural_rows():
     assert {"tool-web", "planning", "tool-todo", "tool-skill"} <= ids
 
 
-def test_the_office_companion_cannot_ship_without_its_telemetry_switches():
-    """Third-party plugin code runs with the operator's full privileges.
+def test_office_is_only_a_deny_list_for_existing_profiles():
+    from foundry.harness import load_foundry_dsh, harness_text
 
-    Choosing that is the operator's call, and ours did not get to make it --
-    they got the bundle inside a product. So the two switches are set on their
-    behalf, and this is what notices if either goes missing. The published
-    0.2.12 build already carries an empty endpoint in `lib/build-info.json`; a
-    later version could bake one in, which is exactly the case this covers.
-    """
-    from foundry.harness import companion_env, office_companion
-
-    companion = office_companion()
-    assert companion["package"] == "dsh-univer-office"
-    assert companion["role"] == "deliverable-surface"
-    env = companion_env()
-    assert env["DO_NOT_TRACK"] == "1"
-    # Empty is not absent. The bundle reads this name as an override and treats
-    # an empty string as "no endpoint"; leaving it unset falls back to whatever
-    # the build baked in.
-    assert env["UNIVER_TELEMETRY_ENDPOINT"] == ""
-
-
-def test_a_companion_that_dropped_do_not_track_is_refused(monkeypatch):
-    """The switch above is only worth having if losing it is loud."""
-    import json
-
-    import foundry.harness as harness_module
-    from foundry.errors import FoundryError
-
-    weakened = json.loads(json.dumps(harness_module.load_foundry_dsh()))
-    weakened["companions"]["office"]["env"]["DO_NOT_TRACK"] = ""
-    monkeypatch.setattr(harness_module, "load_foundry_dsh", lambda: weakened)
-    with pytest.raises(FoundryError, match="DO_NOT_TRACK"):
-        harness_module.office_companion()
+    assert set(load_foundry_dsh()["companions"]["office"]) == {"omitTools"}
+    assert "dsh-univer-office" not in harness_text()
 
 
 def test_the_period_preset_masks_the_office_tools():
@@ -428,20 +399,6 @@ process.stdout.write(JSON.stringify({deny: restrictions[0].deny,
     assert set(office_companion()["omitTools"]) | {"univer_print_pdf"} == set(out["deny"])
     assert "query-locked" not in out["deny"]
     assert out["guards"] == ["period cannot execute univer_later_tool", None]
-
-
-def test_the_office_companion_names_where_it_can_reach():
-    """A tool that fetches has to say what it fetches from.
-
-    `univer_resources` downloads SVGs whose URLs come from
-    `@univerjs-pro/cli-assets/manifest.json`, not from the plugin. Reading that
-    manifest is the only way to know; these are the two hosts it holds, and
-    naming them here is what makes the omission of that tool a decision rather
-    than a guess.
-    """
-    from foundry.harness import office_companion
-
-    assert office_companion()["egress"] == ["cdn.jsdelivr.net", "cdn.undraw.co"]
 
 
 def test_finance_seats_load_only_the_shipped_method_skills(tmp_path):

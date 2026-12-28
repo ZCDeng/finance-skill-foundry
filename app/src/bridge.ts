@@ -1,3 +1,6 @@
+import type { WorkbookPage } from '../electron/ipc/contract.js';
+export type { WorkbookPage } from '../electron/ipc/contract.js';
+
 /**
  * What the preload exposes, as the renderer sees it.
  *
@@ -546,44 +549,26 @@ export interface Bridge {
   formulatorLaunch?(): Promise<Answer<LaunchSpec>>;
   formulatorStop?(): Promise<Answer<{ stopped: boolean }>>;
   formulatorStatus?(): Promise<Answer<{ running: LaunchSpec | null }>>;
-  /**
-   * A read-only look at one archived workbook, in the Univer viewer.
-   *
-   * Absent when this build carries no Univer bundle. Main starts the gateway
-   * for as long as the preview is open and takes it down on close; the
-   * renderer never sees a path, only the task and the digest it already has.
-   */
-  previewOpen?(task: string, sha: string, ext: string): Promise<Answer<PreviewSpec>>;
+  /** Manager read, limited to one archived task version or one of a run's source workbooks. */
+  previewOpen?(task: string, sha: string, ext: string, source?: { run_id: string; sheet: string; focus_range?: string }): Promise<Answer<PreviewSpec>>;
+  previewPage?(task: string, sha: string, request: { sheet: string; focus_range?: string; start_row?: number; start_col?: number }): Promise<Answer<WorkbookPage>>;
   previewClose?(): Promise<Answer<{ stopped: boolean }>>;
-  previewStatus?(): Promise<Answer<{ running: PreviewSpec | null }>>;
 }
 
-/** What a preview reports back once the viewer is up. */
 export interface PreviewSpec {
-  /** The task the workbook belongs to, and the digest that names the version. */
   task: string;
   sha256: string;
-  /** The viewer origin, so the strip can say where it is looking. */
-  origin: string;
   excel_range?: string;
+  page: WorkbookPage;
 }
 
-/**
- * What a locator preview names once Univer is up: the task and the digest,
- * and the cell the operator asked about. No origin: the renderer reads that
- * from `previewStatus`, the same way every other preview does.
- */
-export type LocatorPreviewSpec = Omit<PreviewSpec, 'origin'>;
+export type LocatorPreviewSpec = PreviewSpec;
 
-/**
- * What `sourceLocatorOpen` answers. Path-free by construction on the main
- * side, and origin-free by type here: nothing in it says where a server is.
- */
 export interface SourceLocatorResult extends Partial<LocatorPreviewSpec> {
   status: 'ok' | 'locator_unavailable' | 'locator_forbidden' | string;
   locator?: Record<string, unknown>;
   preview?: { available?: boolean; handle?: string };
-  viewer?: 'univer' | 'pdf' | 'snapshot';
+  viewer?: 'workbook' | 'pdf' | 'snapshot';
 }
 
 /** What `launch-formulator` reports back. */

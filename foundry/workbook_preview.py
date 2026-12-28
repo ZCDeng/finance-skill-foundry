@@ -12,6 +12,7 @@ from xml.etree import ElementTree as ET
 from openpyxl.utils import get_column_letter, range_boundaries
 
 from foundry.analysis_data import (
+    XLSX_ORIGINAL_DECIMAL,
     XLSX_SHORTEST_DOUBLE,
     _open_xlsx_archive,
     read_exact_numerics,
@@ -27,6 +28,92 @@ MAX_COLUMNS = 40
 
 _CELL_REF = re.compile(r"^\$?[A-Za-z]{1,3}\$?\d+$")
 _CELL_RANGE = re.compile(r"^\$?[A-Za-z]{1,3}\$?\d+:\$?[A-Za-z]{1,3}\$?\d+$")
+
+
+def preview_workbook_sheet(
+    source: Path | bytes,
+    *,
+    sheet_name: str | None = None,
+    focus_range: str | None = None,
+    start_row: int = 1,
+    start_col: int = 1,
+    prefetch: bool = False,
+) -> dict[str, Any]:
+    """Render a bounded window without recalculating formulas or opening external links."""
+    data = source if isinstance(source, bytes) else source.read_bytes()
+    formulas = open_workbook_bytes(data)
+    try:
+        names = [sheet.title for sheet in formulas.worksheets]
+        if not names or (sheet_name is not None and sheet_name not in names):
+            raise FoundryError("no such worksheet")
+        sheet = formulas[sheet_name or names[0]]
+        focus = _resolve_range(sheet, focus_range) if focus_range else None
+        values = open_workbook_bytes(data, data_only=True)
+        try:
+            def page(ws, row=1, col=1, target=None):
+                return _sheet_page(data, ws, values[ws.title], row, col, target)
+
+            result = {**page(sheet, start_row, start_col, focus), "sheets": names}
+            if prefetch:
+                # Warm the first tab switch in the same CLI call. Never multiply a
+                # renderer-sized window by an unbounded number of worksheets.
+                budget = 8_000
+                peers = []
+                for other in formulas.worksheets:
+                    if other is sheet:
+                        continue
+                    budget -= min(other.max_row, DEFAULT_ROWS) * min(other.max_column, DEFAULT_COLUMNS)
+                    if budget < 0 or len(peers) >= 31:
+                        break
+                    peers.append(page(other))
+                result["prefetched"] = peers
+            return result
+        finally:
+            values.close()
+    finally:
+        formulas.close()
+
+
+def _sheet_page(data, sheet, cached, start_row, start_col, focus):
+    limits = dict(min_row=1, min_col=1, max_row=sheet.max_row, max_col=sheet.max_column)
+    bounds = {}
+    for axis, start, size in (("row", start_row, DEFAULT_ROWS), ("col", start_col, DEFAULT_COLUMNS)):
+        low, high = f"min_{axis}", f"max_{axis}"
+        if type(start) is not int or not 1 <= start <= limits[high]:
+            raise FoundryError("invalid worksheet page")
+        if focus:
+            size = max(size, focus[high] - focus[low] + 1)
+            center = (focus[low] + focus[high] - size + 1) // 2
+            start = max(1, min(center, limits[high] - size + 1))
+        bounds[low], bounds[high] = start, min(start + size - 1, limits[high])
+
+    spans = []
+    merged = set()
+    for area in sorted(sheet.merged_cells.ranges, key=lambda item: (item.min_row, item.min_col)):
+        top, bottom = max(area.min_row, bounds["min_row"]), min(area.max_row, bounds["max_row"])
+        left, right = max(area.min_col, bounds["min_col"]), min(area.max_col, bounds["max_col"])
+        if top > bottom or left > right:
+            continue
+        spans.append(dict(min_row=area.min_row, min_col=area.min_col,
+                          row_span=area.max_row - area.min_row + 1, col_span=area.max_col - area.min_col + 1))
+        merged.update((r, c) for r in range(top, bottom + 1) for c in range(left, right + 1))
+
+    exact = _xml_numerics(data, sheet.title, XLSX_ORIGINAL_DECIMAL, include_cached=True)
+    cells = []
+    for row in sheet.iter_rows(**bounds):
+        for cell in row:
+            value = cached.cell(cell.row, cell.column).value
+            rendered = _cell_preview(cell, value, exact, (cell.row, cell.column) in merged)
+            if cell.data_type == "f":
+                rendered["display"] = rendered["cached_value"] or rendered["formula"]
+            elif getattr(cell, "is_date", False):
+                rendered["display"] = _display(cell.value)
+            cells.append(rendered)
+    return {
+        "sheet": sheet.title, "sheet_bounds": limits, "range": _range_text(bounds), "bounds": bounds,
+        "focus_bounds": focus, "merged_spans": spans, "cells": cells,
+        "page_rows": DEFAULT_ROWS, "page_columns": DEFAULT_COLUMNS,
+    }
 
 
 def preview_workbook_range(
@@ -137,11 +224,11 @@ def _preview_exact_numerics(data: bytes, sheet_name: str, numeric_parser: str) -
         # A preview shows the sheet as it is, an uncached formula or an error cell included.
         if "formula has no cached value" not in str(exc) and "worksheet error at" not in str(exc):
             raise
-        return _read_exact_numerics_without_formula_cache(data, sheet_name, numeric_parser)
+        return _xml_numerics(data, sheet_name, numeric_parser)
 
 
-def _read_exact_numerics_without_formula_cache(
-    data: bytes, sheet_name: str, numeric_parser: str
+def _xml_numerics(
+    data: bytes, sheet_name: str, numeric_parser: str, *, include_cached: bool = False
 ) -> dict[str, Decimal]:
     number = xlsx_number_reader(numeric_parser)
     ns = {"s": "http://schemas.openxmlformats.org/spreadsheetml/2006/main"}
@@ -165,7 +252,7 @@ def _read_exact_numerics_without_formula_cache(
                 continue
             value = cell.find("s:v", ns)
             formula = cell.find("s:f", ns)
-            if formula is None and cell.attrib.get("t", "n") == "n" and value is not None and value.text:
+            if (include_cached or formula is None) and cell.attrib.get("t", "n") == "n" and value is not None and value.text:
                 raw_cells[cell.attrib["r"]] = number(value.text)
             cell.clear()
         return raw_cells

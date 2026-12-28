@@ -122,26 +122,11 @@ export const CHANNELS = {
   formulatorLaunch: 'formulator:launch',
   formulatorStop: 'formulator:stop',
   formulatorStatus: 'formulator:status',
-  /**
-   * A read-only look at one archived workbook, in the Univer viewer.
-   *
-   * The renderer names a task and a digest, as it does for every other
-   * deliverable call. Main resolves the file, starts the gateway for as long
-   * as the preview is open, and takes it down on close. No model is anywhere
-   * near this path and no `univer_*` tool is reachable from it.
-   */
-  /**
-   * Open an authorized source cell in digest scratch, not an archived deliverable.
-   *
-   * The renderer names a fact or a run cell. Main resolves the locator, copies
-   * snapshot bytes into artifacts/preview/<source_hash>/, and fences Univer to
-   * that directory. This is not preview:open and not deliverable-path.
-   */
+  /** Authorized, read-only workbook windows. No file or web origin reaches the renderer. */
   sourceLocatorOpen: 'source-locator:open',
   previewOpen: 'preview:open',
-
+  previewPage: 'preview:page',
   previewClose: 'preview:close',
-  previewStatus: 'preview:status',
   /** Which screen is on top. Both embedded panes are placed from it. */
   paneVisible: 'pane:visible',
   /**
@@ -184,3 +169,27 @@ export const WAIT_KINDS = [
 ] as const;
 export type WaitKind = (typeof WAIT_KINDS)[number];
 export type WaitOutcome = 'ok' | 'error' | 'cancelled';
+
+export interface WorkbookBounds {
+  min_row: number;
+  min_col: number;
+  max_row: number;
+  max_col: number;
+}
+
+export interface WorkbookPage {
+  sheets: string[];
+  sheet: string;
+  range: string;
+  bounds: WorkbookBounds;
+  sheet_bounds: WorkbookBounds;
+  focus_bounds: WorkbookBounds | null;
+  merged_spans: { min_row: number; min_col: number; row_span: number; col_span: number }[];
+  page_rows: number;
+  page_columns: number;
+  cells: {
+    address: string; row: number; column: number; column_letter: string;
+    kind: string; display: string; exact: string | null; formula: string | null;
+    cached_value_available: boolean; cached_value: string | null; number_format: string; merged: boolean;
+  }[];
+}
