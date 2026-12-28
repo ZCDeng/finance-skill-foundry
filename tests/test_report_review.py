@@ -613,8 +613,8 @@ def test_report_review_cli_reads_a_spec_file(pack, tmp_path: Path, capsys) -> No
 
 
 def test_report_review_is_not_an_assistant_tool() -> None:
-    for name in ("client.js", "finance-tools.js"):
-        text = (ROOT / "dsh-plugin" / name).read_text(encoding="utf-8")
+    for name in ("dsh-plugin/client.js", "dsh-plugin/finance-tools.js", "foundry/resources/tool_contracts/finance_tools.json"):
+        text = (ROOT / name).read_text(encoding="utf-8")
         assert "report-review" not in text and "report-pptx-read" not in text
 
 

@@ -173,7 +173,7 @@ SKILLS = [
 MARKDOWN = _file_params("*.md")
 FILES = _file_params("*")
 TREE_PARAMS = [pytest.param(tree, id=_label(tree)) for tree in TREES]
-PLUGINS = [ROOT / "dsh-plugin", ROOT / "foundry" / "resources" / "dsh-plugin"]
+CONTRACTS = ROOT / "foundry" / "resources" / "tool_contracts"
 
 
 def _frontmatter(text: str) -> tuple[dict, str]:
@@ -249,19 +249,12 @@ def _method_resource_errors(tree: Path, relative: Path, text: str) -> list[str]:
     return errors
 
 
-def _block(source: str, start_marker: str) -> str:
-    start = source.index(start_marker)
-    return source[start : source.index("\n};", start)]
-
-
 def _finance_tools() -> set[str]:
-    block = _block(_read(ROOT / "dsh-plugin" / "finance-tools.js"), "export const FINANCE_TOOLS = {")
-    return set(re.findall(r"^  ([a-z_]+):", block, re.MULTILINE))
+    return set(json.loads(_read(CONTRACTS / "finance_tools.json"))["tools"])
 
 
 def _analysis_specs() -> set[str]:
-    block = _block(_read(ROOT / "dsh-plugin" / "analysis.js"), "const SPECS = {")
-    return set(re.findall(r'^  "([a-z-]+)":', block, re.MULTILINE))
+    return set(json.loads(_read(CONTRACTS / "analysis_tools.json"))["tools"])
 
 
 def test_every_skill_directory_is_a_bundled_skill_or_pack() -> None:
@@ -554,21 +547,11 @@ def test_companion_notes_list_all_eight_bundled_skills(tree: Path) -> None:
         assert f"`{pack_id}`" in readme
 
 
-@pytest.mark.parametrize("plugin", PLUGINS, ids=_label)
-def test_method_resource_tool_enums_match_the_engine(plugin: Path) -> None:
-    source = _read(plugin / "analysis.js")
-    start = source.index('"method-resource": {')
-    spec = source[start : source.index("argv:", start)]
-
-    def enum(field: str) -> list[str]:
-        match = re.search(rf"\b{field}: \{{[^}}]*enum: \[([^\]]*)\]", spec)
-        assert match, field
-        return re.findall(r'"([^"]+)"', match.group(1))
-
-    skills = enum("skill")
-    resources = enum("resource")
-    assert sorted(skills) == sorted(SKILL_IDS)
-    assert sorted(resources) == sorted(METHOD_RESOURCE_NAMES)
+def test_method_resource_tool_enums_match_the_engine() -> None:
+    tools = json.loads(_read(CONTRACTS / "analysis_tools.json"))["tools"]
+    props = tools["method-resource"]["parameters"]["properties"]
+    assert sorted(props["skill"]["enum"]) == sorted(SKILL_IDS)
+    assert sorted(props["resource"]["enum"]) == sorted(METHOD_RESOURCE_NAMES)
 
 
 def test_readme_keeps_the_method_skill_boundaries() -> None:
