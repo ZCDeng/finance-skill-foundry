@@ -330,6 +330,10 @@ def _pack_version():
 
 def main(argv: list[str] | None = None) -> int:
     supplied = sys.argv[1:] if argv is None else argv
+    if supplied and supplied[0] == "agent-serve":
+        from foundry.agent_server.server import main as serve
+
+        return serve(supplied[1:])
     if supplied and supplied[0] == "--_foundry-job-worker":
         from foundry.analysis_jobs import worker_main
 

@@ -1,0 +1,117 @@
+import asyncio
+import json
+import subprocess
+import sys
+
+from aiohttp import web
+from aiohttp.test_utils import TestClient, TestServer
+
+from foundry.agent_server import server
+from foundry.task import TaskStore
+
+
+def test_short_command_keeps_agent_stack_lazy(tmp_path):
+    code = """import sys
+from foundry.cli import main
+assert main(['--var', sys.argv[1], 'task-list']) == 0
+assert not {'agentscope', 'grpc', 'aiohttp', 'tiktoken'} & sys.modules.keys()
+"""
+    subprocess.run([sys.executable, "-c", code, str(tmp_path)], check=True)
+
+
+def test_session_transport(tmp_path, monkeypatch):
+    from agentscope.event import (RequireExternalExecutionEvent, TextBlockDeltaEvent,
+                                  ToolCallStartEvent)
+    from agentscope.message import AssistantMsg, ToolCallBlock
+    from agentscope.state import AgentState
+
+    class Question:
+        def __init__(self):
+            self.state = AgentState()
+
+        async def reply_stream(self, trigger, yield_final_msg):
+            assert yield_final_msg
+            if hasattr(trigger, "execution_results"):
+                assert trigger.execution_results[0].id == "gemini_ts:private"
+                assert self.state.context[0].name == "user"
+                yield AssistantMsg("assistant", "已核对")
+                return
+            self.state.context.append(trigger)
+            yield TextBlockDeltaEvent(reply_id="r", block_id="b", delta="未核实 9213")
+            yield ToolCallStartEvent(reply_id="r", tool_call_id="gemini_ts:private",
+                                     tool_call_name="ask_user_question")
+            yield RequireExternalExecutionEvent(
+                reply_id="r", tool_calls=[ToolCallBlock(
+                    id="gemini_ts:private", name="ask_user_question", input='{"question":"期间？"}'
+                )],
+            )
+
+    monkeypatch.setattr(server, "build_agent", lambda *_: Question())
+
+    async def run():
+        root = tmp_path / "var"
+        task = TaskStore(root).create(title="八月")
+        headers = {"Authorization": "Bearer test"}
+        async with TestClient(TestServer(server.create_app(root, "test"))) as client:
+            assert (await client.get("/api/health")).status == 401
+            assert (await client.get("/api/health", headers={**headers, "Origin": "null"})).status == 401
+            assert (await client.get("/api/health", headers=headers)).status == 200
+            assert (await client.get("/api/sessions/unknown", headers=headers)).status == 400
+            response = await client.post("/api/sessions", headers=headers,
+                                         json={"taskId": task.id, "role": "followup"})
+            info = await response.json()
+            assert info["seat"] == "f3"
+            url = "/api/sessions/" + info["sessionId"]
+            assert task.sessions()[0]["session_id"] == info["sessionId"]
+            turn = {"model": {"apiKey": "secret-input"}, "text": "分析"}
+            result = await client.post(url + "/turn", headers=headers, json=turn)
+            data = await result.text()
+            assert '"question"' in data and "9213" not in data and "private" not in data
+            assert (await client.post(url + "/turn", headers=headers, json=turn)).status == 409
+        async with TestClient(TestServer(server.create_app(root, "other"))) as client:
+            assert (await client.get(url, headers=headers)).status == 401
+            headers = {"Authorization": "Bearer other"}
+            result = await client.post(url + "/answer", headers=headers,
+                                       json={"answers": ["八月"], "model": {}})
+            assert "已核对" in await result.text()
+            history = await (await client.get(url, headers=headers)).json()
+            assert history["pending"] == 0 and not history["running"]
+            assert "private" not in json.dumps(history)
+            assert history["events"][-1] == {"type": "text", "text": "已核对"}
+        assert "secret-input" not in next((task.root / "conversations").glob("*.json")).read_text()
+
+    asyncio.run(run())
+
+
+def test_loopback_agent(tmp_path):
+    async def run():
+        root = tmp_path / "var"
+        task = TaskStore(root).create(title="会话")
+        requests = []
+
+        async def model(request):
+            body = await request.json()
+            requests.append(body)
+            chunk = {"id": "local", "object": "chat.completion.chunk", "model": "mock",
+                     "created": 1, "choices": [{"index": 0, "finish_reason": "stop",
+                     "delta": {"role": "assistant", "content": "已收到"}}]}
+            return web.Response(text=f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n",
+                                content_type="text/event-stream")
+
+        app = web.Application()
+        app.router.add_post("/v1/chat/completions", model)
+        headers = {"Authorization": "Bearer test"}
+        async with TestServer(app) as llm, TestClient(TestServer(server.create_app(root, "test"))) as client:
+            info = await (await client.post("/api/sessions", headers=headers,
+                          json={"taskId": task.id, "role": "period"})).json()
+            url = "/api/sessions/" + info["sessionId"] + "/turn"
+            config = {"baseUrl": str(llm.make_url("/v1")), "modelId": "mock",
+                      "type": "openai_compatible", "authMode": "none", "contextWindow": 65536}
+            for message in ("测试开始", "请继续"):
+                result = await client.post(url, headers=headers, json={"model": config, "text": message})
+                body = await result.text()
+                assert "已收到" in body, body
+            assert len(requests) == 2
+            assert "测试开始" in json.dumps(requests[-1], ensure_ascii=False)
+
+    asyncio.run(run())
