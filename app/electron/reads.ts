@@ -7,6 +7,7 @@
  * these and nothing else.
  */
 
+import type { WorkbookPage } from './ipc/contract.js';
 import { type Binding, type FoundryEnv, runFoundry, runFoundryJson } from './foundry.js';
 
 /** One row of `task-list`. */
@@ -403,13 +404,81 @@ export async function analysisExportPath(
   return found.path;
 }
 
-export async function sourceLocatorPreviewFile(
-  binding: Binding,
-  spec: Record<string, unknown>,
-  env?: FoundryEnv,
-): Promise<string> {
-  const found = await runFoundry(binding, 'source-locator-preview-file', ['--spec', JSON.stringify(spec)], env);
-  return found.trim();
+type WorkbookTarget = {
+  task: string;
+  sha256: string;
+  dataset_id?: string;
+  run_id?: string;
+};
+
+type PageRequest = { sheet?: string; focus_range?: string; start_row?: number; start_col?: number };
+type SheetResult = WorkbookPage & { source_hash: string; prefetched?: Omit<WorkbookPage, 'sheets'>[] };
+
+/** Cache data by immutable content, never permissions. Each open must prove task ownership again. */
+export class WorkbookPreviews {
+  private readonly books = new Map<string, Map<string, WorkbookPage>>();
+  private active?: WorkbookTarget;
+  private revision = 0;
+
+  constructor(private readonly binding: Omit<Binding, 'task' | 'session'>) {}
+
+  private async read(target: WorkbookTarget, request: PageRequest, prefetch: boolean) {
+    const { task, ...source } = target;
+    const result = await runFoundryJson<SheetResult>({ ...this.binding, task }, 'workbook-sheet-preview',
+      ['--spec', JSON.stringify({ ...source, ...request, prefetch })]);
+    if (result.source_hash !== target.sha256 || !Array.isArray(result.sheets)
+        || !result.sheets.includes(result.sheet) || (request.sheet && result.sheet !== request.sheet)) {
+      throw new Error('invalid workbook preview');
+    }
+    const { prefetched, source_hash, ...page } = result;
+    const pages = this.books.get(source_hash) ?? new Map<string, WorkbookPage>();
+    this.books.delete(source_hash);
+    this.books.set(source_hash, pages);
+    if (this.books.size > 4) this.books.delete(this.books.keys().next().value!);
+    for (const peer of prefetched ?? []) {
+      pages.set(peer.sheet, { ...peer, sheets: page.sheets });
+    }
+    // Cache only the first window of each tab. Focused and later pages stay transient.
+    if (!request.focus_range && !request.start_row && !request.start_col) {
+      if (pages.size >= 32) pages.delete(pages.keys().next().value!);
+      pages.set(page.sheet, page);
+    }
+    return page;
+  }
+
+  async open(target: WorkbookTarget, request: PageRequest = {}) {
+    if (!/^[0-9a-f]{64}$/.test(target.sha256)) throw new Error('invalid workbook digest');
+    const revision = ++this.revision;
+    this.active = undefined;
+    const page = await this.read(target, request, !this.books.has(target.sha256));
+    if (this.revision !== revision) throw new Error('superseded preview');
+    this.active = target;
+    return { task: target.task, sha256: target.sha256, page };
+  }
+
+  async page(task: string, sha256: string, request: PageRequest) {
+    const target = this.active;
+    if (!target || target.task !== task || target.sha256 !== sha256 || !request.sheet) {
+      throw new Error('inactive workbook');
+    }
+    if (!request.focus_range && !request.start_row && !request.start_col) {
+      const cached = this.books.get(sha256)?.get(request.sheet);
+      if (cached) return cached;
+    }
+    const page = await this.read(target, request, false);
+    if (this.active !== target) throw new Error('inactive workbook');
+    return page;
+  }
+
+  close() {
+    this.revision++;
+    this.active = undefined;
+  }
+
+  shutdown() {
+    this.close();
+    this.books.clear();
+  }
 }
 
 /** Every extension the store files a deliverable under. */

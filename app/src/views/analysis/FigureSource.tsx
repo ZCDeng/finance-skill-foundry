@@ -1,14 +1,17 @@
-import { useState } from 'react';
+import { useContext, useState } from 'react';
 import { RiFileCopyLine, RiMessage3Line } from '@remixicon/react';
 import { Figure } from '../../components/Figure.js';
 import { Button } from '../../components/ui/button.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../../components/ui/popover.js';
 import { DisclosureSummary } from '../../components/Disclosure.js';
 import { askWith } from '../guide/ask.js';
-import { askAboutFigure, sourceText, type FigureSourceInfo } from './figureSourceInfo.js';
+import { askAboutFigure, sourceText, type FigureSourceInfo, type WorkbookReference } from './figureSourceInfo.js';
 import { PinButton } from './PinButton.js';
 import { useMarkTried, useTechnical } from '../../components/Preferences.js';
 import type { CardDraft } from './dashboardModel.js';
+import { OpenWorkbookSource } from '../Preview.js';
+import { bridge } from '../../bridge.js';
+import { Input } from '../../components/ui/input.js';
 import './FigureSource.css';
 
 /**
@@ -20,6 +23,7 @@ export function FigureSource({ text, info, hang = false, exact = false, pin }: {
   /** The card 钉到看板 puts on the task's board; without one the source card offers no pin. */
   pin?: CardDraft | null;
 }) {
+  const [visible, setVisible] = useState(false);
   const [copied, setCopied] = useState(false);
   const technical = useTechnical();
   const tried = useMarkTried();
@@ -27,7 +31,7 @@ export function FigureSource({ text, info, hang = false, exact = false, pin }: {
   const copy = () => {
     void navigator.clipboard?.writeText(sourceText(info)).then(() => setCopied(true), () => setCopied(false));
   };
-  return <Popover onOpenChange={(open) => { if (open) tried('source'); else setCopied(false); }}>
+  return <Popover open={visible} onOpenChange={(open) => { setVisible(open); if (open) tried('source'); else setCopied(false); }}>
     <PopoverTrigger asChild>
       <button type="button" className="fnd-figure-source" data-stale={info.stale || undefined}
         aria-label={`${info.metric}${info.part} ${info.value}${info.stale ? '（资料已更新，待重算）' : ''}，查看来源`}>
@@ -49,6 +53,7 @@ export function FigureSource({ text, info, hang = false, exact = false, pin }: {
           {info.sources.map(([label, text], index) => <div key={`${label}:${index}`}><dt>{label}</dt><dd>{text}</dd></div>)}
         </dl>
       </section>}
+      <SourceLinks references={info.references ?? []} close={() => setVisible(false)} />
       {info.files.length > 0 && <section aria-label="读取的资料">
         <h4 className="fnd-source-card__heading">读取的资料</h4>
         <ul className="fnd-source-card__files">
@@ -72,4 +77,46 @@ export function FigureSource({ text, info, hang = false, exact = false, pin }: {
       <p className="fnd-source-card__note">问助手只填进对话框，改好再发送。</p>
     </PopoverContent>
   </Popover>;
+}
+
+function SourceLinks({ references, close }: { references: WorkbookReference[]; close(): void }) {
+  const show = useContext(OpenWorkbookSource);
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState('');
+  const open = bridge()?.previewOpen;
+  if (!show || !open || !references.length) return null;
+  async function visit(ref: WorkbookReference) {
+    const { task, sha256, ...target } = ref;
+    setBusy(true);
+    setProblem('');
+    try {
+      const answer = await open!(task, sha256, '.xlsx', target);
+      if (answer.ok) {
+        close();
+        show!(answer.value);
+      } else setProblem(answer.message);
+    } catch {
+      setProblem('无法打开这份工作簿。');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <section aria-label="原表定位">
+    <h4 className="fnd-source-card__heading">原表定位</h4>
+    {references.map((ref) =>
+      <Button key={`${ref.sha256}:${ref.sheet}!${ref.focus_range}`} type="button" variant="ghost" size="sm"
+        disabled={busy} onClick={() => void visit(ref)}>{ref.sheet}!{ref.focus_range}</Button>)}
+    {new Set(references.map((ref) => ref.sha256)).size === 1 &&
+      <form className="flex items-center gap-2" onSubmit={(event) => {
+        event.preventDefault();
+        const text = String(new FormData(event.currentTarget).get('address') ?? '').trim();
+        const split = text.lastIndexOf('!');
+        const sheet = split > 0 ? text.slice(0, split).replace(/^'(.*)'$/, '$1').replaceAll("''", "'") : references[0].sheet;
+        void visit({ ...references[0], sheet, focus_range: text.slice(split + 1) });
+      }}>
+        <Input name="address" aria-label="原表位置" placeholder="工作表!单元格或范围" maxLength={64} required />
+        <Button type="submit" size="sm" variant="outline" disabled={busy}>定位</Button>
+      </form>}
+    {problem && <p role="alert">{problem}</p>}
+  </section>;
 }

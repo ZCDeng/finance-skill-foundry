@@ -248,6 +248,9 @@ async function main() {
       if (child.exitCode === null) child.kill('SIGKILL');
     }
     const problems = [];
+    if ([...seen.values()].some((command) => /dsh-univer-(office|gateway)/.test(command))) {
+      problems.push('the retired workbook gateway started');
+    }
     if (!harness) problems.push('the harness never started from the bundle with a profile');
     const foreign = foreignProcesses([...seen.values()]);
     if (foreign.length) problems.push(`started outside the bundle: ${[...new Set(foreign)].map((command) => command.slice(0, 120)).join(', ')}`);

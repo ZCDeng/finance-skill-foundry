@@ -1,8 +1,4 @@
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import * as path from 'node:path';
-
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mocks = vi.hoisted(() => ({
   handlers: new Map<string, (...args: any[]) => Promise<any>>(),
@@ -11,7 +7,6 @@ const mocks = vi.hoisted(() => ({
   chooser: vi.fn(),
   workspace: vi.fn(),
   reportExport: vi.fn(),
-  previewOpen: vi.fn(),
 }));
 vi.mock('electron', () => ({
   ipcMain: { handle: (name: string, handler: any) => mocks.handlers.set(name, handler) },
@@ -21,6 +16,7 @@ vi.mock('electron', () => ({
 vi.mock('../electron/foundry.js', async (original) => ({
   ...await original<typeof import('../electron/foundry.js')>(),
   runFoundry: mocks.run,
+  runFoundryJson: async (...args: unknown[]) => JSON.parse(await mocks.run(...args)),
 }));
 vi.mock('../electron/harness/workspace.js', () => ({ ensureTaskWorkspace: mocks.workspace }));
 vi.mock('../electron/reports/host.js', () => ({ ReportHost: class { export = mocks.reportExport; } }));
@@ -38,78 +34,18 @@ beforeEach(() => {
   mocks.workspace.mockReturnValue('/workspace/task-a');
   mocks.run.mockResolvedValue('{}');
   mocks.openPath.mockResolvedValue('');
-  mocks.previewOpen.mockResolvedValue({ task, sha256: hash, origin: 'http://127.0.0.1:9081' });
 });
-
-function panes() {
-  return {
-    preview: { open: mocks.previewOpen, close: vi.fn(), place: vi.fn(), running: vi.fn() },
-    window: () => ({ webContents: {} }),
-  } as any;
-}
 
 describe('source-locator dedicated IPC', () => {
   it('rejects path arguments before the CLI runs', async () => {
-    registerIpc({ varRoot: '/store' }, panes());
+    registerIpc({ varRoot: '/store' });
     expect((await invoke(CHANNELS.sourceLocatorOpen, task, { path: '/tmp/secret.xlsx' })).ok).toBe(false);
     expect((await invoke(CHANNELS.sourceLocatorOpen, task, { fact_id: 'fact-a', dataset_id: 'ds' })).ok).toBe(false);
     expect(mocks.run).not.toHaveBeenCalled();
-    expect(mocks.previewOpen).not.toHaveBeenCalled();
   });
 
-  it('opens Univer on digest scratch and never uses preview:open or analysis as the fence', async () => {
-    const scratch = `/store/tasks/${task}/artifacts/preview/${hash}/${hash}.xlsx`;
-    mocks.run.mockImplementation(async (_binding, command) => {
-      if (command === 'open-source-locator') {
-        return JSON.stringify({
-          status: 'ok',
-          locator: {
-            dataset_id: 'b'.repeat(32),
-            source_hash: hash,
-            kind: 'xlsx',
-            sheet: '费用',
-            excel_range: '费用!D18',
-            source_row: 18,
-            preview_available: true,
-          },
-          preview: { available: true, handle: 'd'.repeat(64) },
-        });
-      }
-      if (command === 'source-locator-preview-file') return scratch;
-      if (command === 'deliverable-path') throw new Error('deliverable-path must not run');
-      return '{}';
-    });
-    registerIpc({ varRoot: '/store' }, panes());
-    const result = await invoke(CHANNELS.sourceLocatorOpen, task, { fact_id: 'fact-expense' });
-    expect(result.ok).toBe(true);
-    expect(mocks.run.mock.calls.map((call) => call[1])).toEqual([
-      'open-source-locator',
-      'source-locator-preview-file',
-    ]);
-    expect(mocks.previewOpen).toHaveBeenCalledWith(
-      expect.anything(),
-      expect.objectContaining({
-        task,
-        sha256: hash,
-        file: scratch,
-        allowedRoot: `/store/tasks/${task}/artifacts/preview/${hash}`,
-        label: '费用!D18',
-        highlight: { sheet: '费用', range: 'D18' },
-      }),
-    );
-    const encoded = JSON.stringify(result.value);
-    expect(encoded).not.toContain('/store/');
-    expect(encoded).not.toContain('file://');
-    expect(encoded).not.toContain('analysis/datasets');
-    expect(result.value.status).toBe('ok');
-    expect(result.value.viewer).toBe('univer');
-    expect(result.value.preview.handle).toBe('d'.repeat(64));
-    expect(result.value.origin).toBeUndefined();
-    expect(JSON.stringify(result.value)).not.toContain('127.0.0.1');
-  });
-
-  it('does not open Univer when the locator is unavailable, forbidden, or has no archived page', async () => {
-    registerIpc({ varRoot: '/store' }, panes());
+  it('does not open a workbook when the locator is unavailable, forbidden, or has no archived page', async () => {
+    registerIpc({ varRoot: '/store' });
     mocks.run.mockResolvedValueOnce(JSON.stringify({ status: 'locator_unavailable' }));
     expect(await invoke(CHANNELS.sourceLocatorOpen, task, { run_id: 'run-a', row: 0, column: 'expense' })).toEqual({
       ok: true,
@@ -127,30 +63,12 @@ describe('source-locator dedicated IPC', () => {
     const missing = await invoke(CHANNELS.sourceLocatorOpen, task, { fact_id: 'fact-pdf' });
     expect(missing.value.status).toBe('ok');
     expect(missing.value.preview.available).toBe(false);
-    expect(mocks.previewOpen).not.toHaveBeenCalled();
     expect(mocks.run.mock.calls.some((call) => call[1] === 'deliverable-path')).toBe(false);
     expect(mocks.run.mock.calls.some((call) => call[1] === 'source-locator-preview-file')).toBe(false);
   });
 
-  it('refuses to fence Univer at an analysis dataset path', async () => {
-    mocks.run.mockImplementation(async (_binding, command) => {
-      if (command === 'open-source-locator') {
-        return JSON.stringify({
-          status: 'ok',
-          locator: { source_hash: hash, kind: 'xlsx', preview_available: true, excel_range: '费用!D18' },
-          preview: { available: true, handle: 'd'.repeat(64) },
-        });
-      }
-      return `/store/tasks/${task}/analysis/datasets/ds/source.xlsx`;
-    });
-    registerIpc({ varRoot: '/store' }, panes());
-    const result = await invoke(CHANNELS.sourceLocatorOpen, task, { fact_id: 'fact-expense' });
-    expect(result).toEqual({ ok: false, refused: false, message: 'preview_unavailable' });
-    expect(mocks.previewOpen).not.toHaveBeenCalled();
-  });
-
   it('answers a failing CLI with a fixed code, never its stderr', async () => {
-    registerIpc({ varRoot: '/store' }, panes());
+    registerIpc({ varRoot: '/store' });
     mocks.run.mockRejectedValueOnce(new FoundryFailure('foundry exited 1: cannot read /Users/x/secret.xlsx', 1));
     const failed = await invoke(CHANNELS.sourceLocatorOpen, task, { fact_id: 'fact-expense' });
     expect(failed).toEqual({ ok: false, refused: false, message: 'locator_unavailable' });
@@ -163,84 +81,66 @@ describe('source-locator dedicated IPC', () => {
     expect((await invoke(CHANNELS.sourceLocatorOpen, task, { fact_id: 'fact-expense' })).message).toBe('locator_unavailable');
     expect((await invoke(CHANNELS.sourceLocatorOpen, task, { fact_id: 'bad id/with/path' })).message).toBe('locator_error');
     expect((await invoke(CHANNELS.sourceLocatorOpen, 'not-a-task', { fact_id: 'fact-expense' })).message).toBe('locator_error');
-    expect(mocks.previewOpen).not.toHaveBeenCalled();
   });
 
-  it('maps a preview host that cannot open to preview_unavailable and drops the fence', async () => {
-    const scratch = `/store/tasks/${task}/artifacts/preview/${hash}/${hash}.xlsx`;
-    mocks.run.mockImplementation(async (_binding, command) => command === 'open-source-locator'
-      ? JSON.stringify({ status: 'ok', locator: { source_hash: hash, kind: 'xlsx', preview_available: true }, preview: { available: true, handle: 'd'.repeat(64) } })
-      : scratch);
-    mocks.previewOpen.mockRejectedValueOnce(new FoundryFailure('this build carries no Univer bundle to preview with', null));
-    registerIpc({ varRoot: '/store' }, panes());
-    expect(await invoke(CHANNELS.sourceLocatorOpen, task, { fact_id: 'fact-expense' })).toEqual({
-      ok: false, refused: false, message: 'preview_unavailable',
-    });
-  });
-});
-
-describe('source-locator scratch cleanup', () => {
-  let store: string;
-  const scratchFile = (id: string, digest: string) => path.join(store, 'tasks', id, 'artifacts', 'preview', digest, `${digest}.xlsx`);
-  const write = (file: string) => { mkdirSync(path.dirname(file), { recursive: true }); writeFileSync(file, 'xlsx bytes'); };
-  const located = (digest: string) => JSON.stringify({
-    status: 'ok',
-    locator: { source_hash: digest, kind: 'xlsx', excel_range: '费用!D18', preview_available: true },
-    preview: { available: true, handle: 'd'.repeat(64) },
+  const payload = (digest = hash) => JSON.stringify({
+    source_hash: digest, sheet: '费用', sheets: ['费用', '总表'], cells: [{ display: '20' }],
+    path: '/store/secret.xlsx', prefetched: [{ sheet: '总表', cells: [], file: '/store/secret.xlsx' }],
   });
 
-  beforeEach(() => {
-    store = mkdtempSync(path.join(tmpdir(), 'locator-scratch-'));
-  });
-  afterEach(() => {
-    rmSync(store, { recursive: true, force: true });
-  });
-
-  it('removes the fenced scratch directory on preview close', async () => {
-    const file = scratchFile(task, hash);
-    write(file);
-    mocks.run.mockImplementation(async (_binding, command) => command === 'open-source-locator' ? located(hash) : file);
-    registerIpc({ varRoot: store }, panes());
-    expect((await invoke(CHANNELS.sourceLocatorOpen, task, { fact_id: 'fact-expense' })).ok).toBe(true);
-    expect(existsSync(file)).toBe(true);
-    expect(await invoke(CHANNELS.previewClose)).toEqual({ ok: true, value: { stopped: true } });
-    expect(existsSync(path.dirname(file))).toBe(false);
-    // The task's other artifacts are untouched: only the fenced digest directory went.
-    expect(existsSync(path.join(store, 'tasks', task, 'artifacts', 'preview'))).toBe(true);
-  });
-
-  it('removes the earlier scratch on the next locator open for the same task, and everything at shutdown', async () => {
-    const first = scratchFile(task, hash);
-    const digest = 'e'.repeat(64);
-    const second = scratchFile(task, digest);
-    write(first);
-    write(second);
-    let current = first;
-    mocks.run.mockImplementation(async (_binding, command) => command === 'open-source-locator'
-      ? located(current === first ? hash : digest)
-      : current);
-    const ipc = registerIpc({ varRoot: store }, panes());
-    expect((await invoke(CHANNELS.sourceLocatorOpen, task, { fact_id: 'fact-a' })).ok).toBe(true);
-    current = second;
-    expect((await invoke(CHANNELS.sourceLocatorOpen, task, { fact_id: 'fact-b' })).ok).toBe(true);
-    expect(existsSync(path.dirname(first))).toBe(false);
-    expect(existsSync(second)).toBe(true);
-    ipc.shutdown();
-    expect(existsSync(path.dirname(second))).toBe(false);
-  });
-
-  it('never removes a directory it did not fence', async () => {
-    const file = scratchFile(task, hash);
-    write(file);
-    // The CLI names a file the fence refuses; nothing was fenced, so nothing is removed.
-    const outside = path.join(store, 'tasks', task, 'analysis', 'datasets', 'ds', 'source.xlsx');
-    write(outside);
-    mocks.run.mockImplementation(async (_binding, command) => command === 'open-source-locator' ? located(hash) : outside);
-    const ipc = registerIpc({ varRoot: store }, panes());
-    expect((await invoke(CHANNELS.sourceLocatorOpen, task, { fact_id: 'fact-expense' })).ok).toBe(false);
+  it('reads an authorized sheet without placing a file or opening a native pane', async () => {
+    registerIpc({ varRoot: '/store' });
+    const dataset_id = 'b'.repeat(32);
+    mocks.run.mockResolvedValueOnce(JSON.stringify({ status: 'ok', locator: {
+      dataset_id, source_hash: hash, kind: 'xlsx', excel_range: '费用!D18', preview_available: true,
+      path: '/store/secret.xlsx',
+    } })).mockResolvedValueOnce(payload());
+    const result = await invoke(CHANNELS.sourceLocatorOpen, task, { fact_id: 'fact-a' });
+    expect(result.value).toMatchObject({ task, sha256: hash, viewer: 'workbook', page: { sheet: '费用' } });
+    expect(JSON.stringify(result)).not.toContain('/store');
+    expect(result.value.page.prefetched).toBeUndefined();
+    expect(mocks.run.mock.calls.map((call) => call[1])).toEqual(['open-source-locator', 'workbook-sheet-preview']);
+    expect(JSON.parse(mocks.run.mock.calls[1][2][1])).toMatchObject({ sha256: hash, dataset_id, sheet: '费用', focus_range: 'D18' });
+    const next = await invoke(CHANNELS.previewPage, task, hash, { sheet: '总表' });
+    expect(next.value.sheet).toBe('总表');
+    expect(JSON.stringify(next)).not.toContain('/store');
+    expect((await invoke(CHANNELS.previewPage, 'f'.repeat(32), hash, { sheet: '总表' })).ok).toBe(false);
+    expect((await invoke(CHANNELS.previewPage, task, hash, { sheet: '总表', path: '/tmp/x' })).ok).toBe(false);
     await invoke(CHANNELS.previewClose);
-    ipc.shutdown();
-    expect(existsSync(outside)).toBe(true);
-    expect(existsSync(file)).toBe(true);
+    expect((await invoke(CHANNELS.previewPage, task, hash, { sheet: '总表' })).ok).toBe(false);
+    expect(mocks.run).toHaveBeenCalledTimes(2);
+  });
+
+  it('refuses a forged workbook digest, path or task, and hides CLI errors', async () => {
+    registerIpc({ varRoot: '/store' });
+    for (const args of [[task, '/tmp/x', '.xlsx'], [task, hash, '../x'], ['bad', hash, '.xlsx'],
+      [task, hash, '.xlsx', { run_id: 'r', sheet: '总表', dataset_id: 'ds' }]]) {
+      expect((await invoke(CHANNELS.previewOpen, ...args)).ok).toBe(false);
+    }
+    expect(mocks.run).not.toHaveBeenCalled();
+    mocks.run.mockResolvedValueOnce(payload('f'.repeat(64))).mockRejectedValueOnce(new FoundryRefusal('/tmp/x', 3));
+    expect((await invoke(CHANNELS.previewOpen, task, hash, '.xlsx')).ok).toBe(false);
+    const failure = await invoke(CHANNELS.previewOpen, task, hash, '.xlsx');
+    expect(failure.refused).toBe(true);
+    expect(JSON.stringify(failure)).not.toContain('/tmp/x');
+  });
+
+  it('keeps four LRU digests but reauthorizes every open, even across tasks', async () => {
+    const { shutdown } = registerIpc({ varRoot: '/store' });
+    const calls: boolean[] = [];
+    mocks.run.mockImplementation(async (_binding, _command, args) => {
+      const { sha256, prefetch } = JSON.parse(args[1]);
+      calls.push(prefetch);
+      return payload(sha256);
+    });
+    for (const key of '12341521') {
+      expect((await invoke(CHANNELS.previewOpen, task, key.repeat(64), '.xlsx')).ok).toBe(true);
+    }
+    expect(calls).toEqual([true, true, true, true, false, true, true, false]);
+    const other = 'f'.repeat(32);
+    mocks.run.mockRejectedValueOnce(new FoundryRefusal('outside task', 3));
+    expect((await invoke(CHANNELS.previewOpen, other, '1'.repeat(64), '.xlsx')).ok).toBe(false);
+    expect((await invoke(CHANNELS.previewPage, other, '1'.repeat(64), { sheet: '总表' })).ok).toBe(false);
+    shutdown();
   });
 });

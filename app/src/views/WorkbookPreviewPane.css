@@ -1,0 +1,55 @@
+@layer layout {
+.fnd-shell__body:has(.workbook-bar) { height: 100vh; min-height: 0; overflow: hidden; }
+.fnd-shell .fnd-column:has(> .workbook-preview) {
+  display: flex; flex: 1; min-height: 0; max-width: none; padding: 0; flex-direction: column;
+}
+.workbook-bar { color: var(--color-text-primary); background: var(--color-background-secondary-default); border-color: var(--color-border-divider); }
+.workbook-bar .fnd-title { color: inherit; }
+.workbook-bar :is(.fnd-muted, .fnd-taskbar__sep) { color: var(--color-text-secondary); }
+.workbook-task { min-width: 0; text-overflow: ellipsis; overflow: hidden; }
+.workbook-bar code, .workbook-grid th, .workbook-inspector strong, .workbook-inspector dd,
+.workbook-grid td[data-kind="number"], .workbook-grid td[data-kind="formula"] {
+  font-family: var(--fnd-font-figure);
+  font-variant-numeric: tabular-nums;
+}
+.workbook-bar code { color: var(--color-text-secondary); font-size: var(--fnd-size-label); }
+.workbook-preview, .workbook-preview > [data-slot="tabs"], .workbook-preview [role="tabpanel"] {
+  display: flex; flex: 1; flex-direction: column; gap: 0; min-width: 0; min-height: 0;
+}
+.workbook-preview { padding: 0 16px 8px; background: var(--color-background-primary-default); font-size: var(--fnd-size-small); }
+.workbook-tabs { overflow-x: auto; border-bottom: 1px solid var(--color-border-table); flex: none; }
+.workbook-tabs [role="tablist"] { max-width: 100%; flex-wrap: wrap; gap: 0 16px; }
+.workbook-tabs [data-slot="tabs-indicator"] { visibility: hidden; }
+.workbook-tabs [role="tab"] { white-space: nowrap; padding: 8px 2px; font-size: var(--fnd-size-small); }
+.workbook-tabs [role="tab"][aria-selected="true"] { color: var(--color-accent-text); box-shadow: inset 0 -2px var(--color-accent-text); }
+.workbook-inspector, .workbook-preview footer { display: flex; gap: 8px; align-items: center; padding: 12px 0; }
+.workbook-inspector strong { text-align: center; min-width: 54px; color: var(--color-accent-text); }
+.workbook-inspector dl { display: grid; flex: 1; min-width: 0; grid-template-columns: 1fr 1.6fr 1fr 1fr; margin: 0; }
+.workbook-inspector dl div { border-left: 1px solid var(--color-border-table); min-width: 0; padding: 0 12px; }
+.workbook-inspector dt, .workbook-preview footer span { color: var(--color-text-secondary); font-size: var(--fnd-size-label); }
+.workbook-inspector dd { margin: 2px 0 0; overflow-wrap: anywhere; white-space: pre-wrap; max-height: 4.5em; overflow: auto; }
+.workbook-grid { position: relative; flex: 1; overflow: auto; border: 1px solid var(--color-border-table); border-radius: var(--fnd-radius-mark); }
+.workbook-grid table { width: 100%; border-spacing: 0; border-collapse: separate; table-layout: fixed; }
+.workbook-grid col { width: 142px; }
+.workbook-grid col:first-child { width: 44px; }
+.workbook-grid col:nth-child(2) { width: 204px; }
+.workbook-grid :is(th, td) { border-bottom: 1px solid var(--color-border-table); border-right: 1px solid var(--color-border-table); padding: 0; height: 32px; }
+.workbook-grid th { position: sticky; z-index: 1; color: var(--color-text-secondary); text-align: center; font-weight: 500; background: var(--color-background-secondary-hover); }
+.workbook-grid thead th { top: 0; z-index: 2; }
+.workbook-grid th:first-child { left: 0; }
+.workbook-grid thead th:first-child { z-index: 3; }
+.workbook-grid td:is([data-kind="number"], [data-kind="formula"]) { text-align: right; }
+.workbook-grid td button {
+  display: block; padding: 0 8px; height: 100%; width: 100%; text-align: inherit;
+  appearance: none; border: 0; color: inherit; background: transparent; font: inherit; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.workbook-grid td button:hover { background: var(--color-background-secondary-hover); }
+.workbook-focus {
+  position: absolute; pointer-events: none; border: 2px solid var(--color-accent-text);
+  background: var(--color-background-accent-subtle);
+  box-sizing: border-box;
+}
+.workbook-grid td[data-selected], .workbook-grid td:focus-within { outline: 2px solid var(--color-accent-text); outline-offset: -2px; }
+.workbook-preview footer { flex-wrap: wrap; padding-bottom: 2px; }
+.workbook-preview footer span { margin-right: auto; }
+}

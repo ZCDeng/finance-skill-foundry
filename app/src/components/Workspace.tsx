@@ -342,7 +342,7 @@ export function Workspace({ active, focusConversationRequest = 0, task, tasks, l
         {task ? banner : null}
         <div className="workspace-panes">
           <section className="workspace-conversation" aria-label={guiding ? '使用指南' : '持续对话'} hidden={!guiding && (!task || effective === 'results')}>
-            <div className="workspace-native" ref={slot}>{conversation}</div>
+            <div className="workspace-native" ref={slot} hidden={!active}>{conversation}</div>
           </section>
           <div className="workspace-divider" role="separator" aria-label="调整对话宽度" aria-orientation="vertical"
             tabIndex={0} aria-valuemin={400} aria-valuemax={640} aria-valuenow={chatWidth} hidden={!task || effective !== 'split'}

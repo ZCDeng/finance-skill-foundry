@@ -1061,39 +1061,34 @@ describe('looking at a workbook without leaving the window', () => {
     expect(asked).toEqual([`${BOOK.sha256}.xlsx`]);
   });
 
-  it('names the task, the version and the server in the strip, and closes from there', async () => {
-    // The viewer under the strip is a native view, so a control drawn in the
-    // column would be under it. The strip names the origin because the
-    // operator accepted a server that lives only while the strip does.
+  it('names the task and its digest in the read-only preview strip', async () => {
     const { PreviewBar } = await import('../src/views/Preview.js');
     let closed = 0;
-    const technicalOpen = vi.fn();
     render(
       <PreviewBar
-        preview={{ task: TASK.id, sha256: BOOK.sha256, origin: 'http://127.0.0.1:9081' }}
+        preview={{ task: TASK.id, sha256: BOOK.sha256 }}
         task={TASK}
-        onTechnicalOpenChange={technicalOpen}
         onClose={() => {
           closed += 1;
         }}
       />,
     );
     expect(screen.getByText('2026-08 月度经营分析')).toBeTruthy();
-    expect(screen.getByText(/不落盘/)).toBeTruthy();
+    expect(screen.getByText('只读')).toBeTruthy();
+    expect(screen.getByText(/SHA-256/)).toBeTruthy();
     const technical = screen.getByText('技术信息').closest('details') as HTMLDetailsElement;
     expect(technical.open).toBe(false);
     fireEvent.click(screen.getByText('技术信息'));
     technical.open = true;
     fireEvent(technical, new Event('toggle'));
-    expect(technicalOpen).toHaveBeenLastCalledWith(true);
     expect(within(technical).getByText(TASK.id)).toBeTruthy();
     expect(within(technical).getByText(BOOK.sha256)).toBeTruthy();
-    expect(within(technical).getByText('http://127.0.0.1:9081')).toBeTruthy();
+    expect(screen.queryByText(/127\.0\.0\.1/)).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: /关闭预览/ }));
     expect(closed).toBe(1);
   });
 
-  it('stops the column scrolling under the viewer, as it does under the workbench', async () => {
+  it('allows native views to cover the column when requested', async () => {
     const { Shell } = await import('../src/components/Shell.js');
     const { container } = render(
       <Shell screen="deliverables" onScreen={() => {}} covered>

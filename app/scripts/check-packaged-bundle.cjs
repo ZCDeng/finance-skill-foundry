@@ -7,7 +7,7 @@
 //
 // Every entry below is something a release went out without, or would have gone out
 // without silently: the app starts, and one screen never works.
-const {closeSync, lstatSync, openSync, readdirSync, readSync} = require('node:fs');
+const {closeSync, existsSync, lstatSync, openSync, readdirSync, readSync} = require('node:fs');
 const {join, relative, resolve} = require('node:path');
 const {checkPackagedFont} = require('./check-packaged-font.cjs');
 
@@ -22,13 +22,10 @@ const REQUIRED = [
   'formulator/data_formulator',
   'formulator/_internal/data_formulator/dist/index.html',
   'formulator/_internal/foundry/',
-  // The harness, the period bundle's staged copy, and the Univer preview's three artifacts.
+  // The harness and the period bundle's staged copy.
   'dsh/PIN',
   'dsh/node_modules/@deepseek-ai/dsh/lib/bin.js',
   'dsh/node_modules/finance-skill-foundry-dsh/package.json',
-  'dsh/node_modules/dsh-univer-office/artifacts/gateway.cjs',
-  'dsh/node_modules/dsh-univer-office/artifacts/unit-content-worker.mjs',
-  'dsh/node_modules/dsh-univer-office/artifacts/viewer/index.html',
   // What each harness profile symlinks to.
   'dsh-plugin/package.json',
   // Font licenses beside the fonts (OFL §2): Noto Sans SC twice, Asap Sharp. IBM Plex Mono's is hash-checked by the font check.
@@ -135,6 +132,9 @@ function checkPackagedBundle(appPath) {
   const resources = join(app, 'Contents/Resources');
   const problems = [];
 
+  for (const name of ['dsh-univer-office', '@univerjs', '@univerjs-pro']) {
+    if (existsSync(join(resources, 'dsh/node_modules', name))) problems.push(`obsolete preview dependency: ${name}`);
+  }
   for (const entry of REQUIRED) {
     const wantDir = entry.endsWith('/');
     try {

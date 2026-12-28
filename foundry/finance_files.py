@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import uuid
 from pathlib import Path
 from typing import Any
@@ -167,6 +168,43 @@ class FinanceFiles:
             range_ref=range_ref,
             numeric_parser=archived_numeric_parser(dataset, source.read_bytes()),
         )
+
+    def sheet_preview(self, spec: dict[str, Any]) -> dict[str, Any]:
+        """The desktop names an archived deliverable or an authorized snapshot by digest."""
+        from foundry.workbook_preview import preview_workbook_sheet
+
+        options = {"sheet", "focus_range", "start_row", "start_col", "prefetch"}
+        digest = spec.get("sha256")
+        if (not isinstance(digest, str) or not re.fullmatch(r"[a-f0-9]{64}", digest)
+                or spec.keys() - (options | {"sha256", "dataset_id", "run_id"})):
+            raise FoundryError("invalid workbook request")
+        dataset_id = spec.get("dataset_id")
+        if "run_id" in spec:
+            run = self.analysis.get_run(_assert_id(spec["run_id"]))
+            bound = set(run.get("bindings", {}).values())
+            if self.allowed is not None and not bound <= self.allowed:
+                raise FoundryError("run outside this session context")
+            dataset_id = next((key for key in bound if self.analysis.read_dataset(key)["source_hash"] == digest), None)
+            if not dataset_id:
+                raise FoundryError("workbook outside this run")
+        if dataset_id is not None:
+            dataset, source = self._source_path(str(dataset_id))
+            if dataset["source_hash"] != digest:
+                raise FoundryError("workbook digest mismatch")
+        else:
+            if self.session_id or not any(row["sha256"] == digest and row.get("ext") == ".xlsx"
+                                          for row in self.task.deliverables()):
+                raise FoundryError("no archived workbook for this task")
+            source = self.analysis._inside(self.task.artifact_path(digest, ext=".xlsx"))
+        data = source.read_bytes()
+        if sha256_bytes(data) != digest:
+            raise FoundryError("workbook digest mismatch")
+        page = preview_workbook_sheet(
+            data, sheet_name=spec.get("sheet"), focus_range=spec.get("focus_range"),
+            start_row=spec.get("start_row", 1), start_col=spec.get("start_col", 1),
+            prefetch=spec.get("prefetch") is True,
+        )
+        return {"source_hash": digest, **page}
 
     def health(self, spec: dict[str, Any]) -> dict[str, Any]:
         """Formula health hints for a snapshot filed before import ran them.

@@ -52,6 +52,11 @@ def test_packaged_resources_mirror_canonical_inputs() -> None:
         assert _files(packaged) == _files(canonical), rel
 
 
+def test_desktop_and_wheel_no_longer_install_a_workbook_gateway() -> None:
+    for root in (ROOT, RESOURCE_ROOT):
+        assert "dsh-univer-office" not in (root / "dsh-plugin/package.json").read_text(encoding="utf-8")
+
+
 def test_package_data_globs_ship_every_resource_file() -> None:
     declared = _globbed_files(PACKAGE_ROOT, _package_data_globs())
     on_disk = {f"resources/{Path(rel).as_posix()}" for rel in _files(RESOURCE_ROOT)}

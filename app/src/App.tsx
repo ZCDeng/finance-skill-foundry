@@ -26,7 +26,8 @@ import {
 import { Deliverables, type OpenDeliverable } from './views/Deliverables.js';
 import { TASK_CHANGED_EVENT } from './views/guide/QuickStartChecklist.js';
 import { Overview, type OverviewTarget } from './views/Overview.js';
-import { PreviewBar } from './views/Preview.js';
+import { WorkbookPreviewPane } from './views/WorkbookPreviewPane.js';
+import { OpenWorkbookSource, PreviewBar } from './views/Preview.js';
 import { TaskDetail } from './views/TaskDetail.js';
 import { Tasks } from './views/Tasks.js';
 import { Settings } from './views/Settings.js';
@@ -112,10 +113,9 @@ export function App() {
   const [opened, setOpened] = useState<OpenDeliverable | null>(null);
   /** The window whose workbook is being written, so its button can say so. */
   const [exporting, setExporting] = useState<string | null>(null);
-  /** The workbook on screen in the Univer viewer, and the digest being put up. */
+  /** The workbook on screen, and the digest being put up. */
   const [preview, setPreview] = useState<PreviewSpec | null>(null);
   const [previewing, setPreviewing] = useState<string | null>(null);
-  const [previewTechnicalOpen, setPreviewTechnicalOpen] = useState(false);
   const [locatorPreview, setLocatorPreview] = useState(false);
   const [reading, setReading] = useState<{ sha: string; text: string } | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -225,7 +225,7 @@ export function App() {
   }, []);
   const ownsPreview = useCallback((candidate: PreviewSpec | null) => {
     if (!candidate) return false;
-    if (locatorPreviewRef.current) return screenRef.current === 'analysis';
+    if (locatorPreviewRef.current) return inWorkspaceRef.current && candidate.task === currentRef.current;
     return ownsPreviewTarget(candidate.task, candidate.sha256);
   }, [ownsPreviewTarget]);
 
@@ -414,12 +414,8 @@ export function App() {
     let live = true;
     const revision = ++layoutRevision.current;
     const show = async () => {
-      if (previewTechnicalOpen && ownsPreview(preview)) {
+      if (preview) {
         await api?.paneVisible?.('');
-        return;
-      }
-      if (inWorkspace && locatorPreview && preview) {
-        await api?.paneVisible?.('preview');
         return;
       }
       if (inWorkspace) {
@@ -431,31 +427,17 @@ export function App() {
         if (layout && !layout.ok) { setConversationProblem(layout.message); return; }
         await api?.paneVisible?.('workbench');
       } else {
-        if (!problem && locatorPreview && preview) {
-          await api?.paneVisible?.('preview');
-          return;
-        }
-        const shown = !problem && screen === 'formulator' && formulator ? 'formulator'
-          : !problem && (screen === 'deliverables' || screen === 'tasks') && ownsPreview(preview) ? 'preview' : '';
-        await api?.paneVisible?.(shown);
+        await api?.paneVisible?.(!problem && screen === 'formulator' && formulator ? 'formulator' : '');
       }
     };
     void show().catch((error: unknown) => { if (live) setConversationProblem(error instanceof Error ? error.message : '对话布局暂未就绪，请重试。'); });
     return () => { live = false; };
-  }, [api, inWorkspace, nativeRect, ready, guide, conversationProblem, opening, session, current, screen, problem, formulator, preview, previewTechnicalOpen, locatorPreview, ownsPreview]);
+  }, [api, inWorkspace, nativeRect, ready, guide, conversationProblem, opening, session, current, screen, problem, formulator, preview]);
 
-  /**
-   * Take the preview down, gateway and all.
-   *
-   * The renderer's own state is cleared only once main confirms: the strip
-   * says a server is running, and it must not stop saying so before the
-   * server has stopped.
-   */
   const closePreview = useCallback(() => {
     const request = ++previewRequest.current;
     pendingPreview.current = null;
     setPreviewing(null);
-    setPreviewTechnicalOpen(false);
     if (!api?.previewClose) {
       setPreview(null);
       setLocatorPreview(false);
@@ -477,21 +459,12 @@ export function App() {
     void previewOperation.current;
   }, [api, previewErrorMessage, take]);
 
-  /**
-   * Put one archived workbook up in the viewer.
-   *
-   * Main resolves the digest to a path, fences the gateway to that path's own
-   * directory, and starts it; the renderer only ever names the task and the
-   * digest, which it already has. The import can take seconds, so the button
-   * that asked says so until the answer comes.
-   */
   const openPreview = useCallback(
     (taskId: string, sha: string, ext: string) => {
       if (!api?.previewOpen) return;
       const request = ++previewRequest.current;
       pendingPreview.current = { request, taskId, sha };
       setPreviewing(sha);
-      setPreviewTechnicalOpen(false);
       previewOperation.current = previewOperation.current
         .catch(() => undefined)
         .then(async () => {
@@ -504,7 +477,6 @@ export function App() {
           }
           take(answer, (next) => {
             if (previewRequest.current !== request || !ownsPreviewTarget(taskId, sha)) return;
-            setPreviewTechnicalOpen(false);
             setLocatorPreview(false);
             setPreview(next);
           });
@@ -521,15 +493,13 @@ export function App() {
     [api, ownsPreviewTarget, previewErrorMessage, take],
   );
 
-  /*
-   * The preview lives only while the version it shows is the one on screen.
-   *
-   * That is the operator's second condition (KTD20): the gateway runs while a
-   * preview is open, and "open" means the strip above the viewer is naming
-   * this version on this screen. Leaving the screen, going back to the list,
-   * or opening a different version takes it down rather than leaving a server
-   * up behind a page that no longer mentions it.
-   */
+  const openSource = useCallback((spec: PreviewSpec) => {
+    if (!inWorkspaceRef.current || currentRef.current !== spec.task) return;
+    previewRequest.current++;
+    setLocatorPreview(true);
+    setPreview(spec);
+  }, []);
+
   useEffect(() => {
     const pending = pendingPreview.current;
     if (pending && !ownsPreviewTarget(pending.taskId, pending.sha)) {
@@ -539,7 +509,7 @@ export function App() {
     }
     if (!preview) return;
     if (!ownsPreview(preview)) closePreview();
-  }, [preview, screen, opened, open, ownsPreview, ownsPreviewTarget, closePreview]);
+  }, [preview, screen, current, opened, open, ownsPreview, ownsPreviewTarget, closePreview]);
 
   const launchFormulator = useCallback(() => {
     if (!api?.formulatorLaunch) return;
@@ -1111,6 +1081,7 @@ export function App() {
     }
   };
 
+  const showingPreview = ownsPreview(preview);
   return (
     <Shell
       screen={screen}
@@ -1123,7 +1094,6 @@ export function App() {
       onOpenPalette={() => setPaletteOpen(true)}
       todoCount={overview?.todo_count ?? 0}
       overview={Boolean(api?.overview)}
-      covered={preview !== null && (screen === 'deliverables' || screen === 'tasks' || locatorPreview)}
       strip={
         screen === 'formulator' ? (
           <DataBar
@@ -1134,19 +1104,20 @@ export function App() {
             onLaunch={launchFormulator}
             onStop={stopFormulator}
           />
-        ) : preview && (screen === 'deliverables' || screen === 'tasks' || locatorPreview) ? (
+        ) : showingPreview && preview ? (
           <PreviewBar
             preview={preview}
             task={tasks.find((row) => row.id === preview.task) ?? null}
-            onTechnicalOpenChange={setPreviewTechnicalOpen}
             onClose={closePreview}
           />
         ) : undefined
       }
     >
       {problem && !inWorkspace ? <Refusal message={problem} onDismiss={() => setProblem(null)} /> : null}
-      <div className="workspace-mount" hidden={!inWorkspace}>
-        <Workspace active={inWorkspace} focusConversationRequest={conversationFocus} task={bound} tasks={tasks} guiding={guide}
+      {showingPreview && preview ? <WorkbookPreviewPane key={preview.sha256} preview={preview} /> : null}
+      <div className="workspace-mount" hidden={!inWorkspace || showingPreview}>
+        <OpenWorkbookSource.Provider value={openSource}>
+        <Workspace active={inWorkspace && !showingPreview} focusConversationRequest={conversationFocus} task={bound} tasks={tasks} guiding={guide}
           lifecycleView={taskLifecycleView} onLifecycleView={(view) => {
             if (taskLifecycleViewRef.current === view) return;
             selectionRevision.current += 1;
@@ -1202,25 +1173,14 @@ export function App() {
               onOpenTarget={bound ? (target) => openFromOverview(bound, target as OverviewTarget | Step) : undefined}
               progress={overview?.tasks.find((row) => row.task.id === bound?.id)}
               tour={touring && bound?.id === touring ? { onEnd: endFirstLook } : undefined}
-              onLocatorPreview={api.sourceLocatorOpen ? (spec) => {
-                // The locator answer carries no origin. Where the viewer is
-                // comes from `previewStatus`, as it does for every other preview.
-                void (async () => {
-                  let origin = '';
-                  if (api.previewStatus) {
-                    const status = await api.previewStatus();
-                    if (status.ok) origin = status.value.running?.origin ?? '';
-                  }
-                  setPreview({ ...spec, origin });
-                  setLocatorPreview(true);
-                })();
-              } : undefined} />}
+              onLocatorPreview={api.sourceLocatorOpen ? openSource : undefined} />}
         </Workspace>
+        </OpenWorkbookSource.Provider>
       </div>
       {screen === 'tasks' && open === null ? (
         <Tasks tasks={tasks} busy={creating} onOpen={setOpen} onCreate={createTask} />
       ) : null}
-      {screen === 'tasks' && open !== null && openDetail ? (
+      {!showingPreview && screen === 'tasks' && open !== null && openDetail ? (
         <TaskDetail
           detail={openDetail}
           onBack={() => setOpen(null)}
@@ -1254,7 +1214,7 @@ export function App() {
       ) : null}
       {screen === 'settings' ? <Settings onWorkspace={() => setScreen('analysis')} /> : null}
       {screen === 'formulator' ? <Formulator running={formulator} /> : null}
-      {screen === 'deliverables' ? (
+      {!showingPreview && screen === 'deliverables' ? (
         <Deliverables
           rows={gallery}
           open={opened}

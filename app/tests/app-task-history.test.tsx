@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { Answer, Bridge, TaskDetail, TaskRow } from '../src/bridge.js';
+import type { Answer, Bridge, PreviewSpec, TaskDetail, TaskRow } from '../src/bridge.js';
 import { App } from '../src/App.js';
 
 // Keep task selection, history, document reading and the data strip real.
@@ -11,6 +11,17 @@ const task = (key: string, title: string): TaskRow => ({
   id: key.repeat(32), title, period: null, skill_id: null,
   created_at: '2026-09-06T00:00:00Z', windows: 1,
 });
+const page: PreviewSpec['page'] = {
+  sheets: ['合并利润表', '空表'], sheet: '合并利润表', range: 'A1:B1',
+  sheet_bounds: { min_col: 1, max_col: 2, min_row: 1, max_row: 1 },
+  bounds: { min_col: 1, max_col: 2, min_row: 1, max_row: 1 },
+  focus_bounds: { min_col: 2, max_col: 2, min_row: 1, max_row: 1 },
+  merged_spans: [{ min_col: 1, min_row: 1, col_span: 2, row_span: 1 }], page_rows: 40, page_columns: 12,
+  cells: [{ address: 'A1', row: 1, column: 1, column_letter: 'A', kind: 'formula', display: '20',
+    formula: '=2*10', cached_value: '20', cached_value_available: true, exact: '20.00', merged: true, number_format: 'General' },
+    { address: 'B1', row: 1, column: 2, column_letter: 'B', kind: 'blank', display: '',
+      formula: null, cached_value: null, cached_value_available: false, exact: null, merged: true, number_format: 'General' }],
+};
 const a = task('a', '华东利润');
 const b = task('b', '西南回款');
 const detail = (row: TaskRow): TaskDetail => ({
@@ -120,7 +131,7 @@ describe('task history response ownership', () => {
 
 
   it('ignores a workbook preview that returns after selecting another task', async () => {
-    const latePreview = deferred<Answer<{ task: string; sha256: string; origin: string }>>();
+    const latePreview = deferred<Answer<PreviewSpec>>();
     const workbookDetail = (row: TaskRow): TaskDetail => ({
       ...detail(row),
       deliverables: detail(row).deliverables.map((item) => ({ ...item, ext: '.xlsx' })),
@@ -128,7 +139,7 @@ describe('task history response ownership', () => {
     const taskRead = vi.fn<Bridge['task']>((id) => Promise.resolve(ok(workbookDetail(id === a.id ? a : b))));
     const previewOpen = vi.fn<NonNullable<Bridge['previewOpen']>>((id) => id === a.id
       ? latePreview.promise
-      : Promise.resolve(ok({ task: b.id, sha256: '2'.repeat(64), origin: 'http://127.0.0.1:9002' })));
+      : Promise.resolve(ok({ task: b.id, sha256: '2'.repeat(64), page })));
     const previewClose = vi.fn<NonNullable<Bridge['previewClose']>>(async () => ok({ stopped: true }));
     const api = mount({ task: taskRead, previewOpen, previewClose });
     await openInitialHistory();
@@ -136,7 +147,7 @@ describe('task history response ownership', () => {
     await waitFor(() => expect(previewOpen).toHaveBeenCalledWith(a.id, '1'.repeat(64), '.xlsx'));
 
     await openBHistory();
-    await act(async () => latePreview.resolve(ok({ task: a.id, sha256: '1'.repeat(64), origin: 'http://127.0.0.1:9001' })));
+    await act(async () => latePreview.resolve(ok({ task: a.id, sha256: '1'.repeat(64), page })));
 
     expect(screen.queryByText('表格预览')).toBeNull();
     expect(screen.getByRole('heading', { name: b.title })).toBeTruthy();
@@ -151,21 +162,26 @@ describe('task history response ownership', () => {
     });
     const taskRead = vi.fn<Bridge['task']>((id) => Promise.resolve(ok(workbookDetail(id === a.id ? a : b))));
     const previewOpen = vi.fn<NonNullable<Bridge['previewOpen']>>((id) => id === a.id
-      ? Promise.reject(new Error('preview gateway failed'))
-      : Promise.resolve(ok({ task: b.id, sha256: '2'.repeat(64), origin: 'http://127.0.0.1:9002' })));
+      ? Promise.reject(new Error('preview read failed'))
+      : Promise.resolve(ok({ task: b.id, sha256: '2'.repeat(64), page })));
     const api = mount({ task: taskRead, previewOpen });
     await openInitialHistory();
     fireEvent.click(await screen.findByRole('button', { name: '预览第 1 版交付物' }));
-    expect(await screen.findAllByText('preview gateway failed')).not.toHaveLength(0);
+    expect(await screen.findAllByText('preview read failed')).not.toHaveLength(0);
 
     await openBHistory();
     fireEvent.click(await screen.findByRole('button', { name: '预览第 1 版交付物' }));
 
     expect(await screen.findByText('表格预览')).toBeTruthy();
-    expect(screen.getByRole('heading', { name: '西南回款' })).toBeTruthy();
-    expect(screen.queryAllByText('preview gateway failed')).toHaveLength(0);
+    expect(screen.getByRole('table', { name: '合并利润表' })).toBeTruthy();
+    expect(screen.getAllByRole('tab')).toHaveLength(2);
+    expect(screen.getByRole('cell').getAttribute('colspan')).toBe('2');
+    expect(screen.getByRole('cell').hasAttribute('data-highlighted')).toBe(true);
+    expect(screen.getByText('=2*10')).toBeTruthy();
+    expect(screen.getByText('20.00')).toBeTruthy();
+    expect(screen.queryAllByText('preview read failed')).toHaveLength(0);
     expect(previewOpen).toHaveBeenCalledWith(b.id, '2'.repeat(64), '.xlsx');
-    expect(vi.mocked(api.paneVisible!).mock.calls.map(([value]) => value)).toContain('preview');
+    expect(vi.mocked(api.paneVisible!).mock.calls.map(([value]) => value)).not.toContain('preview');
   });
 
   it('keeps B document visible when the document read started on A arrives late', async () => {
