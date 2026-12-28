@@ -1,0 +1,165 @@
+import { useEffect, useRef, useState, type RefObject } from 'react';
+import { RiArrowUpLine, RiAttachment2, RiCloseLine, RiSlashCommands2, RiStopFill } from '@remixicon/react';
+import { bridge } from '../../bridge.js';
+import { ComposerLoader } from '../../components/boardui/application/composer-loader.js';
+import { Popover } from '../../components/boardui/base/popover/popover.js';
+import { Button } from '../../components/ui/button.js';
+import { object, type ConversationHistory, type DraftReference, type Shortcut } from './conversation.js';
+
+function ShortcutMenu({items, filter, anchor, close}: {
+  items: Shortcut[]; filter: string; anchor: RefObject<HTMLTextAreaElement | null>; close: (item?: Shortcut) => void;
+}) {
+  const [query, setQuery] = useState(filter);
+  const [cursor, setCursor] = useState(0);
+  const options = items.filter(item => [item.label, item.section, item.id, ...item.keywords, item.prompt]
+    .some(word => word.toLowerCase().includes(query.trim().toLowerCase())));
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => { list.current?.children[cursor]?.scrollIntoView({block: 'nearest'}); }, [cursor]);
+  return <Popover triggerRef={anchor} isOpen placement="top start" aria-label="快捷指令"
+    dialogClassName="fa-chat-menu" onOpenChange={open => { if (!open) close(); }}>
+    <input type="search" autoFocus aria-label="筛选快捷指令" placeholder="搜索快捷指令" value={query}
+      aria-controls="fa-chat-shortcuts" aria-activedescendant={options[cursor] ? 'fa-choice-' + cursor : undefined}
+      onChange={event => {setQuery(event.target.value); setCursor(0);}}
+      onKeyDown={event => {
+        if (event.nativeEvent.isComposing) return;
+        if (event.key === 'Enter' && options[cursor]) {event.preventDefault(); close(options[cursor]);}
+        if (options.length && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+          event.preventDefault();
+          setCursor((cursor + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length);
+        }
+      }}/>
+    <div ref={list} role="listbox" aria-label="财务指令" id="fa-chat-shortcuts">
+      {options.map((item, i) => <button key={item.id} type="button" role="option" aria-selected={cursor === i}
+        id={'fa-choice-' + i} onClick={() => close(item)}>
+        {item.label}<small>{item.section}</small>
+      </button>)}
+    </div>
+    {!options.length && <small>没有匹配的指令</small>}
+  </Popover>;
+}
+
+type Props = {
+  history: ConversationHistory;
+  busy: boolean;
+  onSend: (text: string) => Promise<boolean>;
+  onStop: () => void;
+};
+
+export function ConversationComposer({history, busy, onSend, onStop}: Props) {
+  const {running, pending, taskId, shortcuts, draftReference} = history;
+  const [text, setText] = useState(history.draft ?? '');
+  const [reference, setReference] = useState<DraftReference | undefined>(draftReference);
+  const [menu, setMenu] = useState<{start: number; end: number; filter: string}>();
+  const [loading, setLoading] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [error, setError] = useState('');
+  const box = useRef<HTMLTextAreaElement>(null);
+  const disabled = busy || pending > 0 || loading;
+
+  async function attach(files: File[]) {
+    if (disabled) return;
+    setError('');
+    setNotice('');
+    if (files.some(file => !/\.(xlsx|docx|pdf|csv)$/i.test(file.name))) {
+      setError('仅支持 .xlsx、.csv、.pdf 和 .docx 文件。');
+      return;
+    }
+    setLoading(true);
+    try {
+      const result = await bridge()?.agentAttach?.(taskId, files);
+      if (!result?.ok) setError(result?.message || '无法添加附件。');
+      else if (Array.isArray(result.value) ? result.value.length > 0 : !(object(result.value) && result.value.cancelled))
+        setNotice(files.length ? '已归档 · ' + files.map(file => file.name).join('、') : '附件已归档到当前任务');
+    } catch {
+      setError('附件归档失败，请重试。');
+    } finally { setLoading(false); }
+  }
+
+  async function bindDraft() {
+    setError('');
+    if (draftReference) {setReference(draftReference); return;}
+    setLoading(true);
+    try {
+      const result = await bridge()?.analysisState?.(taskId);
+      const drafts = result?.ok && result.value.task_id === taskId ? result.value.drafts : [];
+      const last = drafts.at(-1);
+      if (last) setReference({draftId: last.id, revision: drafts.length});
+      else setError('当前任务没有可引用的文稿修订。');
+    } catch {
+      setError('暂时无法读取文稿修订。');
+    } finally { setLoading(false); }
+  }
+
+  function update(value: string, end: number) {
+    setText(value);
+    const before = value.slice(0, end);
+    if (before.endsWith('§')) {
+      setText(before.slice(0, -1) + value.slice(end));
+      void bindDraft();
+      return;
+    }
+    const match = before.match(/(?:^|\s)\/([^\s/]*)$/);
+    setMenu(match ? {start: end - match[1].length - 1, end, filter: match[1]} : undefined);
+  }
+  function close(item?: Shortcut) {
+    if (menu && item) {
+      setText(text.slice(0, menu.start) + item.prompt + text.slice(menu.end));
+      const next = menu.start + item.prompt.length;
+      requestAnimationFrame(() => box.current?.setSelectionRange(next, next));
+    }
+    setMenu(undefined);
+    box.current?.focus();
+  }
+  async function send() {
+    if (!text.trim() || disabled || menu) return;
+    const prefix = reference ? `基于修订 ${reference.revision}（${reference.draftId}）\n` : '';
+    if (await onSend(prefix + text.trim())) {
+      setText('');
+      setReference(undefined);
+      setError('');
+      setNotice(running ? '已补充说明' : '');
+      box.current?.focus();
+    }
+  }
+
+  return <div className="fa-chat-composer" onDragOver={event => event.preventDefault()}
+    onDrop={event => {
+      event.preventDefault();
+      if (event.dataTransfer.files.length) void attach(Array.from(event.dataTransfer.files));
+    }}>
+    {error && <p role="alert">{error}</p>}
+    {notice && <small role="status">{notice}</small>}
+    <ComposerLoader active={running} radius={16}>
+      <div className="fa-chat-input">
+        {reference && <Button type="button" size="chip" variant="outline" aria-label="移除修订引用"
+          disabled={disabled} onClick={() => setReference(undefined)}>基于修订 {reference.revision}<RiCloseLine size={14}/></Button>}
+        <textarea ref={box} aria-label="消息" rows={3} disabled={pending > 0} readOnly={busy || loading}
+          placeholder={pending ? '请先回答上面的问题' : running ? '补充说明，让助手调整方向' : '输入消息，/ 选择指令，§ 引用文稿'}
+          value={text} onChange={event => update(event.target.value, event.target.selectionStart)}
+          onKeyDown={event => {
+            if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229 || event.shiftKey) return;
+            event.preventDefault();
+            void send();
+          }}/>
+        {menu && <ShortcutMenu items={shortcuts} filter={menu.filter} anchor={box} close={close}/>}
+        <div className="fa-chat-actions">
+          <Button type="button" variant="ghost" size="icon" aria-label="添加附件" title="添加附件" disabled={disabled}
+            onClick={() => void attach([])}><RiAttachment2 size={18}/></Button>
+          <Button type="button" variant="ghost" size="icon" title="快捷指令" aria-label="快捷指令" disabled={disabled}
+            onClick={() => setMenu({start: box.current!.selectionStart, end: box.current!.selectionEnd, filter: ''})}>
+            <RiSlashCommands2 size={18}/>
+          </Button>
+          <Button type="button" variant="ghost" size="icon" title="引用文稿修订" aria-label="引用文稿修订" disabled={disabled}
+            onClick={() => void bindDraft()}>§</Button>
+          <span/>
+          {running && <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onStop}>
+            <RiStopFill size={14}/>停止</Button>}
+          <Button type="button" size={running ? 'sm' : 'icon'} disabled={disabled || !text.trim()}
+            aria-label={running ? '补充' : '发送'} onClick={() => void send()}>
+            {running ? '补充' : <RiArrowUpLine size={18}/>}
+          </Button>
+        </div>
+      </div>
+    </ComposerLoader>
+  </div>;
+}
