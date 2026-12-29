@@ -209,7 +209,7 @@ describe('总览 reads the current task\'s own results', () => {
     select: { match: { entity, metric_key: 'collection_gap', scenario: '本期' }, column: 'value' } });
   const riskLine = { key: 'risk', label: '风险', text: '大连风险最高。', parts: [{ text: '大连风险最高。' }] };
   function mountReads(cards: object[] | null, preferences: Partial<Preferences> = {}, line: object = riskLine, statePatch: Partial<AnalysisState> = {}) {
-    let saved: Preferences = { technical: false, brief_open: true, start: 'overview', accent: 'blue', samples_read: [], skipped_steps: {}, people: [], current_person: '', tried: [], tips_open: true, ...preferences };
+    let saved: Preferences = { technical: false, brief_open: true, start: 'overview', accent: 'blue', samples_read: [], skipped_steps: {}, people: [], current_person: '', tried: [], tips_open: true, legacy_tools: false, ...preferences };
     const preferencesSet = vi.fn(async (patch: Partial<Preferences>) => ok(saved = { ...saved, ...patch }));
     const state = { task_id: august.id, datasets: [{ id: 'd'.repeat(32), name: '套表' }], analyses: [], runs: [run], drafts: [], methods: [], ...statePatch };
     (globalThis as unknown as { foundry: Partial<Bridge> }).foundry = {
@@ -327,7 +327,9 @@ describe('总览 in the app', () => {
   it('opens on 总览, the main card\'s to-dos counted in its heading and not on the tab, and 去处理 lands on that task', async () => {
     mount();
     await screen.findByRole('heading', { name: '等你处理（2）' });
-    expect(screen.getByRole('button', { name: '总览' }).getAttribute('aria-current')).toBe('page');
+    const overviewBtn = screen.getByRole('button', { name: '总览' });
+    expect(overviewBtn.getAttribute('aria-current')).toBe('page');
+    expect(overviewBtn.querySelector('[aria-hidden="true"]')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: '去处理：期间未确认' }));
     await screen.findByText('本地成果：华东 8 月月结');
     expect(screen.getByRole('button', { name: '工作区' }).getAttribute('aria-current')).toBe('page');
@@ -450,7 +452,7 @@ describe('总览 in the app', () => {
   });
 
   it('opens on the workspace when 设置 says so, and ⌘, opens 设置 from there', async () => {
-    const preferences: Preferences = { technical: false, brief_open: true, start: 'workspace', accent: 'blue', samples_read: [], skipped_steps: {}, people: [], current_person: '', tried: [], tips_open: true };
+    const preferences: Preferences = { technical: false, brief_open: true, start: 'workspace', accent: 'blue', samples_read: [], skipped_steps: {}, people: [], current_person: '', tried: [], tips_open: true, legacy_tools: false };
     const api = {
       tasks: vi.fn(async () => ok([july, august])),
       task: vi.fn(async (id: string) => ok({ task: id === august.id ? august : july, windows: [], deliverables: [], sessions: [] })),

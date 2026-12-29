@@ -25,9 +25,11 @@ export function stepWords(target: string | undefined): string | null {
 }
 
 export function TaskName({ task }: { task: TaskRow }) {
+  const periodText = task.period ? formatPeriod(task.period) : '';
+  const showPeriod = Boolean(periodText) && !task.title.includes(periodText);
   return <>
     <span className="fnd-overview__task-title">{task.title}</span>
-    {task.period ? <span className="fnd-muted"> · <span className="fnd-period">{formatPeriod(task.period)}</span></span> : null}
+    {showPeriod ? <span className="fnd-muted"> · <span className="fnd-period">{periodText}</span></span> : null}
     {task.sample && !task.title.startsWith('示例') ? <span className="fnd-overview__tag">示例</span> : null}
   </>;
 }
@@ -41,12 +43,24 @@ export function Cockpit({ row, rows, states, onPick, onOpen, onOpenStep, childre
 }) {
   const id = useId();
   const { task } = row;
+  const primaryTodo = row.todo.find((item) => item.target);
+  const nextIncompleteStep = states ? STEPS.find(({ step }) => states[step] !== 'done' && states[step] !== 'skipped')?.step : undefined;
+  const continueWork = () => {
+    if (primaryTodo?.target) onOpen(task, primaryTodo.target);
+    else if (nextIncompleteStep) onOpenStep(task, nextIncompleteStep);
+    else onOpen(task, 'dashboard');
+  };
   return <section className="fnd-cockpit fnd-fold-inset" aria-labelledby={`${id}-task`}>
     <header className="fnd-cockpit__head">
       <div className="fnd-cockpit__name">
         <div className="fnd-cockpit__title-row">
-          <h2 id={`${id}-task`} className="fnd-cockpit__title"><TaskName task={task} /></h2>
-          <span className="fnd-cockpit__badge"><RiFolderOpenLine size={13} aria-hidden="true" />当前任务</span>
+          <div className="fnd-cockpit__title-group">
+            <h2 id={`${id}-task`} className="fnd-cockpit__title"><TaskName task={task} /></h2>
+            <span className="fnd-cockpit__badge"><RiFolderOpenLine size={13} aria-hidden="true" />当前任务</span>
+          </div>
+          <Button type="button" size="sm" onClick={continueWork}>
+            继续处理<RiArrowRightLine size={14} aria-hidden="true" />
+          </Button>
         </div>
         <p className="fnd-cockpit__status">
           <span>{row.building ? '参考结果正在生成' : row.error ? `读取失败：${row.error}` : row.headline?.text ?? ''}</span>

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { RiCheckboxBlankCircleLine, RiCheckboxCircleLine, RiErrorWarningLine, RiProhibitedLine, RiRefreshLine } from '@remixicon/react';
 import { bridge, type Answer } from '../../bridge.js';
+import { Meter } from '../../components/boardui/base/meter/meter.js';
 import { Button } from '../../components/ui/button.js';
 import { ControlsPanel } from './ControlsPanel.js';
 import { HelpLink } from '../guide/GuideHub.js';
@@ -82,6 +83,7 @@ export function MonthCloseControlCenter({ taskId, refreshKey, busy, onOpen }: {
   };
   const blocks = status?.blocks.map((block, index) => ({ block, number: index + 1 })) ?? [];
   const holding = status && ['not_ready', 'needs_review'].includes(status.headline.state);
+  const firstBlockingTarget = blocks.flatMap(({ block }) => block.items).find((item) => item.blocking && item.target)?.target;
 
   if (!bridge()?.financeCall) return <p className="analysis-note">此版本暂不支持月结控制中心。</p>;
   return (
@@ -102,7 +104,10 @@ export function MonthCloseControlCenter({ taskId, refreshKey, busy, onOpen }: {
       {loading && !status ? <Loading label="正在检查月结状态…"><SkeletonCards cards={4} headline={false} /></Loading> : null}
       {error ? <p role="alert" className="analysis-message analysis-message--error">{error}</p> : null}
       {status && !['ready_for_review', 'archived'].includes(status.headline.state) && status.blocking.length
-        ? <p className="analysis-note">下一步：{status.blocking[0]}</p> : null}
+        ? <div className="analysis-close-next">
+          <p className="analysis-note">下一步：{status.blocking[0]}</p>
+          {firstBlockingTarget ? <Button variant="outline" size="sm" type="button" onClick={() => open(firstBlockingTarget)}>立即前往</Button> : null}
+        </div> : null}
       {blocks.some(({ block }) => block.state === 'blocked' || block.state === 'attention') ? <ol className="analysis-close-blocks">
         {blocks.filter(({ block }) => block.state === 'blocked' || block.state === 'attention')
           .map(({ block, number }) => <OpenBlock key={block.key} block={block} number={number} onOpen={open} />)}
@@ -212,7 +217,19 @@ function Conclusion({ conclusion }: { conclusion: CloseConclusion }) {
       {/* How the conclusion is reached is the guide's to say; the page keeps the conclusion and its reasons. */}
       <HelpLink article="page-close" label="套表可用结论怎么得出" />
     </div>
-    {basis && Object.values(basis).some((count) => count > 0) ? <p className="analysis-note">依据：你确认的 {basis.confirmed} 条控制，相符 {basis.passed} 条，已接受差异 {basis.waived} 条，仍挡住月结 {basis.open} 条。</p> : null}
+    {basis && Object.values(basis).some((count) => count > 0) ? <>
+      <p className="analysis-note">依据：你确认的 {basis.confirmed} 条控制，相符 {basis.passed} 条，已接受差异 {basis.waived} 条，仍挡住月结 {basis.open} 条。</p>
+      {basis.confirmed > 0 ? <Meter
+        label="已核对控制"
+        value={Math.min(basis.confirmed, basis.passed + basis.waived)}
+        maxValue={basis.confirmed}
+        valueLabel={`${basis.passed + basis.waived} / ${basis.confirmed} 条`}
+        variant="dashes"
+        size="sm"
+        tone={basis.open === 0 ? 'success' : 'warning'}
+        className="analysis-close-meter"
+      /> : null}
+    </> : null}
     {reasons.length ? <ul className="analysis-close-conclusion-reasons">
       {reasons.slice(0, shown).map((reason, index) => <li key={index}>{reason.text}</li>)}
     </ul> : null}

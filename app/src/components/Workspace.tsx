@@ -58,6 +58,8 @@ interface Props {
   onMethods(): void;
   onData(): void;
   onHistory(): void;
+  /** Show legacy entries (数据台 and 任务记录与旧版流程) in the task drawer footer. */
+  showLegacyTools?: boolean;
   onRename?(id: string, title: string): Promise<void>;
   onArchive?(id: string): Promise<void>;
   onTrash?(id: string): Promise<void>;
@@ -87,15 +89,15 @@ const lifecycleLabels: Record<TaskLifecycleFilter, string> = {
   all: '全部',
 };
 
-export function Workspace({ active, focusConversationRequest = 0, task, tasks, lifecycleView, onLifecycleView, onPick, onNew, onMethods, onData, onHistory, onRename, onArchive, onTrash, onRestore, onPurge, onEmpty, conversation, banner, guiding = false, children }: Props) {
-  const [sidebar, setSidebar] = useState(() => mediaMatches('(min-width: 1360px)'));
-  const [wide, setWide] = useState(() => mediaMatches('(min-width: 1360px)'));
+export function Workspace({ active, focusConversationRequest = 0, task, tasks, lifecycleView, onLifecycleView, onPick, onNew, onMethods, onData, onHistory, showLegacyTools = false, onRename, onArchive, onTrash, onRestore, onPurge, onEmpty, conversation, banner, guiding = false, children }: Props) {
+  const [sidebar, setSidebar] = useState(() => mediaMatches('(min-width: 1680px)'));
+  const [wide, setWide] = useState(() => mediaMatches('(min-width: 1680px)'));
   const [narrow, setNarrow] = useState(() => mediaMatches('(max-width: 1100px)'));
   const [query, setQuery] = useState('');
   const [focusByTask, setFocusByTask] = useState<Record<string, Focus>>({});
   const focus = focusByTask[task?.id ?? ''] ?? 'split';
   const setFocus = (value: Focus) => setFocusByTask((held) => ({ ...held, [task?.id ?? '']: value }));
-  const [chatWidth, setChatWidth] = useState(420);
+  const [chatWidth, setChatWidth] = useState(380);
   const [toolsOpen, setToolsOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [renaming, setRenaming] = useState(false);
@@ -129,7 +131,7 @@ export function Workspace({ active, focusConversationRequest = 0, task, tasks, l
 
   useEffect(() => {
     if (typeof window.matchMedia !== 'function') return;
-    const large = window.matchMedia('(min-width: 1360px)');
+    const large = window.matchMedia('(min-width: 1680px)');
     const small = window.matchMedia('(max-width: 1100px)');
     const resize = () => { setWide(large.matches); setNarrow(small.matches); if (!large.matches) setSidebar(false); };
     large.addEventListener('change', resize); small.addEventListener('change', resize);
@@ -221,7 +223,7 @@ export function Workspace({ active, focusConversationRequest = 0, task, tasks, l
     }
   };
   const emptyable = lifecycleView === 'archived' || lifecycleView === 'trashed' ? lifecycleView : null;
-  const resized = (value: number) => setChatWidth(Math.min(640, Math.max(400, value)));
+  const resized = (value: number) => setChatWidth(Math.min(640, Math.max(360, value)));
   const saveTitle = async () => {
     if (!task || !onRename || savingTitle || !title.trim()) return;
     const id = task.id;
@@ -265,8 +267,10 @@ export function Workspace({ active, focusConversationRequest = 0, task, tasks, l
         </div>
         <nav className="workspace-sidebar-footer" aria-label="更多工具">
           <button className="workspace-library" onClick={() => { openMethods(); if (!wide) closeSidebar(); }}><RiBookOpenLine size={16} aria-hidden="true" />方法库</button>
-          <button className="workspace-library" onClick={() => { onData(); if (!wide) closeSidebar(); }}><RiTable2 size={16} aria-hidden="true" />数据台</button>
-          <button className="workspace-library" onClick={() => { onHistory(); if (!wide) closeSidebar(); }}><RiHistoryLine size={16} aria-hidden="true" />任务记录与旧版流程</button>
+          {showLegacyTools ? <>
+            <button className="workspace-library" onClick={() => { onData(); if (!wide) closeSidebar(); }}><RiTable2 size={16} aria-hidden="true" />数据台</button>
+            <button className="workspace-library" onClick={() => { onHistory(); if (!wide) closeSidebar(); }}><RiHistoryLine size={16} aria-hidden="true" />任务记录与旧版流程</button>
+          </> : null}
         </nav>
       </aside>
       <section className="workspace-main" aria-label="任务工作区" inert={overlay ? true : undefined}>
@@ -285,9 +289,9 @@ export function Workspace({ active, focusConversationRequest = 0, task, tasks, l
             onClick={() => { setTitle(task.title); setTitleError(''); setRenaming(true); }}>{task.title}</button> : task?.title ?? '开始一项分析'}</h1>}
           {task?.period && !renaming ? <span className="fnd-period">{formatPeriod(task.period)}</span> : null}</div>
           {task ? <div className="workspace-focus" role="group" aria-label="工作区布局">
-            <Button size="icon" variant="ghost" hidden={narrow} aria-label="同时查看" title="同时查看" aria-pressed={effective === 'split'} onClick={() => setFocus(narrow ? 'conversation' : 'split')}><RiLayoutColumnLine size={17} aria-hidden="true" /></Button>
-            <Button size="icon" variant="ghost" aria-label="对话专注" title="对话专注" aria-pressed={effective === 'conversation'} onClick={() => setFocus('conversation')}><RiMessage3Line size={17} aria-hidden="true" /></Button>
-            <Button size="icon" variant="ghost" aria-label="成果专注" title="成果专注" aria-pressed={effective === 'results'} onClick={() => setFocus('results')}><RiFolderOpenLine size={17} aria-hidden="true" /></Button>
+            <Button size="sm" variant="ghost" hidden={narrow} aria-label="同时查看" title="同时查看" aria-pressed={effective === 'split'} onClick={() => setFocus(narrow ? 'conversation' : 'split')}><RiLayoutColumnLine size={16} aria-hidden="true" /><span className="workspace-focus__label">双栏</span></Button>
+            <Button size="sm" variant="ghost" aria-label="对话专注" title="对话专注" aria-pressed={effective === 'conversation'} onClick={() => setFocus('conversation')}><RiMessage3Line size={16} aria-hidden="true" /><span className="workspace-focus__label">对话</span></Button>
+            <Button size="sm" variant="ghost" aria-label="成果专注" title="成果专注" aria-pressed={effective === 'results'} onClick={() => setFocus('results')}><RiFolderOpenLine size={16} aria-hidden="true" /><span className="workspace-focus__label">成果</span></Button>
           </div> : null}
           {task ? <DropdownMenu open={toolsOpen} onOpenChange={setToolsOpen}>
             <DropdownMenuTrigger asChild>
@@ -318,11 +322,11 @@ export function Workspace({ active, focusConversationRequest = 0, task, tasks, l
         <div className="workspace-panes">
           <section className="workspace-results fnd-hang fnd-scroll-fade" ref={canvas} aria-label="分析成果" hidden={Boolean(task) && effective === 'conversation'}>{children}</section>
           <div className="workspace-divider" role="separator" aria-label="调整对话宽度" aria-orientation="vertical"
-            tabIndex={0} aria-valuemin={400} aria-valuemax={640} aria-valuenow={chatWidth} hidden={!task || effective !== 'split'}
+            tabIndex={0} aria-valuemin={360} aria-valuemax={640} aria-valuenow={chatWidth} hidden={!task || effective !== 'split'}
             onKeyDown={(event) => {
               if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-              event.preventDefault(); resized(event.key === 'Home' ? 400 : event.key === 'End' ? 640 : chatWidth + (event.key === 'ArrowRight' ? -20 : 20));
-            }} onDoubleClick={() => resized(420)}
+              event.preventDefault(); resized(event.key === 'Home' ? 360 : event.key === 'End' ? 640 : chatWidth + (event.key === 'ArrowRight' ? -20 : 20));
+            }} onDoubleClick={() => resized(380)}
             onPointerDown={(event) => { drag.current = { x: event.clientX, width: chatWidth }; event.currentTarget.setPointerCapture(event.pointerId); setDragging(true); }}
             onPointerMove={(event) => { if (drag.current) resized(drag.current.width - event.clientX + drag.current.x); }}
             onPointerUp={() => { drag.current = null; setDragging(false); }}

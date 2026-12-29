@@ -34,6 +34,7 @@ export interface FoundryCommandPaletteProps {
   canOverview: boolean;
   canSettings: boolean;
   canSample: boolean;
+  showLegacyTools?: boolean;
   onScreen(screen: Screen): void;
   onPickTask(id: string): void;
   onNewTask(): void;
@@ -64,6 +65,7 @@ export function FoundryCommandPalette({
   canOverview,
   canSettings,
   canSample,
+  showLegacyTools = false,
   onScreen,
   onPickTask,
   onNewTask,
@@ -115,22 +117,24 @@ export function FoundryCommandPalette({
         >
           成果库
         </CommandPaletteItem>
-        <CommandPaletteItem
-          id="nav:formulator"
-          icon={RiTable2}
-          description="打开 Data Formulator 可视化数据台"
-          onAction={() => onScreen('formulator')}
-        >
-          数据台
-        </CommandPaletteItem>
-        <CommandPaletteItem
-          id="nav:tasks"
-          icon={RiHistoryLine}
-          description="按历史记录与旧版流程查看所有任务"
-          onAction={() => onScreen('tasks')}
-        >
-          任务记录
-        </CommandPaletteItem>
+        {showLegacyTools ? <>
+          <CommandPaletteItem
+            id="nav:formulator"
+            icon={RiTable2}
+            description="打开 Data Formulator 可视化数据台"
+            onAction={() => onScreen('formulator')}
+          >
+            数据台
+          </CommandPaletteItem>
+          <CommandPaletteItem
+            id="nav:tasks"
+            icon={RiHistoryLine}
+            description="按历史记录与旧版流程查看所有任务"
+            onAction={() => onScreen('tasks')}
+          >
+            任务记录
+          </CommandPaletteItem>
+        </> : null}
         {onGuide ? (
           <CommandPaletteItem
             id="nav:guide"

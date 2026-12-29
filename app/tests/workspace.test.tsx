@@ -74,14 +74,16 @@ describe('one task workspace', () => {
     fireEvent.keyDown(separator, { key: 'ArrowLeft' });
     expect(Number(separator.getAttribute('aria-valuenow'))).toBe(before);
     fireEvent.keyDown(separator, { key: 'Home' });
-    expect(separator.getAttribute('aria-valuenow')).toBe('400');
+    expect(separator.getAttribute('aria-valuenow')).toBe('360');
   });
 
-  it('keeps methods, data tools and task history reachable', () => {
-    render(<Workspace {...props} />);
+  it('keeps methods reachable by default, and exposes data tools and task history when legacy tools are enabled', () => {
+    const { rerender } = render(<Workspace {...props} />);
     fireEvent.click(screen.getByRole('button', { name: '展开任务列表' }));
     fireEvent.click(screen.getByRole('button', { name: '方法库' }));
     expect(props.onMethods).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('button', { name: '数据台' })).toBeNull();
+    rerender(<Workspace {...props} showLegacyTools />);
     fireEvent.click(screen.getByRole('button', { name: '展开任务列表' }));
     fireEvent.click(screen.getByRole('button', { name: '数据台' }));
     expect(props.onData).toHaveBeenCalledOnce();
@@ -122,13 +124,15 @@ describe('one task workspace', () => {
   });
 
   it('renders the task drawer as a titled navigation surface with a separate library footer', () => {
-    render(<Workspace {...props} />);
+    const { rerender } = render(<Workspace {...props} />);
     fireEvent.click(screen.getByRole('button', { name: '展开任务列表' }));
     const sidebar = screen.getByRole('dialog', { name: '财务任务' });
     expect(screen.getByRole('heading', { name: '任务' })).toBeTruthy();
     expect(sidebar.querySelector('.workspace-search input')).toBe(screen.getByRole('searchbox', { name: '搜索任务' }));
     const tools = within(sidebar).getByRole('navigation', { name: '更多工具' });
-    expect([...tools.querySelectorAll('.workspace-library')].map((item) => item.textContent)).toEqual(['方法库', '数据台', '任务记录与旧版流程']);
+    expect([...tools.querySelectorAll('.workspace-library')].map((item) => item.textContent)).toEqual(['方法库']);
+    rerender(<Workspace {...props} showLegacyTools />);
+    expect([...within(screen.getByRole('dialog', { name: '财务任务' })).getByRole('navigation', { name: '更多工具' }).querySelectorAll('.workspace-library')].map((item) => item.textContent)).toEqual(['方法库', '数据台', '任务记录与旧版流程']);
   });
 
   it('shows a failed archive in the menu and lets the same task retry', async () => {

@@ -778,4 +778,21 @@ describe('the 回款情景 card and asking the assistant for cards', () => {
     expect(screen.getByRole('button', { name: '提议几张卡' })).toBeTruthy();
     window.removeEventListener(ASK_EVENT, listen);
   });
+
+  it('toggles a rank card between chart and exact table view', async () => {
+    const rankDraft = template('collection').cards([run]).find((row) => row.kind === 'rank');
+    if (!rankDraft) return;
+    boardBackend([card({ id: 'r1', kind: 'rank', title: rankDraft.title, run_id: run.id, select: rankDraft.select })]);
+    function Board() {
+      const state = useDashboard('t');
+      return <DashboardView state={state} runs={[run]} analyses={[]} datasets={[]} readOnly={false} />;
+    }
+    render(<Board />);
+    const article = await screen.findByRole('article', { name: rankDraft.title });
+    expect(within(article).getByRole('img')).toBeTruthy();
+    fireEvent.click(within(article).getByRole('button', { name: '切换为数据表' }));
+    expect(within(article).getByRole('table')).toBeTruthy();
+    fireEvent.click(within(article).getByRole('button', { name: '切换为图表' }));
+    expect(within(article).getByRole('img')).toBeTruthy();
+  });
 });

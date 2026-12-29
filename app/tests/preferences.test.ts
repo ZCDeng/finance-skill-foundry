@@ -21,7 +21,7 @@ beforeEach(() => { mocks.handlers.clear(); mocks.openPath.mockClear(); });
 describe('设置, kept beside the appearance', () => {
   it('starts with technical details off, and a missing, broken or foreign file reads as the defaults', () => {
     const dir = folder();
-    expect(readPreferences(dir)).toEqual({ technical: false, brief_open: true, start: 'overview', accent: 'blue', samples_read: [], skipped_steps: {}, people: [], current_person: '', tried: [], tips_open: true });
+    expect(readPreferences(dir)).toEqual({ technical: false, brief_open: true, start: 'overview', accent: 'blue', samples_read: [], skipped_steps: {}, people: [], current_person: '', tried: [], tips_open: true, legacy_tools: false });
     writeFileSync(path.join(dir, 'preferences.json'), '{not json');
     expect(readPreferences(dir)).toEqual(DEFAULT_PREFERENCES);
     writeFileSync(path.join(dir, 'preferences.json'), JSON.stringify({ technical: 'yes', start: 'tasks', accent: 'neon', samples_read: ['practice', 'other'], extra: 1 }));
@@ -32,7 +32,7 @@ describe('设置, kept beside the appearance', () => {
     const dir = folder();
     expect(writePreferences(dir, { technical: true })).toEqual({ ...DEFAULT_PREFERENCES, technical: true });
     expect(writePreferences(dir, { start: 'workspace', accent: 'fa-gold', samples_read: ['practice'] }))
-      .toEqual({ technical: true, brief_open: true, start: 'workspace', accent: 'fa-gold', samples_read: ['practice'], skipped_steps: {}, people: [], current_person: '', tried: [], tips_open: true });
+      .toEqual({ technical: true, brief_open: true, start: 'workspace', accent: 'fa-gold', samples_read: ['practice'], skipped_steps: {}, people: [], current_person: '', tried: [], tips_open: true, legacy_tools: false });
     expect(writePreferences(dir, { accent: '#1a73e8' }).accent).toBe('#1a73e8');
     expect(JSON.parse(readFileSync(path.join(dir, 'preferences.json'), 'utf8'))).toEqual(readPreferences(dir));
   });
@@ -48,6 +48,8 @@ describe('设置, kept beside the appearance', () => {
 
   it('refuses a patch with an unknown key or a value of the wrong kind rather than dropping it', () => {
     expect(preferencesPatchOf({ brief_open: false })).toEqual({ brief_open: false });
+    expect(preferencesPatchOf({ legacy_tools: true })).toEqual({ legacy_tools: true });
+    expect(() => preferencesPatchOf({ legacy_tools: 'yes' })).toThrow(/bad value for legacy_tools/);
     expect(() => preferencesPatchOf({ theme: 'dark' })).toThrow(/unknown preference/);
     expect(() => preferencesPatchOf({ technical: 1 })).toThrow(/bad value for technical/);
     expect(() => preferencesPatchOf({ start: 'tasks' })).toThrow(/bad value for start/);

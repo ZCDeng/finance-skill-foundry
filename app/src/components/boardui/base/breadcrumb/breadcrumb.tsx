@@ -69,6 +69,8 @@ export interface BreadcrumbItemProps {
   onClick?: () => void;
   /** Marks the active page: not interactive, darker text. */
   current?: boolean;
+  /** Semantic `aria-current` token for the active item (default `"page"`). */
+  currentValue?: "page" | "location";
   className?: string;
 }
 
@@ -78,6 +80,7 @@ export function BreadcrumbItem({
   href,
   onClick,
   current = false,
+  currentValue = "page",
   className,
 }: BreadcrumbItemProps) {
   const content = (
@@ -90,9 +93,9 @@ export function BreadcrumbItem({
   if (current) {
     return (
       <li
-        aria-current="page"
+        aria-current={currentValue}
         className={cx(
-          "flex items-center gap-1.5 text-caption-1-medium whitespace-nowrap text-text-secondary",
+          "flex items-center gap-1.5 text-caption-1-medium whitespace-nowrap text-text-primary",
           className,
         )}
       >

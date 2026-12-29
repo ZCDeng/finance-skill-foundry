@@ -2,7 +2,7 @@
 import { cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { Figure } from '../src/components/Figure.js';
-import { accountingFigure, decimalToFixed, formatAmount, hasParenthesizedNegative, isFigureText } from '../src/lib/figures.js';
+import { accountingFigure, decimalToFixed, formatAmount, hasParenthesizedNegative, isFigureText, splitFigureUnit } from '../src/lib/figures.js';
 import { formatRawFigure } from '../src/views/analysis/businessResults.js';
 import { Table } from '../src/views/analysis/presentation.js';
 
@@ -48,6 +48,16 @@ describe('how a figure is written (DESIGN.md 财务数字)', () => {
     expect(negative.textContent).toBe('(6.85%)');
     expect(hung.className).toBe('fnd-figure fnd-figure--hang');
     expect(plain.className).toBe('fnd-figure');
+  });
+
+  it('keeps unit-bearing figures as a single text node while exposing unit parsing', () => {
+    expect(splitFigureUnit('-1,234.00 万元')).toEqual({ numeric: '-1,234.00', unit: ' 万元' });
+    expect(splitFigureUnit('325,644.00 万元（估算）')).toEqual({ numeric: '325,644.00', unit: ' 万元（估算）' });
+    expect(splitFigureUnit('-6.85%')).toEqual({ numeric: '-6.85%', unit: '' });
+    const { container } = render(<Figure text="-1,234.00 万元" />);
+    const root = container.querySelector('.fnd-figure')!;
+    expect(root.textContent).toBe('-1,234.00 万元');
+    expect(root.childElementCount).toBe(0);
   });
 });
 

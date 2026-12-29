@@ -624,7 +624,7 @@
 .fnd-elastic:hover .fnd-elastic__ticks > span, .fnd-elastic[data-dragging='true'] .fnd-elastic__ticks > span, .fnd-elastic:focus-within .fnd-elastic__ticks > span { background: color-mix(in srgb, var(--fnd-muted) 40%, transparent); }
 .fnd-elastic__label, .fnd-elastic__value { position: absolute; top: 50%; transform: translateY(-50%); pointer-events: none; font-size: var(--fnd-size-small); line-height: 1; font-weight: 500; color: var(--fnd-muted); white-space: nowrap; }
 .fnd-elastic__label { left: 12px; }
-.fnd-elastic__value { right: 12px; font-family: var(--fnd-font-figure); font-variant-numeric: tabular-nums; transition: color var(--fnd-transition); }
+.fnd-elastic__value { right: 12px; font-family: var(--fnd-font-figure); font-weight: var(--fnd-weight-strong); font-variant-numeric: tabular-nums; transition: color var(--fnd-transition); }
 .fnd-elastic:hover .fnd-elastic__value, .fnd-elastic[data-dragging='true'] .fnd-elastic__value, .fnd-elastic:focus-within .fnd-elastic__value { color: var(--fnd-ink); }
 .fnd-elastic__thumb { display: block; width: 4px; height: 20px; border-radius: 2px; background: var(--fnd-ink); opacity: 0; transition: opacity var(--fnd-transition); }
 .fnd-elastic:hover .fnd-elastic__thumb { opacity: .5; }

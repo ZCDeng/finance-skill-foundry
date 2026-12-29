@@ -39,7 +39,7 @@ export function TryCards({ rows, taskTitle, onTry }: { rows: OverviewTask[]; tas
   const { preferences, available, set } = usePreferences();
   const offers = untried(rows, preferences.tried);
   if (!offers.length) return null;
-  return <details className="analysis-details fnd-cockpit__tries" open={preferences.tips_open}
+  return <details className="analysis-details fnd-cockpit__tries fnd-fold-inset" open={preferences.tips_open}
     onToggle={(event) => {
       const open = (event.currentTarget as HTMLDetailsElement).open;
       if (available && open !== preferences.tips_open) void set({ tips_open: open }).catch(() => undefined);

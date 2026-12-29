@@ -814,7 +814,7 @@ function reportCss(options: RenderOptions): string {
 @media (prefers-color-scheme:dark){:root{--report-bg:#111;--report-paper:#181817;--report-ink:#efeee8;--report-muted:#a8a49b;--report-line:#36332e;--report-accent:#d1a85a;--report-negative:#d9a097}}
 @page{size:A4;margin:20mm}
 *{box-sizing:border-box}
-body{margin:0;background:var(--report-bg);color:var(--report-ink);font-family:var(--report-prose);font-size:16px;line-height:28px;letter-spacing:0}
+body{margin:0;background:var(--report-bg);color:var(--report-ink);font-family:var(--report-prose);font-size:16px;line-height:28px;letter-spacing:0;text-autospace:normal}
 .report-shell{max-width:calc(42em + 48px);margin:0 auto;padding:32px 24px 56px}
 .report-cover,.report-toc,.report-body{max-width:42em;margin:0 auto}
 .report-cover{padding:12px 0 28px;border-bottom:1px solid var(--report-line)}
@@ -822,10 +822,10 @@ body{margin:0;background:var(--report-bg);color:var(--report-ink);font-family:va
 .report-receipt{margin:16px 0 0;padding:10px 12px;border:1px solid var(--report-line);border-radius:6px;background:var(--report-paper);color:var(--report-muted);font-size:12px;line-height:20px;overflow-wrap:anywhere}
 .report-receipt ul{margin:0;padding-left:18px}.report-receipt li+li{margin-top:2px}.report-receipt strong{color:var(--report-ink)}
 .report-kicker,.table-meta,figcaption{margin:0;color:var(--report-muted);font-size:13px;line-height:22px}
-h1{margin:8px 0 0;font-size:28px;line-height:40px;font-weight:700;letter-spacing:0}
-h2{margin:32px 0 12px;font-size:22px;line-height:32px;font-weight:700;break-after:avoid}
-h3{margin:28px 0 10px;font-size:18px;line-height:28px;font-weight:700;break-after:avoid}
-h4,h5,h6{margin:24px 0 8px;font-size:16px;line-height:26px;font-weight:700;break-after:avoid}
+h1{margin:8px 0 0;font-size:28px;line-height:36px;font-weight:700;letter-spacing:0;text-wrap:balance}
+h2{margin:36px 0 12px;font-size:22px;line-height:30px;font-weight:700;break-after:avoid;text-wrap:balance}
+h3{margin:28px 0 8px;font-size:18px;line-height:26px;font-weight:700;break-after:avoid;text-wrap:balance}
+h4,h5,h6{margin:24px 0 8px;font-size:16px;line-height:24px;font-weight:700;break-after:avoid;text-wrap:balance}
 p,ul,ol,blockquote,pre,figure,.report-note{margin:0 0 18px}
 .report-toc{padding:24px 0 8px}
 .report-toc h2{margin:0 0 10px;font-size:16px;line-height:24px}

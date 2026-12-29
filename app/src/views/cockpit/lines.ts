@@ -51,7 +51,8 @@ function closeLine(files: number, controls: OverviewBlockItem[], exceptions: Ove
   const differences = exceptions.filter((item) => item.blocking).length;
   const summary = controls.find((item) => !item.blocking)?.text ?? '';
   const open = [held ? `${held} 条控制待处理` : '', differences ? `${differences} 处差异待处置` : ''].filter(Boolean);
-  return open.length ? `${summary}；${open.join('，')}` : `${summary}，没有未处置的差异`;
+  if (open.length) return summary ? `${summary}；${open.join('，')}` : open.join('，');
+  return summary ? `${summary}，没有未处置的差异` : '没有未处置的差异';
 }
 
 /** The questions answered, one per version, newest first: 管理损益、预算差异 等 3 项. */
@@ -62,7 +63,7 @@ function named(runs: { analysis_id?: string | null; label?: string }[]): string 
     const key = run.analysis_id ?? run.label ?? '';
     if (seen.has(key)) continue;
     seen.add(key);
-    labels.push(run.label || '计算');
+    labels.push(run.label?.trim() || '专项分析');
   }
   return labels.length > 2 ? `${labels.slice(0, 2).join('、')} 等 ${labels.length} 项` : labels.join('、');
 }

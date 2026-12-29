@@ -94,6 +94,10 @@
 .fnd-source-card__actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .fnd-source-card__note { font-size: var(--fnd-size-label); color: var(--fnd-muted); }
 
+.fnd-source-drawer { display: flex; flex-direction: column; gap: 16px; font-size: var(--fnd-size-small); line-height: 1.6; }
+.fnd-source-drawer p, .fnd-source-drawer h4, .fnd-source-drawer dl, .fnd-source-drawer ul { margin: 0; }
+.fnd-source-drawer .fnd-source-card__method pre { max-height: 24em; }
+
 /* The line under a result's heading: which files it read and whether any has been replaced since. */
 .analysis-freshness { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin: 0; font-size: var(--fnd-size-small); color: var(--fnd-muted); }
 .analysis-freshness__stale { color: var(--fnd-ink); padding: 0 8px; border-radius: var(--fnd-radius-pill); background: var(--fnd-level-watch-fill); }

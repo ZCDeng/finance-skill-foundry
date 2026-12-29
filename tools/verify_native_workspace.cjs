@@ -45,7 +45,7 @@ async function checkLayout(ctx, width, scheme, accent) {
   step('composer_' + [width, scheme, accent].join('_'));
   const divider = page.getByRole('separator', { name: '调整对话宽度' });
   await divider.press('Home');
-  for (let n = 400; n < width; n += 20) await divider.press('ArrowLeft');
+  for (let n = 360; n < width; n += 20) await divider.press('ArrowLeft');
   assert.equal(await divider.getAttribute('aria-valuenow'), String(width));
   await appearance(page, scheme, accent);
   await composer(page).focus();
@@ -131,7 +131,7 @@ async function native(ctx, tasks) {
   await box.fill('');
   await page.emulateMedia({ colorScheme: null });
   const layouts = [];
-  for (const width of [400, 460]) {
+  for (const width of [360, 460]) {
     for (const scheme of ['light', 'dark']) {
       for (const accent of ['blue', 'fa-gold']) layouts.push(await checkLayout(ctx, width, scheme, accent));
     }
@@ -150,8 +150,8 @@ async function native(ctx, tasks) {
   assert.equal(await divider.getAttribute('aria-valuenow'), '640');
   await divider.press('Home');
   await divider.press('ArrowRight');
-  assert.equal(await divider.getAttribute('aria-valuenow'), '400');
-  assert.ok(Math.abs((await chat(page).boundingBox()).width - 400) <= 1);
+  assert.equal(await divider.getAttribute('aria-valuenow'), '360');
+  assert.ok(Math.abs((await chat(page).boundingBox()).width - 360) <= 1);
   await zoom(1);
   await page.waitForFunction(() => innerWidth >= 1360);
   step('seven_sample_switches');

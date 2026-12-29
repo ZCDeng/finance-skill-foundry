@@ -61,9 +61,18 @@ const FIGURE = /^[(（]?[-+−]?(?:¥|￥|\$)?\s*\d[\d,]*(?:\.\d+)?%?[)）]?(?:\
 /** A figure with nothing after it: the only kind written in parentheses when negative. */
 const PURE_NEGATIVE = /^[-−]((?:¥|￥|\$)?\d[\d,]*(?:\.\d+)?%?)$/;
 const NEGATIVE = /^(?:[-−]|[(（](?=[-−]?(?:¥|￥|\$)?\s*\d))/;
+/** Splits a figure into its leading numeric/symbol run and trailing Chinese unit or note so the unit stays in Noto Sans SC. */
+const FIGURE_UNIT_SPLIT = /^([(（]?[-+−]?(?:¥|￥|\$)?\s*\d[\d,]*(?:\.\d+)?%?[)）]?)(\s*(?:(?:个百分点|百万元|万元|亿元|千元|元|天|倍)(?:\s*[（(][^（）()]{1,8}[)）])?|[（(][^（）()]{1,8}[)）]))$/;
 
 export function isFigureText(text: string): boolean {
   return FIGURE.test(text.trim());
+}
+
+/** Splits a formatted figure into its monospace numeric run and trailing Chinese unit/note (preserving any space inside `unit`). */
+export function splitFigureUnit(text: string): { numeric: string; unit: string } {
+  const match = FIGURE_UNIT_SPLIT.exec(text);
+  if (!match) return { numeric: text, unit: '' };
+  return { numeric: match[1], unit: match[2] };
 }
 
 /** A missing value reads as a dash and takes no side in deciding whether a column holds figures. */

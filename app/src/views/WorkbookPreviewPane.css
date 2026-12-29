@@ -34,7 +34,7 @@
 .workbook-grid col:first-child { width: 44px; }
 .workbook-grid col:nth-child(2) { width: 204px; }
 .workbook-grid :is(th, td) { border-bottom: 1px solid var(--color-border-table); border-right: 1px solid var(--color-border-table); padding: 0; height: 32px; }
-.workbook-grid th { position: sticky; z-index: 1; color: var(--color-text-secondary); text-align: center; font-weight: 500; background: var(--color-background-secondary-hover); }
+.workbook-grid th { position: sticky; z-index: 1; color: var(--color-text-secondary); text-align: center; font-weight: 600; background: var(--color-background-secondary-hover); }
 .workbook-grid thead th { top: 0; z-index: 2; }
 .workbook-grid th:first-child { left: 0; }
 .workbook-grid thead th:first-child { z-index: 3; }

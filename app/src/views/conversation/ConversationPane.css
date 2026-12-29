@@ -2,7 +2,7 @@
 .fa-chat {
   display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; min-width: 0;
   background: var(--fnd-bg); color: var(--fnd-ink); font: var(--fnd-size-body)/var(--fnd-leading-body) var(--fnd-font-prose);
-  overflow-wrap: anywhere; container-type: inline-size;
+  text-autospace: normal; overflow-wrap: break-word; container-type: inline-size;
 }
 .fa-chat > header {
   display: flex; align-items: center; gap: 8px; padding: 8px 12px 8px 16px;
@@ -17,8 +17,8 @@
 .fa-chat-empty strong { font-size: var(--fnd-size-h3); color: var(--fnd-ink); }
 .fa-chat :where(p, h4, dl, dd, fieldset, ol, figure) { margin: 0; }
 .fa-chat-turn { display: flex; align-items: flex-start; flex-direction: column; gap: 8px; }
-.fa-chat-turn + .fa-chat-turn { margin-top: 22px; }
-.fa-chat-text { max-width: 100%; white-space: pre-wrap; line-height: 1.75; font-variant-numeric: tabular-nums; }
+.fa-chat-turn + .fa-chat-turn { margin-top: 24px; }
+.fa-chat-text { max-width: 42ic; white-space: pre-wrap; line-height: 1.75; font-variant-numeric: tabular-nums; text-wrap: pretty; }
 .fa-chat-user { align-self: flex-end; padding: 8px 12px; background: var(--color-background-secondary-default); border-radius: var(--fnd-radius-container); }
 .fa-chat-card {
   display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; width: 100%; padding: 16px;
@@ -26,7 +26,7 @@
 }
 .fa-chat-card h4 { font-size: var(--fnd-size-body); font-weight: 600; }
 .fa-chat-card .fnd-figure-source { justify-self: start; }
-.fa-chat-amount { display: grid; gap: 4px; font-size: var(--fnd-size-title); line-height: 1.4; }
+.fa-chat-amount { display: grid; gap: 4px; font-size: var(--fnd-size-title); line-height: 1.4; text-autospace: no-autospace; }
 .fa-chat-amount dl { font-size: var(--fnd-size-small); }
 .fa-chat-chart { display: block; width: 100%; padding: 0; border: 0; background: transparent; cursor: pointer; text-align: left; }
 .fa-chat-chart:hover { background: var(--color-background-primary-hover); }

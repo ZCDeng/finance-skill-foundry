@@ -39,6 +39,8 @@ export type Preferences = {
   tried: Feature[];
   /** Whether 还没试过 on 总览 is open; folding it is the way to say no more of it. */
   tips_open: boolean;
+  /** Whether legacy entries (数据台 and 任务记录与旧版流程) appear in the workspace footer and ⌘K. */
+  legacy_tools: boolean;
 };
 /** What 还没试过 on 总览 points at (foundry/overview.py FEATURES). */
 export type Feature = 'source' | 'scenario' | 'goal' | 'billing' | 'present' | 'snapshot' | 'recompute';
@@ -53,7 +55,7 @@ export type SkippableStep = 'close' | 'results' | 'operations' | 'report';
 
 export const DEFAULT_PREFERENCES: Preferences = {
   technical: false, brief_open: true, start: 'overview', accent: 'blue', samples_read: [], skipped_steps: {}, people: [], current_person: '',
-  tried: [], tips_open: true,
+  tried: [], tips_open: true, legacy_tools: false,
 };
 
 const FILE = 'preferences.json';
@@ -113,6 +115,7 @@ function clean(raw: unknown, base: Preferences): Preferences {
     tried: Array.isArray(value.tried) && value.tried.every((feature) => (FEATURES as readonly unknown[]).includes(feature))
       && new Set(value.tried).size === value.tried.length ? [...value.tried as Feature[]] : base.tried,
     tips_open: typeof value.tips_open === 'boolean' ? value.tips_open : base.tips_open,
+    legacy_tools: typeof value.legacy_tools === 'boolean' ? value.legacy_tools : base.legacy_tools,
   };
 }
 

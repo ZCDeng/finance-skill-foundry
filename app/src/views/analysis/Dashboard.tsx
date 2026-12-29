@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { RiArrowRightLine, RiCheckLine, RiCloseLine, RiDashboardHorizontalLine, RiDownload2Line, RiPushpinLine, RiRefreshLine, RiSlideshow3Line } from '@remixicon/react';
+import { RiArrowRightLine, RiBarChartBoxLine, RiCheckLine, RiCloseLine, RiDashboardHorizontalLine, RiDownload2Line, RiPushpinLine, RiRefreshLine, RiSlideshow3Line, RiTableLine } from '@remixicon/react';
 import { bridge, when, type Answer, type AnalysisRevision, type AnalysisRun, type DatasetSnapshot } from '../../bridge.js';
+import { Figure } from '../../components/Figure.js';
 import { useMarkTried, useSigner } from '../../components/Preferences.js';
 import { Button } from '../../components/ui/button.js';
 import { DisclosureSummary } from '../../components/Disclosure.js';
@@ -304,11 +305,11 @@ export function DashboardView({ task, state, runs, analyses, datasets, supersede
         <p className="dashboard__counts">{`共 ${board.length} 张 · 已认可 ${board.length - waiting.length - scenarios} 张 · 待认可 ${waiting.length} 张${scenarios ? ` · 情景 ${scenarios} 张` : ''}`}
           {stale.length ? <span className="dashboard__stale">{`资料已更新，${stale.length} 张待重算`}</span> : null}</p>
         {(!readOnly || shown.length > 0) && <div className="dashboard__tools">
-          <Button type="button" variant="outline" disabled={busy || !shown.length} title={shown.length ? undefined : '先认可要汇报的卡'}
+          {!readOnly && waiting.length > 0 && <Button type="button" variant="default" disabled={busy} onClick={() => setConfirmAll(true)}>
+            <RiCheckLine size={14} aria-hidden />{`全部认可（${waiting.length} 张）`}</Button>}
+          <Button type="button" variant={(!readOnly && waiting.length > 0) || !shown.length ? 'outline' : 'default'} disabled={busy || !shown.length} title={shown.length ? undefined : '先认可要汇报的卡'}
             data-spotlight={step === 'export' && !(!readOnly && canExport) ? '' : undefined}
             onClick={() => { setPresenting(true); tried('present'); }}><RiSlideshow3Line size={14} aria-hidden />汇报模式</Button>
-          {!readOnly && waiting.length > 0 && <Button type="button" variant="outline" disabled={busy} onClick={() => setConfirmAll(true)}>
-            <RiCheckLine size={14} aria-hidden />{`全部认可（${waiting.length} 张）`}</Button>}
           {!readOnly && movable.length > 0 && <Button type="button" variant="outline" disabled={busy} onClick={moveAll}>
             <RiRefreshLine size={14} aria-hidden />{`换成新结果（${movable.length} 张）`}</Button>}
           {!readOnly && canExport && <ExportMenu accepted={accepted} left={board.length - accepted} busy={busy} onExport={exportAs} spotlight={step === 'export'} />}
@@ -599,7 +600,9 @@ function BoardCard({ card, run, contextOf, actions, newer, presenting = false, s
   /** A slide of 汇报模式: the card as it reads now, without what a recompute said or anything to change it. */
   presenting?: boolean;
 }) {
+  const [asTable, setAsTable] = useState(false);
   let body: ReactNode = null;
+  let canToggleTable = false;
   if (!run) body = <p className="analysis-note">这张卡读的计算结果已经不在这个任务里了，可以移除。</p>;
   else if (card.kind === 'figure') {
     const view = figureView(card, run);
@@ -617,9 +620,30 @@ function BoardCard({ card, run, contextOf, actions, newer, presenting = false, s
   } else if (card.kind === 'rank') {
     const { items, unit } = rankItems(card, run);
     const reference = card.select.reference ? { value: Number(card.select.reference.value), label: card.select.reference.label } : undefined;
+    canToggleTable = items.length >= 2;
     body = items.length >= 2 ? <>
-      <RankBars title={card.title} items={items} reference={reference} keepOrder />
-      {unit ? <p className="fnd-chart__caption">{`单位：${unit}`}</p> : null}
+      {asTable ? (
+        <div className="fnd-table-scroll">
+          <table className="analysis-table dashboard-card__table">
+            <thead>
+              <tr><th>项目</th><th className="num">{unit ? `数值（${unit}）` : '数值'}</th>{items.some((item) => item.note) ? <th>说明</th> : null}</tr>
+            </thead>
+            <tbody>
+              {items.map((item, idx) => <tr key={`${item.label}:${idx}`}>
+                <td>{item.label}</td>
+                <td className="num"><Figure text={item.text} /></td>
+                {items.some((entry) => entry.note) ? <td>{item.note ?? '—'}</td> : null}
+              </tr>)}
+            </tbody>
+          </table>
+          {reference ? <p className="fnd-chart__caption">{reference.label}</p> : null}
+        </div>
+      ) : (
+        <>
+          <RankBars title={card.title} items={items} reference={reference} keepOrder />
+          {unit ? <p className="fnd-chart__caption">{`单位：${unit}`}</p> : null}
+        </>
+      )}
     </> : <p className="analysis-note">这次结果里能排名的不到两行，可以移除。</p>;
   } else if (card.kind === 'scenario') {
     const base = scenarioBase(run, card.select.match);
@@ -636,14 +660,45 @@ function BoardCard({ card, run, contextOf, actions, newer, presenting = false, s
       : <p className="analysis-note">这次结果里没有这个主体的敏感性表，可以移除。</p>;
   } else {
     const found = profitBridges(run).find((bridge) => sameMatch(bridge.match, card.select.match));
-    body = found ? <Waterfall title={card.title} steps={found.steps} unit={found.unit || undefined} />
+    canToggleTable = Boolean(found);
+    body = found ? (asTable ? (
+      <div className="fnd-table-scroll">
+        <table className="analysis-table dashboard-card__table">
+          <thead>
+            <tr><th>项目</th><th>类型</th><th className="num">{found.unit ? `金额（${found.unit}）` : '金额'}</th></tr>
+          </thead>
+          <tbody>
+            {found.steps.map((step, idx) => <tr key={`${step.label}:${idx}`}>
+              <td>{step.label}</td>
+              <td>{step.kind === 'total' ? '小计' : '变动'}</td>
+              <td className="num"><Figure text={step.text} /></td>
+            </tr>)}
+          </tbody>
+        </table>
+      </div>
+    ) : <Waterfall title={card.title} steps={found.steps} unit={found.unit || undefined} />)
       : <p className="analysis-note">这次结果里这一组的利润桥画不出来，可以移除。</p>;
   }
   const stale = run ? runIsStale(contextOf(run)) : false;
   return <article className={`dashboard-card dashboard-card--${card.kind}${presenting ? ' dashboard-present__card' : ''}`} data-state={card.state} data-spotlight={spotlight ? '' : undefined} aria-label={card.title}>
     <header className="dashboard-card__head">
       <h4 className="dashboard-card__title" title={card.title}>{card.title}</h4>
-      <span className="dashboard-card__state" data-state={isWhatIf(card.kind) && card.state !== 'explore' ? 'scenario' : card.state}>{stateWord(card)}</span>
+      <div className="dashboard-card__head-meta">
+        {canToggleTable ? (
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            className="dashboard-card__mode"
+            aria-pressed={asTable}
+            aria-label={asTable ? '切换为图表' : '切换为数据表'}
+            onClick={() => setAsTable((value) => !value)}
+          >
+            {asTable ? <><RiBarChartBoxLine size={13} aria-hidden />图</> : <><RiTableLine size={13} aria-hidden />表</>}
+          </Button>
+        ) : null}
+        <span className="dashboard-card__state" data-state={isWhatIf(card.kind) && card.state !== 'explore' ? 'scenario' : card.state}>{stateWord(card)}</span>
+      </div>
     </header>
     {card.note ? <p className="dashboard-card__note">{card.note}</p> : null}
     {body}
