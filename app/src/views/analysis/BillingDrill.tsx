@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { RiArrowRightSLine, RiCloseLine, RiFileExcel2Line } from '@remixicon/react';
+import { RiCloseLine, RiFileExcel2Line } from '@remixicon/react';
 import { bridge, type DrillFigure, type DrillLevel, type DrillRow } from '../../bridge.js';
+import { Breadcrumb, BreadcrumbItem } from '../../components/boardui/base/breadcrumb/breadcrumb.js';
 import { Button } from '../../components/ui/button.js';
 import { Figure } from '../../components/Figure.js';
 import { WaitLoop } from '../../components/WaitLoop.js';
@@ -62,13 +63,13 @@ export function BillingDrill({ taskId, runId, figure, onClose }: {
       <h5>往下拆{label ? ` · ${label}` : ''}</h5>
       <Button variant="ghost" size="sm" type="button" onClick={onClose}><RiCloseLine size={14} aria-hidden />收起</Button>
     </div>
-    {level ? <nav aria-label="拆到哪一层"><ol className="analysis-billing-drill__trail">
-      {[level.whole, ...level.path].map((step, index, all) => <li key={index}>
-        {index > 0 ? <RiArrowRightSLine size={12} aria-hidden /> : null}
-        {index === all.length - 1 ? <span aria-current="location">{step.label}</span>
-          : <Button variant="link" type="button" onClick={() => go(at.slice(0, index))}>{step.label}</Button>}
-      </li>)}
-    </ol></nav> : null}
+    {level ? <Breadcrumb aria-label="拆到哪一层" className="analysis-billing-drill__trail">
+      {[level.whole, ...level.path].map((step, index, all) => (
+        index === all.length - 1
+          ? <BreadcrumbItem key={index} current currentValue="location">{step.label}</BreadcrumbItem>
+          : <BreadcrumbItem key={index} onClick={() => go(at.slice(0, index))}>{step.label}</BreadcrumbItem>
+      ))}
+    </Breadcrumb> : null}
     {loading && !level ? <p role="status" className="analysis-note"><WaitLoop />正在拆分。第一次要把这次计算的账单整理一遍，几十万行要几秒…</p> : null}
     {error ? <p role="alert" className="analysis-message analysis-message--error">{error}</p> : null}
     {level && !level.run_check.ties ? <p role="alert" className="analysis-message analysis-message--error">

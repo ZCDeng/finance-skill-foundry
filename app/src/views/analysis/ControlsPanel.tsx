@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { RiClipboardLine, RiGitPullRequestLine, RiListCheck2, RiPlayLine, RiScales3Line, RiSearchEyeLine } from '@remixicon/react';
 import { bridge, type Answer } from '../../bridge.js';
+import { SegmentedControl, SegmentedControlItem } from '../../components/boardui/base/segmented-control/segmented-control.js';
 import { SearchableSelect, TextField } from '../../components/FinancialControls.js';
 import { Badge } from '../../components/ui/badge.js';
 import { Button } from '../../components/ui/button.js';
@@ -37,6 +38,7 @@ export function ControlsPanel({ taskId, refreshKey, busy, onChanged }: { taskId:
   const [message, setMessage] = useState('');
   const [declaring, setDeclaring] = useState(false);
   const [declaringBusy, setDeclaringBusy] = useState(false);
+  const [issueFilter, setIssueFilter] = useState<'all' | 'blocking'>('all');
 
   const call = useCallback(async <T,>(command: string, spec?: unknown): Promise<T> => {
     const api = bridge(); if (!api?.financeCall) throw new Error('此版本暂不支持勾稽控制。');
@@ -106,6 +108,8 @@ export function ControlsPanel({ taskId, refreshKey, busy, onChanged }: { taskId:
   if (!bridge()?.financeCall) return null;
   const rows = list?.controls ?? [];
   const issues = rows.filter((row) => row.issue);
+  const blockingCount = issues.filter((row) => row.issue?.blocking).length;
+  const visibleIssues = issueFilter === 'blocking' && blockingCount > 0 ? issues.filter((row) => row.issue?.blocking) : issues;
   const summary = list?.summary;
   const locked = Boolean(busy || working || declaringBusy);
 
@@ -158,13 +162,26 @@ export function ControlsPanel({ taskId, refreshKey, busy, onChanged }: { taskId:
       </fieldset> : null}
 
       {issues.length > 0 ? <div className="analysis-controls-issues">
-        <div className="analysis-section-heading"><h4>差异与处置 · {issues.filter((row) => row.issue?.blocking).length} 项挡住月结</h4>
+        <div className="analysis-section-heading"><h4>差异与处置 · {blockingCount} 项挡住月结</h4>
           <div className="analysis-actions">
+            {blockingCount > 0 && blockingCount < issues.length ? (
+              <SegmentedControl
+                aria-label="筛选差异"
+                selectedKeys={[issueFilter]}
+                onSelectionChange={(keys) => {
+                  const first = keys.values().next().value;
+                  if (first === 'all' || first === 'blocking') setIssueFilter(first);
+                }}
+              >
+                <SegmentedControlItem id="all">{`全部（${issues.length}）`}</SegmentedControlItem>
+                <SegmentedControlItem id="blocking">{`挡住月结（${blockingCount}）`}</SegmentedControlItem>
+              </SegmentedControl>
+            ) : null}
             <Button variant="outline" size="sm" type="button" disabled={locked} onClick={() => void copySheet()}><RiClipboardLine size={14} aria-hidden />复制确认单</Button>
             <Button variant="outline" size="sm" type="button" disabled={locked} onClick={() => void copyTable()}>复制为表格</Button>
           </div></div>
         <ul className="analysis-controls-list">
-          {issues.map((row) => <IssueRow key={`${row.id}:${row.issue?.disposition?.id ?? ''}:${row.issue?.state}`} row={row} locked={locked} requireReview={Boolean(list?.settings?.require_second_review)}
+          {visibleIssues.map((row) => <IssueRow key={`${row.id}:${row.issue?.disposition?.id ?? ''}:${row.issue?.state}`} row={row} locked={locked} requireReview={Boolean(list?.settings?.require_second_review)}
             onDecide={(spec) => act('正在保存处置…', async () => { await call('finance-control-disposition-save', { control_id: row.id, ...spec }); return '已保存处置。'; })}
             onRetire={(reason) => act('正在停用…', async () => { await call('finance-controls-retire', { id: row.id, reason }); return '已停用这条控制。'; })}
             onFinding={(spec) => act('正在保存问题类型…', async () => { await call('finance-control-finding-save', { control_id: row.id, ...spec }); return '已保存问题类型。'; })}

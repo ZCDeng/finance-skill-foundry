@@ -1,18 +1,18 @@
 ---
 name: FA Foundry
 description: 以任务、持续对话与真实成果组织的财务经理工作台（基于 BoardUI MIT 体系重构）。
-colors: {fnd-bg: '#ffffff', fnd-surface: '#ffffff', fnd-surface-strong: '#f7f7f7', fnd-ink: '#0a0a0a', fnd-muted: '#595959', fnd-line: '#e5e5e5', fnd-accent: '#1454e0', fnd-on-accent: '#ffffff', fnd-selection-surface: '#ebebeb', fnd-line-hover: '#cccccc', fnd-focus: '#2563eb', fnd-selected: '#1454e0', fnd-on-selected: '#ffffff', fnd-warning: '#b91c1c', fnd-warning-line: '#dc2626', fnd-warning-fill: '#dc26261a', fnd-negative: '#94463d', fnd-level-ok: '#2f6b3a', fnd-level-watch: '#9a5310', fnd-level-watch-fill: '#d977061f', fnd-bg-dark: '#121212', fnd-surface-dark: '#1e1e1e', fnd-surface-strong-dark: '#171717', fnd-ink-dark: '#fafafa', fnd-muted-dark: '#a3a3a3', fnd-line-dark: '#2e2e2e', fnd-accent-dark: '#3b82f6', fnd-on-accent-dark: '#ffffff', fnd-selection-surface-dark: '#262626', fnd-line-hover-dark: '#4a4a4a', fnd-focus-dark: '#60a5fa', fnd-selected-dark: '#60a5fa', fnd-on-selected-dark: '#121212', fnd-warning-dark: '#f87171', fnd-warning-line-dark: '#f87171', fnd-warning-fill-dark: '#f871711f', fnd-negative-dark: '#d9a097', fnd-level-ok-dark: '#86efac', fnd-level-watch-dark: '#fdba74', fnd-level-watch-fill-dark: '#fdba741f'}
+colors: {fnd-bg: '#f7f7f7', fnd-surface: '#ffffff', fnd-surface-strong: '#f2f2f2', fnd-ink: '#0a0a0a', fnd-muted: '#595959', fnd-line: '#e5e5e5', fnd-accent: '#1454e0', fnd-on-accent: '#ffffff', fnd-selection-surface: '#ebebeb', fnd-line-hover: '#cccccc', fnd-focus: '#2563eb', fnd-selected: '#1454e0', fnd-on-selected: '#ffffff', fnd-warning: '#b91c1c', fnd-warning-line: '#dc2626', fnd-warning-fill: '#dc26261a', fnd-negative: '#94463d', fnd-level-ok: '#2f6b3a', fnd-level-watch: '#9a5310', fnd-level-watch-fill: '#d977061f', fnd-bg-dark: '#121212', fnd-surface-dark: '#1e1e1e', fnd-surface-strong-dark: '#171717', fnd-ink-dark: '#efefef', fnd-muted-dark: '#a3a3a3', fnd-line-dark: '#2e2e2e', fnd-accent-dark: '#3b82f6', fnd-on-accent-dark: '#ffffff', fnd-selection-surface-dark: '#262626', fnd-line-hover-dark: '#4a4a4a', fnd-focus-dark: '#60a5fa', fnd-selected-dark: '#60a5fa', fnd-on-selected-dark: '#121212', fnd-warning-dark: '#f87171', fnd-warning-line-dark: '#f87171', fnd-warning-fill-dark: '#f871711f', fnd-negative-dark: '#d9a097', fnd-level-ok-dark: '#86efac', fnd-level-watch-dark: '#fdba74', fnd-level-watch-fill-dark: '#fdba741f'}
 typography:
   headline: {fontFamily: '''Noto Sans SC'', ''PingFang SC'', system-ui, sans-serif', fontSize: 24px, fontWeight: 600, lineHeight: 32px}
   task-title: {fontFamily: '''Noto Sans SC'', ''PingFang SC'', system-ui, sans-serif', fontSize: 20px, fontWeight: 600, lineHeight: 28px}
-  title: {fontFamily: '''Noto Sans SC'', ''PingFang SC'', system-ui, sans-serif', fontSize: 16px, fontWeight: 600, lineHeight: 20px}
+  title: {fontFamily: '''Noto Sans SC'', ''PingFang SC'', system-ui, sans-serif', fontSize: 16px, fontWeight: 600, lineHeight: 24px}
   body: {fontFamily: '''Noto Sans SC'', ''PingFang SC'', system-ui, sans-serif', fontSize: 14px, lineHeight: 22px, letterSpacing: '0'}
   small: {fontFamily: '''Noto Sans SC'', ''PingFang SC'', system-ui, sans-serif', fontSize: 13px}
   label: {fontFamily: '''Noto Sans SC'', ''PingFang SC'', system-ui, sans-serif', fontSize: 12px}
   document: {fontFamily: '''Noto Sans SC'', ''PingFang SC'', system-ui, sans-serif', fontSize: 16px, lineHeight: 28px}
-  document-title: {fontFamily: '''Noto Sans SC'', ''PingFang SC'', system-ui, sans-serif', fontSize: 28px, fontWeight: 700, lineHeight: 40px}
-  document-chapter: {fontFamily: '''Noto Sans SC'', ''PingFang SC'', system-ui, sans-serif', fontSize: 22px, fontWeight: 700, lineHeight: 32px}
-  document-section: {fontFamily: '''Noto Sans SC'', ''PingFang SC'', system-ui, sans-serif', fontSize: 18px, fontWeight: 700, lineHeight: 28px}
+  document-title: {fontFamily: '''Noto Sans SC'', ''PingFang SC'', system-ui, sans-serif', fontSize: 28px, fontWeight: 700, lineHeight: 36px}
+  document-chapter: {fontFamily: '''Noto Sans SC'', ''PingFang SC'', system-ui, sans-serif', fontSize: 22px, fontWeight: 700, lineHeight: 30px}
+  document-section: {fontFamily: '''Noto Sans SC'', ''PingFang SC'', system-ui, sans-serif', fontSize: 18px, fontWeight: 700, lineHeight: 26px}
   composer: {fontFamily: '''Noto Sans SC'', sans-serif', fontSize: 16px, lineHeight: 28px}
   brand: {fontFamily: '''Asap Sharp'', ''Noto Sans SC'', sans-serif', fontSize: 22px, fontWeight: 700, lineHeight: 1}
   figure: {fontFamily: '''IBM Plex Mono'', ''Noto Sans SC'', ''PingFang SC'', system-ui, sans-serif', fontSize: 14px, fontWeight: 400, lineHeight: 22px}
@@ -55,6 +55,12 @@ components:
 - **动效与主题切换**：外观开关 [ThemeSwitch.tsx](app/src/components/ThemeSwitch.tsx) 支持基于点击坐标的圆形扩散 View Transition（`applyAppearanceWithTransition`，不支持或开启减少动态效果时瞬切）；按钮采用 BoardUI `button-press-motion`（`scale(0.985)` 微按压），浮层与命令面板采用 150ms `scale(0.95) + blur(2px)` 柔焦淡入；工作台启动等待升级为 BoardUI `AgentThinking`（`variant="infinity"`，`tone="accent"`），继续支持 `prefers-reduced-motion` 静帧降级。
 - **右侧原生对话栏**与财务工作台共用 BoardUI 令牌和强调色。工作区内两栏独立滚动，打开命令面板期间保持消息流和输入草稿。只有 Formulator 仍需原生视图遮罩。
 - **五档圆角体系**：`--fnd-radius-mark`（8px）、`--fnd-radius-control`（10px）、`--fnd-radius-container`（16px）、`--fnd-radius-card`（24px，用于悬浮侧栏、总览驾驶舱主卡、初次使用入口卡、汇报大卡）、`--fnd-radius-pill`（9999px），全部页面 CSS 继续受 `tokens.test.ts` 的令牌圆角、九档字号与 4px 间距网格自动化检查约束。
+
+## 中文排版、信息架构与 BoardUI 组件深化（2026-12-29）
+
+- **Cuvii 中文排版与节奏**：全局正文启用 `text-autospace: normal`（`code`/`pre`/`kbd`/`.fnd-figure` 例外），标题启用 `text-wrap: balance`，长段启用 `text-wrap: pretty`；移除中文 H1 负字距，按 `ic` 单位约束说明与文稿正文行宽（`36ic–42ic`，表格和图表仍享 `56rem` 宽栏）；离线字体全部切换为 `font-display: block` 消除冷启动闪烁，为 `FND Figures` 增加 `size-adjust: 95%`，并通过 `.fnd-figure { white-space: nowrap; word-spacing: -0.38em; }` 把数字与中文单位间距收至 `0.22em`（W3C 四分空以内）。浅色画布回落至 `#f7f7f7` 恢复卡片层差，深色主文字柔化至 `#efefef` 减轻光晕；文稿各级标题行高收紧至 `28/36`、`22/30`、`18/26`、`16/24`（与 `format.ts` 同步）。
+- **工作区空间与信息架构**：任务侧栏默认常驻门槛提升至 `≥ 1680px`（`1440×900` 变为浮层抽屉），对话栏默认宽 `380px`（范围 `360–640px`），在 `1440×900` 双栏下把成果区可用宽度扩大至约 `905px`；`StepNav` 粘性吸顶并在常规分栏下完整保留六步中文名；`本月三句话` 从任务页常驻顶栏收进步骤条工具区的「本月摘要」浮层（总览页保持直出）；第 5 步「经营分析」拆为「回款健康 / 收费明细 / 合同到收款」三段子导航，合同到收款结果置顶。总览页统一全局当前任务、右上角新增「新建任务」下拉入口、主卡新增「继续处理」主按钮、侧栏总览按钮以 `aria-hidden` `StatusDot` 提示待办数；设置页把「使用者」提至首位，把「显示旧版工具与数据台」收入「高级与排查」。
+- **零新增依赖激活既有 BoardUI 组件**：月结可用结论接入 `<Meter variant="dashes" />` 与「下一步」直达按钮，勾稽差异列表与合同到收款表格接入 `<SegmentedControl>` 筛选，收费明细下钻路径切换为 `<Breadcrumb>`（`aria-current="location"`），合同到收款项目详情与数字深层追溯接入右侧滑入 `<Drawer placement="end" />`，看板工具栏确立单一主按钮并给排名/瀑布图卡提供「图 / 表」切换，文稿保存与「发布前检查」跳转固定在粘性工具栏，对话卡片跳转增加 `.fnd-arrival` 到达高亮。
 
 ## Colors
 

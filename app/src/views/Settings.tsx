@@ -49,6 +49,10 @@ export function Settings({ onWorkspace }: { onWorkspace(): void }) {
     {!available ? <p className="fnd-settings__notice" role="note">当前安装版还不能保存设置，更新后即可使用。</p> : null}
     {problem ? <p className="fnd-settings__notice" role="alert">{problem}</p> : null}
 
+    <Section title="使用者">
+      <People available={available} people={preferences.people} current={preferences.current_person} change={change} />
+    </Section>
+
     <Section title="通用">
       <Row label="外观" note="跟随系统、浅色或深色。">
         <ThemeSwitch />
@@ -67,22 +71,21 @@ export function Settings({ onWorkspace }: { onWorkspace(): void }) {
           <option value="workspace">工作区</option>
         </NativeSelect>}
       </Row>
-    </Section>
-
-    <Section title="使用者">
-      <People available={available} people={preferences.people} current={preferences.current_person} change={change} />
-    </Section>
-
-    <Section title="显示">
-      <Row label="显示技术信息" note="编号、摘要、脚本、SQL、原始结果和引擎诊断。平时用不到，排查问题时再打开；助手不受影响，照常能读。">
-        {(id) => <Switch id={id} checked={preferences.technical} disabled={!available} onCheckedChange={(on) => change({ technical: on })} />}
-      </Row>
-      <Row label="本月三句话默认展开" note="打开任务时，顶部的本月三句话展开显示；关掉后收成一行，点开再看。">
+      <Row label="本月三句话默认展开" note="在总览页与工作区摘要中默认展开显示；关掉后收成一行，点开再看。">
         {(id) => <Switch id={id} checked={preferences.brief_open} disabled={!available} onCheckedChange={(on) => change({ brief_open: on })} />}
       </Row>
     </Section>
 
     <ModelSettings onWorkspace={onWorkspace} />
+
+    <Section title="高级与排查">
+      <Row label="显示技术信息" note="编号、摘要、脚本、SQL、原始结果和引擎诊断。平时用不到，排查问题时再打开；助手不受影响，照常能读。">
+        {(id) => <Switch id={id} checked={preferences.technical} disabled={!available} onCheckedChange={(on) => change({ technical: on })} />}
+      </Row>
+      <Row label="显示旧版工具与数据台" note="在工作区任务栏与快捷命令中显示「数据台」与「任务记录与旧版流程」。若存在旧版流程任务会自动显示。">
+        {(id) => <Switch id={id} checked={Boolean(preferences.legacy_tools)} disabled={!available} onCheckedChange={(on) => change({ legacy_tools: on })} />}
+      </Row>
+    </Section>
 
     <Section title="数据与存储">
       <Row label="数据目录" note={info ? <span className="fnd-settings__path">{info.data_folder}</span> : '任务、资料快照、计算记录和文稿都存在这里，只在这台电脑上。'}>
@@ -144,7 +147,7 @@ function AccentPicker({
         <RiPaletteLine size={14} aria-hidden="true" />
         <Input
           aria-label="自定义强调色"
-          placeholder="#2b7fff"
+          placeholder="自定义色值"
           value={hexDraft}
           disabled={disabled}
           maxLength={7}

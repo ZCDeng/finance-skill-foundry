@@ -10,6 +10,7 @@ import {
   RiSideBarLine,
 } from '@remixicon/react';
 import { Kbd } from '@/components/boardui/base/kbd/kbd.js';
+import { StatusDot } from '@/components/boardui/base/badges/status-dot.js';
 import { cx } from '@/utils/cx.js';
 import { ThemeSwitch } from './ThemeSwitch.js';
 import type { Screen } from './Shell.js';
@@ -51,6 +52,7 @@ function SidebarNavButton({
   icon: Icon,
   label,
   badge,
+  collapsedDot,
   isSelected = false,
   collapsed = false,
   onClick,
@@ -61,6 +63,7 @@ function SidebarNavButton({
   icon: IconComponent;
   label: string;
   badge?: ReactNode;
+  collapsedDot?: ReactNode;
   isSelected?: boolean;
   collapsed?: boolean;
   onClick: () => void;
@@ -77,7 +80,7 @@ function SidebarNavButton({
       aria-keyshortcuts={keyShortcuts}
       title={title ?? (collapsed ? label : undefined)}
       className={cx(
-        'fnd-sidebar__item group flex h-9 cursor-pointer items-center justify-between overflow-hidden rounded-2lg border-0 p-2 text-left',
+        'fnd-sidebar__item group relative flex h-9 cursor-pointer items-center justify-between overflow-hidden rounded-2lg border-0 p-2 text-left',
         'transition-[width,background-color,color,box-shadow] duration-200 ease-out motion-reduce:transition-none',
         'outline-none focus-visible:ring-2 focus-visible:ring-border-focus-ring',
         collapsed ? 'w-9 justify-center px-0' : 'w-full',
@@ -108,6 +111,7 @@ function SidebarNavButton({
         </CollapsibleSlot>
       </span>
       {badge && !collapsed ? <span className="shrink-0">{badge}</span> : null}
+      {collapsedDot && collapsed ? <span className="pointer-events-none absolute top-1.5 right-1.5">{collapsedDot}</span> : null}
     </button>
   );
 }
@@ -137,6 +141,7 @@ export function FoundrySidebar({
   onSettings,
   onOpenPalette,
   overview = true,
+  todoCount = 0,
 }: FoundrySidebarProps) {
   const workspace = screen === 'analysis' || screen === 'workbench';
   const [userPref, setUserPref] = useState<boolean | null>(null);
@@ -216,7 +221,7 @@ export function FoundrySidebar({
             <span className="flex min-w-0 items-center gap-2">
               <RiSearchLine size={16} className="shrink-0 text-foreground-icon-secondary" aria-hidden="true" />
               <CollapsibleSlot collapsed={collapsed}>
-                <span className="whitespace-nowrap text-body-2-regular text-text-placeholder">快速跳转…</span>
+                <span className="whitespace-nowrap text-body-2-regular text-text-tertiary">快速跳转…</span>
               </CollapsibleSlot>
             </span>
             {!collapsed ? <Kbd>⌘K</Kbd> : null}
@@ -232,6 +237,8 @@ export function FoundrySidebar({
             <SidebarNavButton
               icon={RiDashboardHorizontalLine}
               label="总览"
+              badge={todoCount > 0 ? <StatusDot color="yellow" halo={screen !== 'overview'} /> : undefined}
+              collapsedDot={todoCount > 0 ? <StatusDot color="yellow" halo={false} /> : undefined}
               isSelected={screen === 'overview'}
               collapsed={collapsed}
               onClick={() => onScreen('overview')}

@@ -104,7 +104,7 @@
     --color-accent-text: var(--color-accent-600);
 
     /* Surfaces */
-    --color-background-full: #ffffff;
+    --color-background-full: #f7f7f7;
     --color-background-primary-default: #ffffff;
     --color-background-inner-default: #ffffff;
     --color-background-primary-hover: #f7f7f7;
@@ -216,6 +216,7 @@
     --color-chart-4-active: #0ea5e9;
     --color-chart-5: #c084fc;
     --color-chart-5-active: #a855f7;
+    --color-chart-8-active: #d97706;
 
     /* Button gradients */
     --gradient-button-primary-default: linear-gradient(180deg, var(--color-accent-500) 0%, var(--color-accent-600) 100%);
@@ -246,7 +247,7 @@
       --color-icon-button-disabled-foreground: #737373;
       --color-button-primary-disabled-foreground: #737373;
 
-      --color-text-primary: #fafafa;
+      --color-text-primary: #efefef;
       --color-text-secondary: #a3a3a3;
       --color-text-tertiary: #8c8c8c;
       --color-text-disabled: #525252;
@@ -346,6 +347,7 @@
       --color-chart-track: #262626;
       --color-chart-cursor: #404040;
       --color-chart-neutral: #2e2e2e;
+      --color-chart-8-active: #fbbf24;
 
       --gradient-button-primary-disabled: linear-gradient(180deg, #333333 0%, #262626 100%);
       --gradient-button-danger-disabled: linear-gradient(180deg, #7f1d1d 0%, #450a0a 100%);
@@ -382,7 +384,7 @@
     --color-icon-button-disabled-foreground: #737373;
     --color-button-primary-disabled-foreground: #737373;
 
-    --color-text-primary: #fafafa;
+    --color-text-primary: #efefef;
     --color-text-secondary: #a3a3a3;
     --color-text-tertiary: #8c8c8c;
     --color-text-disabled: #525252;
@@ -482,6 +484,7 @@
     --color-chart-track: #262626;
     --color-chart-cursor: #404040;
     --color-chart-neutral: #2e2e2e;
+    --color-chart-8-active: #fbbf24;
 
     --gradient-button-primary-disabled: linear-gradient(180deg, #333333 0%, #262626 100%);
     --gradient-button-danger-disabled: linear-gradient(180deg, #7f1d1d 0%, #450a0a 100%);
@@ -643,4 +646,5 @@
   --color-chart-4-active: var(--color-chart-4-active);
   --color-chart-5: var(--color-chart-5);
   --color-chart-5-active: var(--color-chart-5-active);
+  --color-chart-8-active: var(--color-chart-8-active);
 }

@@ -132,6 +132,10 @@ export function ScopePanel({ scope: state, datasetCount, disabled, onSaved }: {
 }) {
   const blocked = disabled || state.loading || state.saving;
   const more = MORE_FIELDS.map((field) => state.scope[field] ? `${SCOPE_LABELS[field]} ${state.scope[field]}` : '').filter(Boolean).join(' · ');
+  const unappliedRecommended = PRIMARY_FIELDS.flatMap((field) => {
+    const { recommended } = orderCandidates(state.candidates[field] ?? [], state.candidateRanks?.[field]);
+    return recommended && recommended !== state.scope[field] ? [[field, recommended] as const] : [];
+  });
   return <section className="analysis-scope-card" aria-label="分析范围">
     <div><span className="fnd-with-help"><h3><SectionIcon icon={RiCrosshair2Line} segment="close" />分析范围</h3><HelpLink article="scope" label="分析范围与期间" /></span>
       <p className="analysis-note">资料里读到的值列在字段下方，点一下即可采用；确认后保存，之后的计算和文稿都按这个范围。当前{state.current ? '已保存' : '未保存'} · 资料 {datasetCount} 份。</p></div>
@@ -147,7 +151,14 @@ export function ScopePanel({ scope: state, datasetCount, disabled, onSaved }: {
     </p>)}
     {state.error ? <p role="alert" className="analysis-message analysis-message--error">{state.error}</p> : null}
     {state.message ? <p role="status" className="analysis-message">{state.message}</p> : null}
-    <div className="analysis-actions analysis-actions--end"><Button type="button" disabled={blocked || state.conflicts.length > 0} onClick={() => void state.save().then((record) => { if (record) onSaved?.(); })}>
-      <RiSave3Line size={14} aria-hidden />保存范围</Button></div>
+    <div className="analysis-actions analysis-actions--end">
+      {unappliedRecommended.length >= 2 ? (
+        <Button type="button" variant="outline" disabled={blocked} onClick={() => {
+          for (const [field, value] of unappliedRecommended) state.setField(field, value);
+        }}>一键采用推荐范围（{unappliedRecommended.length}）</Button>
+      ) : null}
+      <Button type="button" disabled={blocked || state.conflicts.length > 0} onClick={() => void state.save().then((record) => { if (record) onSaved?.(); })}>
+        <RiSave3Line size={14} aria-hidden />保存范围</Button>
+    </div>
   </section>;
 }

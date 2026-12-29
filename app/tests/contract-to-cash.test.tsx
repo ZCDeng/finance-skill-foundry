@@ -75,7 +75,7 @@ describe('steps routing for contract_to_cash', () => {
 });
 
 describe('ContractToCashView', () => {
-  it('shows unmatched amount above the fold, four stage KPI cards, screening wording and pagination', () => {
+  it('shows unmatched amount above the fold, four stage KPI cards, screening wording and pagination', async () => {
     const many = Array.from({ length: 105 }, (_, i) => c2cRow({
       project_id: `P${String(i + 1).padStart(4, '0')}`,
       project: `项目-${i + 1}`,
@@ -112,6 +112,16 @@ describe('ContractToCashView', () => {
     expect(screen.getByText(/合同链断档组（1 个项目/)).toBeTruthy();
     expect(screen.getByText(/合同级计算明细（1 份合同）/)).toBeTruthy();
     expect(screen.getByText(/未纳入合同与未匹配来源（1 项）/)).toBeTruthy();
+
+    // Filter projects by search query and open the slide-over inspector drawer.
+    fireEvent.change(screen.getByLabelText('搜索项目或城市公司'), { target: { value: '项目-1' } });
+    expect(screen.getByText('项目-1')).toBeTruthy();
+    expect(screen.queryByText('项目-2')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '项目-1' }));
+    const drawer = await screen.findByRole('dialog', { name: '项目合同到收款详情' });
+    expect(drawer.textContent).toContain('合同应计费');
+    fireEvent.click(screen.getByRole('button', { name: /下一项/ }));
+    expect(drawer.textContent).toContain('项目-10');
   });
 });
 

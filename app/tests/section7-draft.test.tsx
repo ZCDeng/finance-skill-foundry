@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import type { ReactNode } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { AnalysisDraft, AnalysisRun, Bridge, Answer } from '../src/bridge.js';
-vi.mock('../src/views/analysis/ReportEditor.js', () => ({ ReportEditor: ({ archiveAction }: { archiveAction?: ReactNode }) => <div>文稿正文{archiveAction}</div> }));
+vi.mock('../src/views/analysis/ReportEditor.js', () => ({ ReportEditor: ({ saveAction, archiveAction }: { saveAction?: ReactNode; archiveAction?: ReactNode }) => <div>文稿正文{saveAction}{archiveAction}</div> }));
 import { CompletionRecoveriesPanel } from '../src/views/analysis/CompletionRecoveriesPanel.js';
 import { DraftEditor } from '../src/views/analysis/DraftEditor.js';
 

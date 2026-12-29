@@ -17,6 +17,12 @@ import {
 
 import { bridge, SNAPSHOT_FORMAT_WORDS, type AnalysisRun, type AnalysisState, type GalleryRow, type Overview as OverviewData, type OverviewTask, type TaskRow, when } from '../bridge.js';
 import { Button } from '../components/ui/button.js';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '../components/ui/dropdown-menu.js';
 import { NativeSelect } from '../components/ui/native-select.js';
 import { DisclosureSummary } from '../components/Disclosure.js';
 import { Loading, SkeletonRows } from '../components/Loading.js';
@@ -30,7 +36,7 @@ import { STEPS, STEP_WORDS, overviewStepStates, resultStep, type Step, type Step
 import { errorText } from './analysis/glossary.js';
 import { unwrap } from './analysis/shared.js';
 import { Cockpit, currentRow, TaskName } from './cockpit/Cockpit.js';
-import { KeyFigures } from './cockpit/KeyFigures.js';
+import { KeyFigures, keyFigureCards } from './cockpit/KeyFigures.js';
 import { TryCards } from './cockpit/TryCards.js';
 import './overview.css';
 
@@ -59,6 +65,8 @@ export interface OverviewProps {
   error: string;
   fresh: boolean;
   recent: GalleryRow[];
+  selectedTaskId?: string | null;
+  onSelectTask?(taskId: string): void;
   onRefresh(): void;
   onOpen(task: TaskRow, target: OverviewTarget): void;
   onOpenStep(task: TaskRow, step: Step): void;
@@ -92,18 +100,24 @@ function statesOf(row: OverviewTask, skipped: readonly Step[] = []): Record<Step
   return read ? { ...read, ...Object.fromEntries(skipped.map((step) => [step, 'skipped' as const])) } : null;
 }
 
-export function Overview({ data, loading, error, fresh, recent, onRefresh, onOpen, onOpenStep, onOpenResult, onNewQuestion, onOperations, onSample, onChecklist, onGuide, onLibrary, firstLook }: OverviewProps) {
+export function Overview({ data, loading, error, fresh, recent, selectedTaskId, onSelectTask, onRefresh, onOpen, onOpenStep, onOpenResult, onNewQuestion, onOperations, onSample, onChecklist, onGuide, onLibrary, firstLook }: OverviewProps) {
   const rows = data?.tasks ?? [];
   const empty = data !== null && rows.length === 0 && fresh;
   const idle = data !== null && rows.length === 0 && !fresh;
   const { preferences } = usePreferences();
-  const [chosen, setChosen] = useState<string | null>(readChosen);
+  const [chosen, setChosen] = useState<string | null>(() => readChosen() ?? selectedTaskId ?? null);
+  useEffect(() => {
+    if (!selectedTaskId) return;
+    setChosen(selectedTaskId);
+    keepChosen(selectedTaskId);
+  }, [selectedTaskId]);
   const top = useRef<HTMLDivElement>(null);
   const current = currentRow(rows, chosen);
   const others = rows.filter((row) => row !== current);
   const pick = (taskId: string) => {
     setChosen(taskId);
     keepChosen(taskId);
+    onSelectTask?.(taskId);
     top.current?.scrollIntoView?.({ block: 'start' });
   };
   return (
@@ -113,9 +127,22 @@ export function Overview({ data, loading, error, fresh, recent, onRefresh, onOpe
           <h1 className="fnd-overview__title"><RiBarChartGroupedLine size={20} aria-hidden="true" />总览</h1>
           <p className="fnd-muted">这个月的账做到哪了，数怎么样，下一步点哪里。</p>
         </div>
-        <Button variant="outline" type="button" disabled={loading} onClick={onRefresh}>
-          <RiRefreshLine size={14} aria-hidden="true" />刷新
-        </Button>
+        <div className="fnd-overview__actions">
+          <Button variant="outline" type="button" disabled={loading} onClick={onRefresh}>
+            <RiRefreshLine size={14} aria-hidden="true" />刷新
+          </Button>
+          {!empty ? <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button type="button"><RiAddLine size={15} aria-hidden="true" />新建任务</Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" aria-label="新建任务菜单">
+              <DropdownMenuItem onSelect={onNewQuestion}><RiChatNewLine size={15} aria-hidden="true" />问一个新问题</DropdownMenuItem>
+              {onOperations ? <DropdownMenuItem onSelect={onOperations}><RiBarChartGroupedLine size={15} aria-hidden="true" />做一次经营分析</DropdownMenuItem> : null}
+              {onSample ? <DropdownMenuItem onSelect={onSample}><RiFlaskLine size={15} aria-hidden="true" />用示例练习</DropdownMenuItem> : null}
+              <DropdownMenuItem onSelect={onChecklist}><RiFileList3Line size={15} aria-hidden="true" />资料准备清单</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu> : null}
+        </div>
       </div>
       {error ? <p role="alert" className="analysis-message analysis-message--error">{error}</p> : null}
       {empty ? <FirstRun firstLook={firstLook} onNewQuestion={onNewQuestion} onOperations={onOperations} onSample={onSample} onChecklist={onChecklist} onGuide={onGuide} /> : <>
@@ -167,9 +194,11 @@ function CurrentTask({ row, rows, data, states, onPick, onOpen, onOpenStep, onOp
   }, [data, board.load]);
   const open = (target: string) => onOpen(task, target as OverviewTarget);
   const reads = Boolean(bridge()?.financeCall && bridge()?.analysisState);
+  const figuresEmpty = keyFigureCards(board.dashboard).length === 0;
   return <div className="fnd-overview__current">
     <Cockpit row={row} rows={rows} states={states} onPick={onPick} onOpen={(_, target) => open(target)} onOpenStep={onOpenStep}>
       {reads && board.loaded && view ? <Section id={`${id}-figures`} title="关键数字" icon={RiBarChartGroupedLine} className="fnd-overview__figures-section"
+        dataEmpty={figuresEmpty}
         note="经理认可或钉住的数 · 点数字看来源 · 不跨任务相加">
         <KeyFigures board={board.dashboard} view={view} onBoard={() => open('dashboard')} />
       </Section> : null}
@@ -272,8 +301,8 @@ function Recomputed({ rows, onOpen, now = new Date() }: { rows: OverviewTask[]; 
   </details>;
 }
 
-function Section({ title, note, id, children, className, icon: Icon }: { title: string; note?: ReactNode; id: string; children: ReactNode; className?: string; icon?: IconComponent }) {
-  return <section className={['fnd-overview__section', className].filter(Boolean).join(' ')} aria-labelledby={id}>
+function Section({ title, note, id, children, className, icon: Icon, dataEmpty }: { title: string; note?: ReactNode; id: string; children: ReactNode; className?: string; icon?: IconComponent; dataEmpty?: boolean }) {
+  return <section className={['fnd-overview__section', className].filter(Boolean).join(' ')} aria-labelledby={id} data-empty={dataEmpty ? 'true' : undefined}>
     <h2 id={id} className="fnd-overview__h">{Icon ? <Icon size={16} aria-hidden="true" /> : null}{title}</h2>
     {note ? <p className="fnd-muted fnd-overview__note">{note}</p> : null}
     {children}
@@ -357,9 +386,11 @@ function Recent({ rows, onLibrary }: { rows: GalleryRow[]; onLibrary(): void }) 
   return <Section id={`${id}-recent`} className="fnd-overview__recent-section" title="最近成果" icon={RiHistoryLine}>
     <ul className="fnd-overview__recent">
       {rows.map((row) => <li key={row.key}>
-        <span className="fnd-overview__recent-what">{galleryLine(row)}</span>
-        <span className="fnd-muted"><TaskName task={row.task} /></span>
-        <span className="fnd-muted fnd-overview__when">{when(row.at)}</span>
+        <button type="button" className="fnd-overview__recent-row" onClick={onLibrary}>
+          <span className="fnd-overview__recent-what">{galleryLine(row)}</span>
+          <span className="fnd-muted"><TaskName task={row.task} /></span>
+          <span className="fnd-muted fnd-overview__when">{when(row.at)}</span>
+        </button>
       </li>)}
     </ul>
     <div><Button type="button" variant="link" className="px-0" onClick={onLibrary}>打开成果库<RiArrowRightLine size={13} aria-hidden="true" /></Button></div>

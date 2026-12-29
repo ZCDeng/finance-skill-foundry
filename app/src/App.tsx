@@ -27,6 +27,7 @@ import {
 import { Deliverables, type OpenDeliverable } from './views/Deliverables.js';
 import { TASK_CHANGED_EVENT } from './views/guide/QuickStartChecklist.js';
 import { Overview, type OverviewTarget } from './views/Overview.js';
+import { currentRow as overviewCurrentRow } from './views/cockpit/Cockpit.js';
 import { WorkbookPreviewPane } from './views/WorkbookPreviewPane.js';
 import { OpenWorkbookSource, PreviewBar } from './views/Preview.js';
 import { TaskDetail } from './views/TaskDetail.js';
@@ -296,7 +297,16 @@ export function App() {
     setOverviewLoading(true);
     void api.overview().then((answer) => {
       if (overviewSequence.current !== sequence) return;
-      if (answer.ok) { setOverview(answer.value); setOverviewError(''); } else setOverviewError(answer.message);
+      if (answer.ok) {
+        setOverview(answer.value);
+        setOverviewError('');
+        if (!explicitSelection.current) {
+          const picked = overviewCurrentRow(answer.value.tasks, null)?.task.id;
+          if (picked && tasksRef.current.some((row) => row.id === picked)) {
+            setCurrent(picked);
+          }
+        }
+      } else setOverviewError(answer.message);
     }, (failure: unknown) => {
       if (overviewSequence.current === sequence) setOverviewError(failure instanceof Error ? failure.message : String(failure));
     }).finally(() => { if (overviewSequence.current === sequence) setOverviewLoading(false); });
@@ -1080,6 +1090,7 @@ export function App() {
           onMethods={() => setAnalysisSection('methods')}
           onData={() => setScreen('formulator')}
           onHistory={() => { setOpen(current); setScreen('tasks'); }}
+          showLegacyTools={Boolean(preferences.legacy_tools) || tasks.some((row) => row.windows > 0)}
           onRename={api.taskRename ? async (id, title) => {
             const result = await api.taskRename!(id, title);
             if (!result.ok) throw new Error(result.message);
@@ -1163,6 +1174,11 @@ export function App() {
         <Overview data={overview} loading={overviewLoading} error={overviewError}
           fresh={firstRun}
           recent={gallery.slice(0, 5)}
+          selectedTaskId={current}
+          onSelectTask={(taskId) => {
+            explicitSelection.current = true;
+            setCurrent(taskId);
+          }}
           onRefresh={() => { refreshOverview(); refreshGallery(); }}
           onOpen={openFromOverview}
           onOpenStep={(task, step) => openFromOverview(task, step)}
@@ -1215,6 +1231,7 @@ export function App() {
         canOverview={Boolean(api?.overview)}
         canSettings={settingsAvailable}
         canSample={Boolean(api?.taskSample)}
+        showLegacyTools={Boolean(preferences.legacy_tools) || tasks.some((row) => row.windows > 0)}
         onScreen={(next) => {
           if (next !== 'deliverables') setOpened(null);
           setScreen(next);

@@ -369,6 +369,8 @@ export function ReportEditor({
   busy,
   toolbarLabel = "文稿",
   status,
+  saveAction,
+  checksAction,
   assistantAction,
   archiveAction,
   initialMode = "read",
@@ -395,6 +397,10 @@ export function ReportEditor({
   busy: boolean;
   toolbarLabel?: string;
   status?: string;
+  /** Primary save button when the draft has unsaved changes, pinned in the sticky toolbar. */
+  saveAction?: ReactNode;
+  /** Jump trigger to 发布前检查, pinned beside export in the sticky toolbar. */
+  checksAction?: ReactNode;
   assistantAction?: ReactNode;
   /** The draft's own archive action, beside the export menu. */
   archiveAction?: ReactNode;
@@ -1073,6 +1079,8 @@ export function ReportEditor({
             </Tabs>
             </div>
             <div className="report-actions">
+              {saveAction}
+              {checksAction}
               <Button
                 variant="ghost"
                 size="sm"
@@ -1629,6 +1637,7 @@ export function ReportEditor({
                     Markdown 源码快速编辑
                     <Textarea
                       aria-label="文稿正文"
+                      tabIndex={-1}
                       rows={6}
                       value={body}
                       onChange={(event) => changeSourceBody(event.target.value)}

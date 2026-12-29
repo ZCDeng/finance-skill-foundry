@@ -312,3 +312,21 @@ it('shows no conclusion when an older engine leaves it out, and a bare one witho
   expect(await screen.findByRole('heading', { name: '套表可用结论：无法判断' })).toBeTruthy();
   expect(screen.queryByText('按工作簿看')).toBeNull();
 });
+
+it('renders a confirmed control progress meter and lets 下一步 jump directly to the first blocker', async () => {
+  const onOpen = vi.fn();
+  mount({
+    ...status,
+    conclusion: {
+      level: 'usable_with_caveats',
+      text: '可用（有已接受差异）',
+      basis: { confirmed: 5, passed: 3, waived: 1, open: 1 },
+    },
+  });
+  render(<MonthCloseControlCenter taskId="t" onOpen={onOpen} />);
+  const meter = await screen.findByRole('meter', { name: '已核对控制' });
+  expect(meter.getAttribute('aria-valuenow')).toBe('4');
+  expect(meter.getAttribute('aria-valuemax')).toBe('5');
+  fireEvent.click(screen.getByRole('button', { name: '立即前往' }));
+  expect(onOpen).toHaveBeenCalledWith('scope');
+});

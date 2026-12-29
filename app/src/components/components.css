@@ -328,7 +328,7 @@
 .fnd-lede {
   font-size: var(--fnd-size-h2);
   font-family: var(--fnd-font-display);
-  line-height: 44px;
+  line-height: 32px;
   margin-bottom: 6px;
 }
 
@@ -399,10 +399,14 @@
 }
 
 /* A figure: IBM Plex Mono gives every digit, comma, point, sign and parenthesis one width, so a column of
- * amounts lines up at the last digit. Chinese units fall through to Noto Sans SC. */
+ * amounts lines up at the last digit. word-spacing: -0.38em narrows IBM Plex Mono's 0.60em space to 0.22em
+ * (matching Noto Sans SC and W3C <= 0.25em) while keeping a single text node and nowrap figure+unit binding. */
 .fnd-figure {
   font-family: var(--fnd-font-figure);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  word-spacing: -0.38em;
+  text-autospace: no-autospace;
 }
 
 /* A negative figure: the muted dark red beside its parentheses or sign, never the warning red. */
@@ -419,6 +423,7 @@
   text-align: right;
   font-family: var(--fnd-font-figure);
   font-variant-numeric: tabular-nums;
+  text-autospace: no-autospace;
 }
 
 .fnd-sha {
@@ -483,8 +488,9 @@
 
 .fnd-empty__description {
   margin: 0;
-  max-width: 60ch;
+  max-width: 40ic;
   line-height: 1.6;
+  text-wrap: pretty;
 }
 
 .fnd-empty__content {
@@ -556,7 +562,7 @@
 .fnd-taskbar__technical .analysis-technical[open] .analysis-technical-frame {
   position: fixed;
   z-index: 20;
-  top: calc(var(--fnd-header-height) + 44px + 8px);
+  top: 52px;
   right: 24px;
   max-width: min(640px, calc(100vw - 48px));
   margin-top: 8px;
@@ -569,7 +575,7 @@
 }
 
 .fnd-taskbar__technical .analysis-technical[open] .analysis-technical-list {
-  max-height: min(420px, calc(100vh - var(--fnd-header-height) - 44px - 24px - 2px));
+  max-height: min(420px, calc(100vh - 44px - 24px - 2px));
   min-width: 0;
   margin: 0;
   overflow: auto;
@@ -838,7 +844,7 @@ textarea.fnd-field {
 }
 
 @media (max-width: 760px) {
-  .fnd-head__mark {
+  .fnd-head .fnd-head__mark {
     position: absolute;
     width: 1px;
     height: 1px;
@@ -1487,7 +1493,7 @@ details.fnd-fold-inset details:has(> .fnd-disclosure-summary)::details-content {
 .fnd-library__search { display: flex; align-items: center; gap: 8px; width: min(100%, 320px); color: var(--fnd-muted); }
 /* One row per version kind: its label in the first column, its chips in the second, wrapping under each other
    rather than under the label. The minimum keeps a row of the five formats on one line. */
-.fnd-library__exports { display: grid; grid-template-columns: auto 1fr; align-items: start; gap: 6px 8px; min-width: 360px; }
+.fnd-library__exports { display: grid; grid-template-columns: auto 1fr; align-items: start; gap: 6px 8px; min-width: 0; }
 .fnd-library__mode { color: var(--fnd-muted); font-size: var(--fnd-size-label); line-height: 28px; white-space: nowrap; }
 .fnd-library__chips { display: flex; flex-wrap: wrap; gap: 6px; }
 .fnd-library__marker { margin: 6px 0 0; color: var(--fnd-muted); font-size: var(--fnd-size-label); }
@@ -1498,7 +1504,7 @@ details.fnd-fold-inset details:has(> .fnd-disclosure-summary)::details-content {
 .fnd-library__filters select { width: auto; min-width: 128px; }
 /* With the side panel open the exports are listed there, so the list gives their column back to the names. */
 .fnd-library__layout--panel .fnd-library__table :is(th, td):nth-child(3) { display: none; }
-.fnd-library__table td:first-child { min-width: 220px; }
+.fnd-library__table td:first-child { min-width: 180px; }
 .fnd-library__tag, .fnd-library__current {
   margin-left: 8px; padding: 0 6px; border: 1px solid var(--fnd-line); border-radius: var(--fnd-radius-pill);
   font-size: var(--fnd-size-label); font-weight: 400; color: var(--fnd-muted); white-space: nowrap;

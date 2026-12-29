@@ -39,9 +39,11 @@ import { Empty, EmptyContent, EmptyDescription, EmptyHeader, EmptyTitle } from '
 import { DisclosureSummary } from '../components/Disclosure.js';
 import { Technical, usePreferences } from '../components/Preferences.js';
 import { Loading, SkeletonCards, SkeletonRows } from '../components/Loading.js';
-import { ReportNav, StepIntro, StepNav, StepNext } from './analysis/StepNav.js';
+import { OperationsNav, ReportNav, StepIntro, StepNav, StepNext, type OperationsView } from './analysis/StepNav.js';
+import { Popover, PopoverContent, PopoverTrigger } from '../components/ui/popover.js';
 import { isContractToCashAnalysis, isOperationsAnalysis, isReportView, isScriptDraft, isSkippable, nextStep, resultStep, sectionOf, stepOf, stepStates, type AnalysisSection, type ReportView, type SkippableStep } from './analysis/steps.js';
 import { isCollectionHealthRun } from './analysis/CollectionHealthView.js';
+import { isContractToCashRun } from './analysis/ContractToCashView.js';
 import { SectionIcon } from '../components/SectionIcon.js';
 
 type Selection = { analysis?: string; draft?: string };
@@ -102,6 +104,22 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
   const [materialsRefresh, setMaterialsRefresh] = useState(0);
   // The collection run a card in the conversation asked to open on the 收费明细 panel.
   const [billingShow, setBillingShow] = useState<{ id: string; count: number } | undefined>(undefined);
+  const [opsView, setOpsView] = useState<OperationsView>('health');
+  const [briefPopoverOpen, setBriefPopoverOpen] = useState(false);
+  const [arrival, setArrival] = useState<'idle' | 'lit' | 'fading'>('idle');
+  const arrivalTimers = useRef<number[]>([]);
+  const pulseArrival = useCallback(() => {
+    for (const timer of arrivalTimers.current) window.clearTimeout(timer);
+    arrivalTimers.current = [];
+    setArrival('lit');
+    arrivalTimers.current.push(
+      window.setTimeout(() => setArrival('fading'), 120),
+      window.setTimeout(() => setArrival('idle'), 1800),
+    );
+  }, []);
+  useEffect(() => () => {
+    for (const timer of arrivalTimers.current) window.clearTimeout(timer);
+  }, []);
   // Bumped when a card in the conversation opens a run: RunPanel reads the kept run only when it mounts.
   const [runOpens, setRunOpens] = useState(0);
   const handledRunRequest = useRef(0);
@@ -345,7 +363,12 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
     writeCopy(`${task.id}:run`, run.id);
     setSelectedAnalysis(run.analysis_id);
     setRunOpens((value) => value + 1);
-    choose(resultStep(run, view?.analyses ?? [], view?.runs ?? []));
+    const targetStep = resultStep(run, view?.analyses ?? [], view?.runs ?? []);
+    if (targetStep === 'operations') {
+      setOpsView(isContractToCashRun(run) ? 'c2c' : 'health');
+    }
+    choose(targetStep);
+    pulseArrival();
   };
   const analysisKey = `${task?.id}:analysis:${analysis?.id}`;
   const draftKey = `${task?.id}:draft:${draft?.id ?? 'new'}`;
@@ -415,6 +438,7 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
     <DatasetPreview source={dataset.source} content={dataset.content} /></section> : null;
   /** One result with its version picker: 财务分析 shows the finance versions, 经营分析 the 回款健康 ones. */
   const resultOf = (shown: AnalysisRevision, list: AnalysisRevision[], onAdjustScope?: (run: AnalysisRun) => void) => !task || !view ? null :
+    <div className={arrival !== 'idle' ? 'analysis-arrival-wrap fnd-arrival' : 'analysis-arrival-wrap'} data-arrival={arrival === 'fading' ? 'fading' : undefined}>
     <RunPanel key={`${task.id}:${runOpens}`} analysis={shown} analyses={view.analyses} runs={view.runs} drafts={view.drafts} datasets={view.datasets} superseded={view.superseded_datasets} busy={busy}
       question={task.title}
       versionPicker={<SearchableSelect label="分析版本" compact value={shown.id}
@@ -444,7 +468,7 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
         return unwrap(await api.financeCall(task.id, 'drilldown-fact', {
           run_id: run.id, row, ...(column ? { column } : {}), ...(section ? { section } : {}), offset: 0, limit: 100,
         }) as Answer<FinanceDrilldown>);
-      }} />;
+      }} /></div>;
   const reportCounts = { dashboard: board.dashboard?.cards.filter((card) => card.state !== 'explore').length ?? 0, drafts: view?.drafts.length ?? 0 };
   const readOnly = Boolean(task?.lifecycle_status && task.lifecycle_status !== 'active');
   const preferences = usePreferences();
@@ -477,19 +501,28 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
       }
       if (action.kind === 'collection') {
         setBillingShow({ id: action.runId, count: Date.now() });
+        setOpsView('billing');
         choose('operations');
+        pulseArrival();
         return;
       }
       writeCopy(`${taskId}:run`, action.runId);
       if (action.analysisId) setSelectedAnalysis(action.analysisId);
       setRunOpens((value) => value + 1);
-      choose(action.analysisId && operationalNow.current.has(action.analysisId) ? 'operations' : 'results');
+      const isOps = Boolean(action.analysisId && operationalNow.current.has(action.analysisId));
+      if (isOps) {
+        const picked = view?.analyses.find((row) => row.id === action.analysisId);
+        if (picked && isContractToCashAnalysis(picked, view?.runs ?? [])) setOpsView('c2c');
+        else setOpsView('health');
+      }
+      choose(isOps ? 'operations' : 'results');
+      pulseArrival();
       // The assistant may have calculated it after this page last read the task.
       void refresh(taskId).catch(() => undefined);
     };
     window.addEventListener(CARD_ACTION, receive);
     return () => window.removeEventListener(CARD_ACTION, receive);
-  }, [board.pin, canPin, choose, refresh]);
+  }, [board.pin, canPin, choose, pulseArrival, refresh]);
   async function saveDraft(taskId: string, spec: Record<string, unknown>): Promise<AnalysisDraft> {
     const api = bridge();
     const recoveryRef = spec.recovery_ref as { operation_id: string; revision: number } | undefined;
@@ -541,12 +574,21 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
     {error && <p role="alert" className="analysis-message analysis-message--error">{error}</p>}
     {notice && <p role="status" className="analysis-message">{notice}</p>}
     {task && <>
-      {view && view.datasets.length > 0 && bridge()?.financeCall ? <MonthBrief taskId={task.id} board={board.dashboard}
-        refreshKey={`${view.datasets.length}:${view.runs.length}:${view.drafts.length}:${board.dashboard?.id ?? ''}:${materialsRefresh}`}
-        runs={view.runs} analyses={view.analyses} datasets={view.datasets} superseded={view.superseded_datasets ?? []} readOnly={readOnly}
-        onOpen={(target) => onOpenTarget ? onOpenTarget(target) : choose(target)}
-        onOpenResult={openResult} /> : null}
       <StepNav step={step} states={states} onStep={choose} tools={<>
+        {view && view.datasets.length > 0 && bridge()?.financeCall ? (
+          <Popover open={briefPopoverOpen} onOpenChange={setBriefPopoverOpen}>
+            <PopoverTrigger asChild>
+              <Button variant="ghost" size="sm" type="button" aria-label="打开本月三句话摘要">本月摘要</Button>
+            </PopoverTrigger>
+            <PopoverContent align="end" className="analysis-brief-popover">
+              <MonthBrief taskId={task.id} board={board.dashboard}
+                refreshKey={`${view.datasets.length}:${view.runs.length}:${view.drafts.length}:${board.dashboard?.id ?? ''}:${materialsRefresh}`}
+                runs={view.runs} analyses={view.analyses} datasets={view.datasets} superseded={view.superseded_datasets ?? []} readOnly={readOnly}
+                onOpen={(target) => { setBriefPopoverOpen(false); if (target === 'billing') setOpsView('billing'); onOpenTarget ? onOpenTarget(target) : choose(target); }}
+                onOpenResult={(run) => { setBriefPopoverOpen(false); openResult(run); }} />
+            </PopoverContent>
+          </Popover>
+        ) : null}
         {PAGE_ARTICLES[place] ? <HelpLink article={PAGE_ARTICLES[place]![0]} label={PAGE_ARTICLES[place]![1]} /> : null}
         <Button variant="outline" type="button" disabled={busy || loading} onClick={() => {
           // The 5-second read leaves the structure to-dos alone; an explicit 刷新 reads them again too.
@@ -591,29 +633,43 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
           : <AnalysisEmpty title="先把资料加进来" body="资料里写的期间、组织和单位会列在这里，点一下就能采用。"
             onAddFiles={embedded ? () => void perform(addFiles) : undefined} onChat={() => void chat(question.trim() || undefined)} />)}
         {view && place === 'operations' && <>
-          <div className="analysis-section-heading"><div><h3><SectionIcon icon={RiWallet3Line} segment="operations" />回款与现金</h3><p className="analysis-note">收缴率、清欠、收费明细与合同到收款这些业务上的事放在这一步。</p></div>
-            {view.datasets.length && !readOnly ? <AskLink ask="collection-health" label={healthAnalysis ? '让助手重算回款健康' : '让助手做回款健康分析'} disabled={busy} /> : null}</div>
-          {structureWaits.length && !readOnly ? <p className="analysis-step-flag" role="note">
-            <RiAlertLine size={14} aria-hidden /><b>表结构待确认</b>
-            {engineHealth ? '重算' : ''}回款健康要用财务引擎算，先确认 {structureWaits.length} 份资料的表结构。确认一次，下个月同样形状的表自动采用。
-            <Button variant="link" size="sm" type="button" onClick={() => onOpenTarget ? onOpenTarget('structure') : choose('materials')}>去确认表结构</Button>
-            <AskLink ask="structure-for-engine" label="让助手整理表结构提议" disabled={busy} />
-          </p> : null}
-          {healthAnalysis && isScriptDraft(healthAnalysis) ? <p className="analysis-step-flag" role="note">
-            <RiAlertLine size={14} aria-hidden /><b>脚本草稿</b>
-            这一版是助手用脚本直接读套表算的，没经过财务引擎：生死线表、敏感性表、看板的情景卡、本月三句话和下月自动重算都只读引擎的结果。
-            {!readOnly ? <AskLink ask="collection-health-engine" label="确认表结构后用引擎重算" disabled={busy} /> : null}
-          </p> : null}
-          {healthAnalysis ? resultOf(healthAnalysis, healthAnalyses) : null}
-          {healthAnalysis && dataset ? sourcePreview : null}
-          {!view.datasets.length ? <AnalysisEmpty title="先把资料加进来" body="回款健康读月结套表里的收入、毛利率、费用率和应收；加进来后，这里一键把问题交给助手。收缴率也可以直接在下面导入收费明细来算。"
-            onAddFiles={embedded && !readOnly ? () => void perform(addFiles) : undefined} onChat={() => void chat(question.trim() || undefined)} /> : null}
-          {bridge()?.billingCall ? <BillingPanel taskId={task.id} period={task.period} refreshKey={materialsRefresh} show={billingShow} onShown={() => setBillingShow(undefined)}
-            practice={task.sample === 'practice' || task.sample === 'next_month'} readOnly={readOnly} /> : null}
-          {bridge()?.financeCall ? <ContractToCashPanel taskId={task.id} period={task.period} datasets={view.datasets} readOnly={readOnly} refreshKey={materialsRefresh}
-            onCalculated={() => refresh(task.id)} /> : null}
-          {c2cAnalysis ? resultOf(c2cAnalysis, c2cAnalyses) : null}
-          {c2cAnalysis && !healthAnalysis && dataset ? sourcePreview : null}
+          <OperationsNav
+            view={opsView}
+            counts={{
+              health: healthAnalyses.length || undefined,
+              c2c: c2cAnalyses.length || undefined,
+            }}
+            onView={setOpsView}
+          />
+          {opsView === 'health' && <>
+            <div className="analysis-section-heading"><div><h3><SectionIcon icon={RiWallet3Line} segment="operations" />回款与现金</h3><p className="analysis-note">用月结套表看回款健康、风险雷达与生死线测算。</p></div>
+              {view.datasets.length && !readOnly ? <AskLink ask="collection-health" label={healthAnalysis ? '让助手重算回款健康' : '让助手做回款健康分析'} disabled={busy} /> : null}</div>
+            {structureWaits.length && !readOnly ? <p className="analysis-step-flag" role="note">
+              <RiAlertLine size={14} aria-hidden /><b>表结构待确认</b>
+              {engineHealth ? '重算' : ''}回款健康要用财务引擎算，先确认 {structureWaits.length} 份资料的表结构。确认一次，下个月同样形状的表自动采用。
+              <Button variant="link" size="sm" type="button" onClick={() => onOpenTarget ? onOpenTarget('structure') : choose('materials')}>去确认表结构</Button>
+              <AskLink ask="structure-for-engine" label="让助手整理表结构提议" disabled={busy} />
+            </p> : null}
+            {healthAnalysis && isScriptDraft(healthAnalysis) ? <p className="analysis-step-flag" role="note">
+              <RiAlertLine size={14} aria-hidden /><b>脚本草稿</b>
+              这一版是助手用脚本直接读套表算的，没经过财务引擎：生死线表、敏感性表、看板的情景卡、本月三句话和下月自动重算都只读引擎的结果。
+              {!readOnly ? <AskLink ask="collection-health-engine" label="确认表结构后用引擎重算" disabled={busy} /> : null}
+            </p> : null}
+            {healthAnalysis ? resultOf(healthAnalysis, healthAnalyses) : null}
+            {healthAnalysis && dataset ? sourcePreview : null}
+            {!view.datasets.length ? <AnalysisEmpty title="先把资料加进来" body="回款健康读月结套表里的收入、毛利率、费用率和应收；加进来后，这里一键把问题交给助手。也可切到上方「收费明细」或「合同到收款」专题。"
+              onAddFiles={embedded && !readOnly ? () => void perform(addFiles) : undefined} onChat={() => void chat(question.trim() || undefined)} /> : null}
+          </>}
+          {opsView === 'billing' && (bridge()?.billingCall
+            ? <BillingPanel taskId={task.id} period={task.period} refreshKey={materialsRefresh} show={billingShow} onShown={() => setBillingShow(undefined)}
+                practice={task.sample === 'practice' || task.sample === 'next_month'} readOnly={readOnly} />
+            : <AnalysisEmpty title="当前版本暂不支持收费明细计算" body="升级后可在此导入收费明细并下钻到账单。" onChat={() => void chat(question.trim() || undefined)} />)}
+          {opsView === 'c2c' && <>
+            {c2cAnalysis ? resultOf(c2cAnalysis, c2cAnalyses) : null}
+            {c2cAnalysis && dataset ? sourcePreview : null}
+            {bridge()?.financeCall ? <ContractToCashPanel taskId={task.id} period={task.period} datasets={view.datasets} readOnly={readOnly} refreshKey={materialsRefresh}
+              onCalculated={() => refresh(task.id)} /> : null}
+          </>}
         </>}
         {view && place === 'workbook' && <WorkbookPanel taskId={task.id} datasets={view.datasets} runs={view.runs} busy={busy}
           contextId={[...view.runs].reverse().find((run) => run.finance_context_id)?.finance_context_id} />}

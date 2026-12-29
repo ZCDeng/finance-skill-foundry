@@ -10,7 +10,15 @@ import {
 } from '@remixicon/react';
 import { Button } from '../../components/ui/button.js';
 import { Tabs, TabsList, TabsTrigger } from '../../components/ui/tabs.js';
+import { SegmentedControl, SegmentedControlItem } from '../../components/boardui/base/segmented-control/segmented-control.js';
 import { REPORT_VIEWS, STEPS, STEP_INTROS, STEP_WORDS, isSkippable, unreconciled, type ReportView, type Step, type StepState } from './steps.js';
+
+export type OperationsView = 'health' | 'billing' | 'c2c';
+const OPERATIONS_VIEWS: { view: OperationsView; label: string }[] = [
+  { view: 'health', label: '回款健康' },
+  { view: 'billing', label: '收费明细' },
+  { view: 'c2c', label: '合同到收款' },
+];
 
 /** Each state's mark, here and on 总览's 本月进度. */
 export const STEP_ICONS = {
@@ -68,6 +76,33 @@ export function StepNav({ step, states, onStep, tools }: {
       {tools ? <div className="analysis-tabbar-tools">{tools}</div> : null}
     </div>
   </Tabs>;
+}
+
+/** 经营分析's three focused sub-views, replacing vertical stacking of three full workflows. */
+export function OperationsNav({ view, counts, onView }: {
+  view: OperationsView;
+  counts?: Partial<Record<OperationsView, number>>;
+  onView(view: OperationsView): void;
+}) {
+  return (
+    <div className="analysis-ops-nav">
+      <SegmentedControl
+        aria-label="经营分析专题"
+        selectedKeys={new Set([view])}
+        onSelectionChange={(keys) => {
+          const next = [...keys][0];
+          if (next === 'health' || next === 'billing' || next === 'c2c') onView(next);
+        }}
+      >
+        {OPERATIONS_VIEWS.map(({ view: id, label }) => (
+          <SegmentedControlItem key={id} id={id}>
+            {label}
+            {counts?.[id] ? <span className="analysis-ops-nav__count">{counts[id]}</span> : null}
+          </SegmentedControlItem>
+        ))}
+      </SegmentedControl>
+    </div>
+  );
 }
 
 /** 汇报's three, under the steps while 汇报 is open; each counts what it holds where that helps. */
