@@ -38,7 +38,8 @@ class ChildRequest:
 Delegate = Callable[[ChildRequest], Awaitable[str]]
 
 
-def agent_delegate(*, var_root: Path, model_factory: Callable, publish=None) -> Delegate:
+def agent_delegate(*, var_root: Path, model_factory: Callable, publish=None,
+                   middlewares=(), deadline_at=None) -> Delegate:
     """Use the same configured model factory, never the parent's mutable agent."""
     from .agent import create_agent
 
@@ -46,9 +47,11 @@ def agent_delegate(*, var_root: Path, model_factory: Callable, publish=None) -> 
         model = await asyncio.to_thread(model_factory)
         child = create_agent(
             model=model, tools=request.tools, seat=request.seat, session_id=request.session_id,
-            var_root=var_root, steering=[],
+            var_root=var_root, steering=[], middlewares=middlewares,
             state=AgentState(session_id=request.session_id, context=request.context),
         )
+        if deadline_at is not None:
+            child.deadline_at = deadline_at
         message = UserMsg("user", request.prompt)
         if publish is None:
             reply = await child.reply(message)

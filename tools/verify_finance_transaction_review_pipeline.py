@@ -19,7 +19,9 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 ORIGINAL = ROOT / "tools/verify_finance_mutation_pipeline.py"
 CONTRACT = ROOT / "tests/fixtures/finance_supplements/review_v1/contract.json"
-ORIGINAL_SHA256 = "7868708a037dce6fabd89a0b41915ded1dc31913e55bf216960e48f1e4a8c7bf"
+ORIGINAL_SHA256 = "d5c7603e9be861aa34e7ca5d6fb3d536276c83bf57fb1c489cd9b2f0351f27d5"
+# The immutable contract names the pre-migration driver. Verify both identities independently.
+CONTRACT_DRIVER_SHA256 = "7868708a037dce6fabd89a0b41915ded1dc31913e55bf216960e48f1e4a8c7bf"
 CONTRACT_SHA256 = "6f9a39464cd6adac5eb5832c992e1806421d9911ce9a4b18c346b716cf9de38e"
 PREPARE = "finance-transaction-review-prepare"
 SAVE = "finance-transaction-review-save"
@@ -42,7 +44,7 @@ def load_inputs():
     if sha(ORIGINAL) != ORIGINAL_SHA256 or sha(CONTRACT) != CONTRACT_SHA256:
         raise ValueError("frozen original driver or independent review contract identity mismatch")
     contract = json.loads(CONTRACT.read_text())
-    if contract["original_driver_sha256"] != ORIGINAL_SHA256:
+    if contract["original_driver_sha256"] != CONTRACT_DRIVER_SHA256:
         raise ValueError("contract original driver mismatch")
     specification = importlib.util.spec_from_file_location("original_finance_mutation_driver", ORIGINAL)
     module = importlib.util.module_from_spec(specification)
@@ -395,7 +397,7 @@ def suite_status(families, contract, selected):
 def identity(module, foundry, manifest):
     original_standard = ROOT / "tests/fixtures/finance_evals/professional/release_manifest.json"
     return {"driver_sha256": sha(__file__), "original_driver_sha256": sha(ORIGINAL),
-            "contract_sha256": sha(CONTRACT), "original_standard_sha256": sha(original_standard),
+            "contract_driver_sha256": CONTRACT_DRIVER_SHA256, "contract_sha256": sha(CONTRACT), "original_standard_sha256": sha(original_standard),
             "public_inputs": module.tree_hashes(module.FIXTURES),
             "candidate": module.candidate_identity(foundry, manifest)}
 

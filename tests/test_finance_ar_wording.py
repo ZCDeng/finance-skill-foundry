@@ -1,13 +1,12 @@
 """Nonblocking AR wording advice preserves text, accounting gates and public delivery."""
 from copy import deepcopy
 import json
-import subprocess
 
 import pytest
 
 from foundry.finance_claim_semantics import CLAIM_SEMANTICS_VERSION
 from foundry.finance_explanations import _readability_suggestions
-from test_finance_runtime_payload import ROOT, restore, restore_table
+from test_finance_runtime_payload import ROOT, model_view, restore, restore_table
 from test_finance_statement_draft_template import statement as _statement_fixture
 
 statement = _statement_fixture
@@ -102,15 +101,7 @@ def test_trusted_appendix_only_exempts_its_exact_range():
 
 
 def render_saved(saved):
-    result = subprocess.run(["node", "--input-type=module", "-e", """
-      import fs from 'node:fs';
-      import {definitions} from './dsh-plugin/analysis.js';
-      const tool = definitions().find(t => t.name === 'save_explanation_draft');
-      const out = tool.output.render({}, {stdout:fs.readFileSync(0,'utf8')});
-      if(out.length !== 1 || out[0].type !== 'text') throw Error('unexpected render');
-      process.stdout.write(out[0].text);
-    """], cwd=ROOT, input=json.dumps(saved), text=True, capture_output=True, check=True)
-    packet = json.loads(result.stdout)
+    packet = json.loads(model_view("save_explanation_draft", json.dumps(saved)))
     return restore_table(packet) if "_model_projection" in packet else restore(packet, packet)
 
 
@@ -184,8 +175,7 @@ def test_prepared_guidance_separates_recognition_settlement_and_source(statement
     assert "readability" in rules and "建议不改变财务通过" in rules
 
 
-@pytest.mark.parametrize("name", ["method/accounting-basis.md", "method/financial-statements/SKILL.md",
-                                  "dsh-plugin/finance-tools.js"])
+@pytest.mark.parametrize("name", ["method/accounting-basis.md", "method/financial-statements/SKILL.md"])
 def test_wording_guidance_and_packaged_mirror_match(name):
     assert (ROOT / name).read_bytes() == (ROOT / "foundry/resources" / name).read_bytes()
 

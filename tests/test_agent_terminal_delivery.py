@@ -1,12 +1,8 @@
 """Run the real AgentScope loop with offline providers and server-owned tools."""
 import asyncio
-import importlib.util
 import json
-import sys
 from copy import deepcopy
 from datetime import datetime, timedelta, timezone
-from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 from agentscope.event import ReplyEndEvent, ToolResultEndEvent, ToolResultTextDeltaEvent
@@ -22,29 +18,6 @@ from foundry.agent_server import middlewares as gates
 from foundry.agent_server.agent import create_agent, current_tool_call
 from foundry.finance_completion_operations import CompletionOperationStore
 from foundry.finance_service import FinanceStore
-
-
-@pytest.fixture
-def contracts(monkeypatch):
-    # The isolated PR-3 worktree predates the PR-2 Python mirror.
-    if importlib.util.find_spec("foundry.tool_contracts") is not None:
-        return
-    root = Path(__file__).resolve().parents[1]
-    profiles = json.loads((root / "dsh-plugin/package.json").read_text())["dsh"]["foundry"]["profiles"]
-
-    def tools_for_seat(seat):
-        if seat == "childTools":
-            names = profiles["analysis"]["childTools"]
-        elif seat == "author":
-            names = ["read"]
-        else:
-            names = profiles[seat]["tools"] + profiles[seat].get("harnessTools", [])
-        return [{"name": name, "mutates_state": name in {gates.SAVE, "analysis-save", "exit_plan_mode"}} for name in names]
-
-    monkeypatch.setitem(sys.modules, "foundry.tool_contracts", SimpleNamespace(tools_for_seat=tools_for_seat))
-
-
-pytestmark = pytest.mark.usefixtures("contracts")
 
 
 class Script(ChatModelBase):
@@ -82,8 +55,6 @@ def chunk(raw, **metadata):
 
 
 def projected(name, raw):
-    if importlib.util.find_spec("foundry.model_result") is None:
-        return chunk(raw)
     from foundry.model_result import project_tool_output
 
     view = project_tool_output(name, json.dumps(raw, ensure_ascii=False))

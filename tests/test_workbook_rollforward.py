@@ -514,9 +514,10 @@ def test_the_cli_previews_as_anyone_and_applies_only_as_the_manager(pack, capsys
 
 
 def test_the_assistant_is_not_offered_the_roll_forward() -> None:
-    profile = json.loads(Path("dsh-plugin/package.json").read_text())["dsh"]["foundry"]["profiles"]["analysis"]
-    assert not [tool for tool in [*profile["tools"], *profile["childTools"]] if "rollforward" in tool]
-    assert "rollforward" not in Path("dsh-plugin/finance-tools.js").read_text()
+    from foundry.tool_contracts import tools_for_seat
+
+    for seat in ("analysis", "child"):
+        assert not [t for t in tools_for_seat(seat) if "rollforward" in t["name"] or "rollforward" in t["command"]]
     assert "rollforward" not in Path("foundry/resources/tool_contracts/finance_tools.json").read_text()
     from foundry.finance_mcp import TOOL_METHODS
 

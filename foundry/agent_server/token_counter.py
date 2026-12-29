@@ -71,7 +71,8 @@ def install_token_counter(model: ChatModelBase) -> ChatModelBase:
             for block in message.get_content_blocks():
                 add(block)
         if tools:
-            texts.append(json.dumps(tools, ensure_ascii=False))
+            from .tool_groups import wire_schemas
+            texts.append(json.dumps(wire_schemas(model, tools), ensure_ascii=False))
         # Treat literal special-token strings from user files as ordinary text.
         return len(encoding.encode_ordinary("".join(texts))) + attachment_tokens
 

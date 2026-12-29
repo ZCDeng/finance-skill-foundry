@@ -87,3 +87,21 @@ def test_real_cli_preserves_control_and_rejects_mutation(tmp_path, case):
     assert {"dataset-add", "save-explanation-draft", "validate-explanation", "analysis-state"} <= commands
     assert all(call["argv"][0] == str((ROOT / ".venv/bin/foundry").resolve()) for call in calls)
     assert result["control"]["request_sha256"] != result["mutant"]["request_sha256"]
+
+
+def test_recheck_never_exposes_historical_state_to_the_executable(tmp_path, monkeypatch):
+    old = tmp_path / "original"
+    (old / "var").mkdir(parents=True)
+    (old / "var/data").write_text("frozen")
+    pipeline.write_json(old / "result.json", {"task_id": "t1", "control": {"accepted": True}, "mutant": {"accepted": False}})
+
+    def exercise(cli, previous):
+        assert not cli.var.is_relative_to(old)
+        (cli.var / "data").write_text("CLI touched only a copy")
+        return previous
+
+    monkeypatch.setattr(pipeline, "observe_saved", exercise)
+    result = pipeline.recheck_case(tmp_path / "foundry", tmp_path / "out", old / "result.json", "M02")
+    assert (old / "var/data").read_text() == "frozen"
+    assert not result["historical_records_modified"]
+    assert result["historical_files_before_sha256"] == result["historical_files_after_sha256"]

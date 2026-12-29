@@ -1,5 +1,7 @@
-import { memo, useEffect, useState, type ReactNode } from 'react';
-import { bridge, type AnalysisState, type Answer } from '../../bridge.js';
+import { Button } from '../../components/ui/button.js';
+import { OpenWorkbookSource } from '../Preview.js';
+import { memo, useContext, useEffect, useState, type ReactNode } from 'react';
+import { CARD_ACTION, bridge, type ConversationCardAction, type PinnedCard, type AnalysisState, type Answer } from '../../bridge.js';
 import { Figure } from '../../components/Figure.js';
 import { RankBars, type RankItem } from '../../components/charts/RankBars.js';
 import { SmallMultiples } from '../../components/charts/SmallMultiples.js';
@@ -24,7 +26,7 @@ function pairs(value: unknown): [string, string][] {
 // across subsequent turns: superseded datasets and new runs must be visible.
 const reads = new Map<string, Promise<Answer<AnalysisState>>>();
 function useRunContext(card: Data, taskId: string) {
-  const [context, setContext] = useState<FigureSourceContext>();
+  const [resolved, setResolved] = useState<{taskId: string; runId: string; context?: FigureSourceContext}>();
   const runId = object(card.source) && card.source.kind !== 'collection' && string(card.source.run_id);
   useEffect(() => {
     if (!runId) return;
@@ -33,17 +35,20 @@ function useRunContext(card: Data, taskId: string) {
     reads.set(taskId, request);
     let live = true;
     void request.then(result => {
-      if (!live || !result.ok || result.value.task_id !== taskId) return;
-      const state = result.value;
-      const run = state.runs.find(item => item.id === runId && item.task_id === taskId);
-      if (run) setContext({run, analysis: state.analyses.find(item => item.id === run.analysis_id),
-        datasets: state.datasets, superseded: new Set(state.superseded_datasets)});
+      if (!live) return;
+      const state = result.ok && result.value.task_id === taskId ? result.value : undefined;
+      const run = state?.runs.find(item => item.id === runId && item.task_id === taskId);
+      const context = run && state ? {run, analysis: state.analyses.find(item => item.id === run.analysis_id),
+        datasets: state.datasets, superseded: new Set(state.superseded_datasets)} : undefined;
+      setResolved({taskId, runId, context});
     }).catch(() => {
       // A saved card can still show its recorded lines without a live workbook.
+      if (live) setResolved({taskId, runId});
     }).finally(() => { if (reads.get(taskId) === request) reads.delete(taskId); });
     return () => { live = false; };
   }, [taskId, runId]);
-  return context?.run.id === runId && context.run.task_id === taskId ? context : undefined;
+  if (!runId || !bridge()?.analysisState) return undefined;
+  return resolved?.taskId === taskId && resolved.runId === runId ? resolved.context : null;
 }
 
 function sourceInfo(card: Data, value: string, context?: FigureSourceContext): FigureSourceInfo | undefined {
@@ -89,12 +94,39 @@ function Amount({card, onSource, taskId}: Props) {
   const text = string(object(card.value) ? card.value.text : card.value);
   const locator = locatorOf(card);
   const context = useRunContext(card, taskId);
+  const info = sourceInfo(card, text, context ?? undefined);
+  const show = useContext(OpenWorkbookSource);
+  const preview = bridge()?.previewOpen;
+  const [opening, setOpening] = useState(false);
+  const [problem, setProblem] = useState('');
+  const ref = info?.references?.length === 1 && !info.stale ? info.references[0] : undefined;
+  const direct = !locator && ref?.task === taskId && !!show && !!preview && text && text !== '—';
+  async function open() {
+    if (!ref || !show || !preview || opening) return;
+    setOpening(true);
+    setProblem('');
+    try {
+      const {task, sha256, ...target} = ref;
+      const result = await preview(task, sha256, '.xlsx', target);
+      if (result.ok) show(result.value);
+      else setProblem(result.message);
+    } catch {
+      setProblem('工作簿暂时无法打开，请重试。');
+    } finally { setOpening(false); }
+  }
   return <div className="fa-chat-amount">
     <small>{[string(card.subject), string(card.part)].filter(Boolean).join(' · ')}</small>
     {locator && text && text !== '—'
       ? <button type="button" className="fnd-figure-source" aria-label={text + '，打开来源单元格'}
           onClick={() => onSource(locator)}><Figure text={text}/></button>
-      : <FigureSource text={text} info={sourceInfo(card, text, context)}/>}
+      : context === null ? <span aria-busy="true" aria-label="正在核对原表"><Figure text={text}/></span>
+      : direct ? <div className="flex items-center gap-3">
+          <button type="button" className="fnd-figure-source" disabled={opening}
+            aria-label={text + '，打开来源单元格'} onClick={() => void open()}><Figure text={text}/></button>
+          <FigureSource text={text} info={info} detailsOnly/>
+        </div>
+      : <FigureSource text={text} info={info}/>}
+    {problem && <small role="alert">{problem}</small>}
     {string(card.level_label) && <small>{string(card.level_label)}</small>}
     <Lines rows={card.beside}/>
   </div>;
@@ -182,5 +214,19 @@ export const AnswerCard = memo(function AnswerCard({card, taskId, onSource}: Pro
       {card.kind !== 'bridge' && string(card.unit) && <small>单位 · {string(card.unit)}</small>}
     </>;
   }
-  return <section className="fa-chat-card" aria-label={title}><h4>{title}</h4>{body}</section>;
+  const source = object(card.source) ? card.source : {};
+  const runId = string(source.run_id);
+  const dispatch = (detail: ConversationCardAction) => window.dispatchEvent(new CustomEvent(CARD_ACTION, { detail }));
+  const pin = object(card.pin) && card.pin.run_id === runId && object(card.pin.select)
+    && object(card.pin.select.match) && Object.values(card.pin.select.match).every(value => typeof value === 'string')
+    && ['figure', 'rank', 'bridge', 'goal', 'sensitivity'].includes(string(card.pin.kind))
+    ? {kind:card.pin.kind, title, run_id:runId, select:card.pin.select} as PinnedCard : null;
+  return <section className="fa-chat-card" aria-label={title}><h4>{title}</h4>{body}
+    {/^[a-f0-9]{32}$/.test(runId) && <div className="flex gap-2">
+      <Button type="button" size="chip" variant="outline" onClick={() => dispatch(source.kind === 'collection'
+        ? {action: 'open', taskId, kind: 'collection', runId}
+        : {action: 'open', taskId, kind: 'analysis', runId, analysisId: string(source.analysis_id) || null})}>打开结果</Button>
+      {pin && <Button type="button" size="chip" variant="outline" onClick={() => dispatch({action: 'pin', taskId, card: pin})}>钉到看板</Button>}
+    </div>}
+  </section>;
 });

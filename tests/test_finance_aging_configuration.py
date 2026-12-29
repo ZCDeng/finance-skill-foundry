@@ -1,8 +1,5 @@
 """A cutoff date is not a source period, and custom buckets have a typed contract."""
 import json
-from pathlib import Path
-import shutil
-import subprocess
 
 import pytest
 
@@ -96,27 +93,20 @@ def test_real_aging_run_diagnoses_missing_period_and_keeps_failed_run_after_repa
     assert failed_path.read_bytes() == before
 
 
-def test_mcp_and_registered_plugin_advertise_and_validate_canonical_bucket_schema(tmp_path):
-    from foundry.finance_mcp import _tools
+def test_mcp_and_registered_tools_validate_canonical_bucket_schema():
+    from jsonschema import Draft202012Validator
 
-    root = Path(__file__).resolve().parents[1]
+    from foundry.finance_mcp import _tools
+    from foundry.tool_contracts import tools_for_seat
+
     mcp = next(tool for tool in _tools() if tool["name"] == "save_scenario")
     inputs = mcp["inputSchema"]["properties"]["inputs"]["properties"]
     assert "source period" in inputs["as_of"]["description"]
-    ajv = root / "app/extra/dsh/node_modules/ajv/dist/ajv.js"
-    assert ajv.is_file(), "Check schema through the existing registered runtime validator"
-    script = tmp_path / "bucket-contract.mjs"
-    script.write_text(f"""
-import {{ FINANCE_TOOLS }} from {json.dumps((root / 'dsh-plugin/finance-tools.js').as_uri())};
-import Ajv from {json.dumps(ajv.as_uri())};
-const plugin = FINANCE_TOOLS.finance_scenario_save.parameters.properties.spec.properties.inputs.properties.buckets;
-const schemas = [plugin, {json.dumps(inputs['buckets'])}];
-const samples = {json.dumps([BUCKETS, [{'name': 'all', 'min': 0, 'max': None}], [{'label': '0-30', 'min_days': 0, 'max_days': 30}], [{'name': 'a', 'min': False}], [], [{'name': 'a', 'min': 0, 'extra': 1}], [{'name': 'a', 'min': 0, 'max': 1.2}]])};
-process.stdout.write(JSON.stringify(schemas.map(schema => {{
-  const validate = new Ajv({{strict:false}}).compile(schema);
-  return samples.map(sample => validate(sample));
-}})));
-""")
-    result = subprocess.run([shutil.which("node") or "node", str(script)], capture_output=True, text=True, timeout=30)
-    assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout) == [[True, True, False, False, False, False, False]] * 2
+    tool = next(t for t in tools_for_seat("analysis") if t["name"] == "finance_scenario_save")
+    schema = tool["parameters"]["properties"]["spec"]["properties"]["inputs"]["properties"]["buckets"]
+    samples = [BUCKETS, [{"name": "all", "min": 0, "max": None}],
+               [{"label": "0-30", "min_days": 0, "max_days": 30}], [{"name": "a", "min": False}],
+               [], [{"name": "a", "min": 0, "extra": 1}], [{"name": "a", "min": 0, "max": 1.2}]]
+    for buckets in (schema, inputs["buckets"]):
+        validator = Draft202012Validator(buckets)
+        assert [validator.is_valid(x) for x in samples] == [True, True, False, False, False, False, False]

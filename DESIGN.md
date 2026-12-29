@@ -43,7 +43,7 @@ components:
 **Key Characteristics:**
 
 - FA 图形与 Asap Sharp 品牌字；离线 Noto Sans SC 中文工作界面；离线 IBM Plex Mono 财务数字。
-- BoardUI 中性层级表面（浅色 `#ffffff`/`#f7f7f7`/`#ebebeb`，深色 `#121212`/`#171717`/`#262626`）+ 动态 OKLCH 强调色引擎（`blue` 默认、`fa-gold` 经典预设、其余色系及自定义 Hex，持久化至 `preferences.json` 并同步嵌入式 DSH 对话层）。
+- BoardUI 中性层级表面（浅色 `#ffffff`/`#f7f7f7`/`#ebebeb`，深色 `#121212`/`#171717`/`#262626`）+ 动态 OKLCH 强调色引擎（`blue` 默认、`fa-gold` 经典预设、其余色系及自定义 Hex，持久化至 `preferences.json` 并同步工作区原生对话栏）。
 - 悬浮可折叠左侧导航栏（`244px ↔ 60px`，`--fnd-radius-card` 24px 圆角与 `shadow-sidebar`）+ 全局 `⌘K` 命令面板（`FoundryCommandPalette`）；持续对话与六步成果并排，窄窗下自动收窄侧栏优先让出工作区空间。
 - 全量清除 `radix-ui`、`lucide-react`、`cmdk`、`react-day-picker` 历史依赖，原语层全部建立在 BoardUI + React Aria + Remix Icons + `@internationalized/date` 之上。
 - 按真实参数、来源、版本和状态呈现结果与文稿，导出 Word / PDF / HTML / 一页纸保持既定纸面规范不变。
@@ -53,7 +53,7 @@ components:
 - **令牌与动态强调色引擎**：[boardui-theme.css](app/src/styles/boardui-theme.css) 提供 BoardUI 中性面与语义令牌，[accent.ts](app/src/components/boardui/theme/accent.ts) 在运行时生成完整 OKLCH 强调色阶（50–950）与对比安全文字色（浅色 `accent-text` 与深色 `accent-300`），通过 [theme-bridge.tsx](app/src/components/boardui/theme/theme-bridge.tsx) 注入 `document.documentElement[data-accent]`，并同步映射到 `--fnd-accent` / `--fnd-selected` / `--fnd-focus`。默认 `blue`，设置页「显示 → 主题强调色」提供 `BoardUI 蓝`、`FA 琥珀金`（`fa-gold`）、靛蓝、青绿、紫、玫瑰与自定义 `#rrggbb` 输入。
 - **应用壳与全局命令面板**：顶部主导航条替换为左侧悬浮导航栏 [FoundrySidebar.tsx](app/src/components/FoundrySidebar.tsx)（展开 244px、折叠 60px，内置顶部 `⌘K` 快速入口、总览 / 工作区 / 成果库主导航、底部指南 / 主题切换 / 设置）；工作区在窗口宽度 `< 1600px` 时自动折叠为 60px 图标条，确保 `1080×720` 与 `1440×900` 下双栏对话与成果区空间充裕。按下 `⌘K` / `Ctrl+K` 呼出 [FoundryCommandPalette.tsx](app/src/components/FoundryCommandPalette.tsx)（支持搜索页面、最近任务、当前任务六步、新建任务与快速切换 `BoardUI 蓝` / `FA 琥珀金`），打开任何弹层或命令面板时均经 `useNativeCover` 临时收起 Electron 原生对话视图，避免原生 WebContentsView 遮挡浮层。
 - **动效与主题切换**：外观开关 [ThemeSwitch.tsx](app/src/components/ThemeSwitch.tsx) 支持基于点击坐标的圆形扩散 View Transition（`applyAppearanceWithTransition`，不支持或开启减少动态效果时瞬切）；按钮采用 BoardUI `button-press-motion`（`scale(0.985)` 微按压），浮层与命令面板采用 150ms `scale(0.95) + blur(2px)` 柔焦淡入；工作台启动等待升级为 BoardUI `AgentThinking`（`variant="infinity"`，`tone="accent"`），继续支持 `prefers-reduced-motion` 静帧降级。
-- **嵌入式 DSH 对话层同步换肤**：[skin.ts](app/electron/harness/skin.ts) 将深浅主题色板 1:1 对齐 BoardUI `tokens.css`，新增 `harnessAccentSkin(accent)`；[pane.ts](app/electron/harness/pane.ts) 记录 `cssKey` 并在动态换肤时先 `removeInsertedCSS` 再重注，避免样式叠加；[register.ts](app/electron/ipc/register.ts) 在窗口启动与用户修改强调色时通过 `host.applyAccent` 实时同步对话窗格。
+- **右侧原生对话栏**与财务工作台共用 BoardUI 令牌和强调色。工作区内两栏独立滚动，打开命令面板期间保持消息流和输入草稿。只有 Formulator 仍需原生视图遮罩。
 - **五档圆角体系**：`--fnd-radius-mark`（8px）、`--fnd-radius-control`（10px）、`--fnd-radius-container`（16px）、`--fnd-radius-card`（24px，用于悬浮侧栏、总览驾驶舱主卡、初次使用入口卡、汇报大卡）、`--fnd-radius-pill`（9999px），全部页面 CSS 继续受 `tokens.test.ts` 的令牌圆角、九档字号与 4px 间距网格自动化检查约束。
 
 ## Colors
@@ -64,7 +64,7 @@ components:
 
 警告、错误、不可逆删除和输入错误使用砖红警示色 `fnd-warning`，文字用主色，边用 `fnd-warning-line`，浅底用 `fnd-warning-fill`。浅色主色 #a3372b 在白底上 6.69:1，深色主色 #eb9a8c 在 #1f1f1f 上 7.48:1。三件一起换，警示文字旁边不留金色边或金色浅底。
 
-前置 YAML 的 `-dark` 项是同名 CSS token 的深色覆盖值。壳默认跟随系统主题，顶栏右侧的外观开关可以固定为浅色或深色：主进程把选择写进应用自己的目录并设为 `nativeTheme.themeSource`，壳、原生对话和 Formulator 读到的 `prefers-color-scheme` 一起变，不另打 `data-theme`；启动时先读选择再开窗口。开关在「使用指南」左侧，三个 14px 线性图标（跟随系统、浅色、深色）放在与「使用指南」等高的细边胶囊里，是一个 radiogroup，只有一个 Tab 停点，方向键移动并选择；选中项用可点 chip 的选中样式（选择底色加 `fnd-ink` 边）的圆环标出，不用金色，圆环随 `fnd-transition` 滑到新位置，减少动态效果时直接跳。改写自 chanhdai.com 的 theme-switcher（MIT，见[许可](app/src/components/chanhdai.LICENSE.txt)）。表格预览（Univer）有自己的外观开关，仍按原样以深色打开；导出 HTML 跟随读者的浏览器，打印预览固定白底 A4。原生对话在自身主题完成解析后，通过 DSW 语义别名映射同一套底色、文字、边界、金色强调色和警示色；原生的错误色和危险悬停底映射到 `fnd-warning` 与 `fnd-warning-fill`。原生 composer 默认中性边界，悬停保持中性色，仅在聚焦时使用 1px 金色边界。历史标记保留原有金色、灰色、蓝色语义，FA 图形保持自身颜色。
+前置 YAML 的 `-dark` 项是同名 CSS token 的深色覆盖值。壳默认跟随系统主题，顶栏右侧的外观开关可以固定为浅色或深色：主进程把选择写进应用自己的目录并设为 `nativeTheme.themeSource`，壳、原生对话和 Formulator 读到的 `prefers-color-scheme` 一起变，不另打 `data-theme`；启动时先读选择再开窗口。开关在「使用指南」左侧，三个 14px 线性图标（跟随系统、浅色、深色）放在与「使用指南」等高的细边胶囊里，是一个 radiogroup，只有一个 Tab 停点，方向键移动并选择；选中项用可点 chip 的选中样式（选择底色加 `fnd-ink` 边）的圆环标出，不用金色，圆环随 `fnd-transition` 滑到新位置，减少动态效果时直接跳。改写自 chanhdai.com 的 theme-switcher（MIT，见[许可](app/src/components/chanhdai.LICENSE.txt)）。表格预览和原生对话随工作台同步切换外观。导出 HTML 跟随读者的浏览器，打印预览固定白底 A4。
 
 **The Location Rule.** 金色只服务于品牌、当前位置、选择、焦点和原有的历史标记（稿外追问 chip）；警告、错误、不可逆删除和输入错误一律用警示色，不用金色。标题栏按钮平时保持中性，只在当前页签、悬停和聚焦时出现金色。主操作使用既有中性反差，数值与业务状态保留文字。
 

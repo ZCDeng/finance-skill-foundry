@@ -400,7 +400,7 @@ describe('recorded workbook sources', () => {
   const sheet = '04·合并利润表';
   const book = {id: 'pack', task_id: 'task', source_hash: sha256, source_name: '套表.xlsx', name: '8 月套表', metadata: {sheet}};
   const preview = {task: 'task', sha256, excel_range: sheet + '!C5', page: {sheet}};
-  function openCard({ambiguous = false, evidence = false} = {}) {
+  function openCard({ambiguous = false, evidence = false, ready = Promise.resolve()} = {}) {
     const source = {kind: 'analysis', run_id: 'r', lines: [['取数', sheet + '!C5']], files: [{name: book.name}]};
     const pin = {run_id: 'r', select: {match: {entity: '集团'}, column: 'expense'}};
     const card = {kind: 'figure', title: '集团', part: '费用', value: {text: '37.50'}, source, pin};
@@ -414,10 +414,19 @@ describe('recorded workbook sources', () => {
     const datasets = ambiguous ? [book, {...book, id: 'second', source_hash: 'e'.repeat(64)}] : [book];
     const run = {task_id: 'task', id: 'r', created_at: '2026-08-31T00:00:00Z', engine: 'finance', result: {rows: [row]},
       bindings: Object.fromEntries(datasets.map(d => [d.name + d.id, d.id]))};
-    Object.assign(api, {previewOpen, analysisState: vi.fn(async () => ok({task_id: 'task', datasets, runs: [run], analyses: []}))});
+    Object.assign(api, {previewOpen, analysisState: vi.fn(async () => { await ready; return ok({task_id: 'task', datasets, runs: [run], analyses: []}); })});
     render(<ConversationPane {...props} onPreview={onPreview}/>);
     return {previewOpen, onPreview};
   }
+  it('keeps the amount readable until the workbook binding is available', async () => {
+    let release!: () => void;
+    openCard({ready: new Promise<void>(resolve => { release = resolve; })});
+    await screen.findByLabelText('正在核对原表');
+    expect(screen.queryByRole('button', {name: /集团费用 .*查看来源/})).toBeNull();
+    release();
+    fireEvent.click(await screen.findByRole('button', {name: /集团费用 .*查看来源/}));
+    expect(await screen.findByLabelText('原表定位')).toBeTruthy();
+  });
   it.each([false, true])('uses the run binding and prioritizes column evidence when available (%s)', async evidence => {
     const {previewOpen, onPreview} = openCard({evidence});
     const address = evidence ? 'D18' : 'C5';
@@ -427,6 +436,13 @@ describe('recorded workbook sources', () => {
     fireEvent.click(within(links).getByRole('button', {name: sheet + '!' + address}));
     await waitFor(() => expect(onPreview).toHaveBeenCalledWith(preview));
     expect(previewOpen).toHaveBeenCalledWith('task', sha256, '.xlsx', {run_id: 'r', sheet, focus_range: address});
+  });
+
+  it('jumps directly to the uniquely bound cell without needing the popover', async () => {
+    const {previewOpen, onPreview} = openCard({evidence: true});
+    fireEvent.click(await screen.findByRole('button', {name: /37.50，打开来源单元格/}));
+    await waitFor(() => expect(onPreview).toHaveBeenCalledWith(preview));
+    expect(previewOpen).toHaveBeenCalledWith('task', sha256, '.xlsx', {run_id: 'r', sheet, focus_range: 'D18'});
   });
 
   it('leaves only the source description when two bound workbooks carry the same sheet', async () => {

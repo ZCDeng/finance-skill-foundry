@@ -449,3 +449,94 @@ def test_persisted_child_events_record_spawning_parent_turn(tmp_path):
             assert any(e["event"] == {"type": "text", "text": "第一轮子任务结果"} for e in child_events)
 
     asyncio.run(run())
+
+
+def test_real_tool_pages_fit_after_provider_reference_expansion(tmp_path):
+    from foundry.agent_server.tool_groups import LIMIT, schema_cost
+    from foundry.tool_contracts import tools_for_seat
+
+    async def check():
+        root = tmp_path / "var"
+        task = TaskStore(root).create(title="工具页")
+        sid = server.register(root, {"taskId": task.id, "role": "analysis"})["sessionId"]
+        cfg = dict(type="openai_compatible", modelId="local", baseUrl="http://127.0.0.1:8000/v1",
+                   authMode="none", contextWindow=32768)
+        agent = server.build_agent(root, sid, "analysis", server.workspace_for(root, task.id), cfg, [], None)
+        switch = await agent.toolkit.get_tool("switch_tool_group")
+        from agentscope.message import ToolResultState
+        for stage, target in (("compute", "analysis-script"), ("delivery", "prepare_explanation"),
+                              ("delivery", "save_explanation_draft"), ("delivery", "analysis-draft")):
+            result = await switch(stage=stage, tool=target)
+            assert result.state == ToolResultState.SUCCESS
+            schemas = await agent.toolkit.get_tool_schemas()
+            wire, _ = agent.model._format_tools(schemas, None)
+            assert target in {item["function"]["name"] for item in wire}
+            assert schema_cost(wire) < LIMIT, target
+        cfg["contextWindow"] = 65536
+        full = server.build_agent(root, sid, "analysis", server.workspace_for(root, task.id), cfg, [], None)
+        schemas = await full.toolkit.get_tool_schemas()
+        names = {row["name"] for row in tools_for_seat("analysis")} - {"web_search"}
+        assert {item["function"]["name"] for item in schemas} == names
+        from foundry.agent_server.middlewares import SEATS
+        from agentscope.message import SystemMsg
+        wire, _ = full.model._format_tools(schemas, None)
+        prompt = SystemMsg("finance", SEATS["analysis"])
+        total = await full.model.count_tokens([prompt], schemas)
+        assert total < full.context_config.trigger_ratio * full.model.context_size
+        assert abs(total - await full.model.count_tokens([prompt]) - schema_cost(wire)) < 5
+    asyncio.run(check())
+
+
+def test_provider_budgets_preserve_every_contract_and_do_not_mutate_validators(tmp_path):
+    from copy import deepcopy
+    from agentscope.tool import RegisteredTool
+    from foundry.agent_server.dispatcher import build_tools
+    from foundry.agent_server.models import build_model
+    from foundry.agent_server.token_counter import configure_offline
+    from foundry.agent_server.tool_groups import LIMIT, ToolPages, full_roster, schema_cost
+    from foundry.tool_contracts import tools_for_seat
+
+    configure_offline()
+    tools = build_tools(var_root=tmp_path, session_id="schema", seat="analysis",
+                        workspace=tmp_path, search=lambda _: [])
+    stages = {item["name"]: item["stage"] for item in tools_for_seat("analysis")}
+    assert len(stages) == 81
+    original = deepcopy({tool.name: tool.input_schema for tool in tools})
+
+    def check_fields(source, projection):
+        if isinstance(source, dict):
+            assert set(source) - set(projection) <= {"description", "examples", "$comment"}
+            for key, value in projection.items():
+                if key in {"properties", "$defs"}:
+                    assert set(value) == set(source[key])
+                check_fields(source[key], value)
+        elif isinstance(source, list):
+            for left, right in zip(source, projection, strict=True):
+                check_fields(left, right)
+        else:
+            assert source == projection
+
+    for kind in ("openai_compatible", "polystrata_local", "openai", "anthropic", "deepseek",
+                 "dashscope", "gemini", "zhipu", "moonshot", "minimax", "ollama"):
+        config = dict(type=kind, modelId="local", baseUrl="http://127.0.0.1:8000/v1", authMode="none")
+        model = build_model({**config, "contextWindow": 32768})
+        pages = ToolPages(tools, stages, model)
+        names = []
+        for group in pages.pages.values():
+            for page in group:
+                raw = [RegisteredTool(t).get_tool_schema() for t in [pages.switch, *page]]
+                wire, _ = model._format_tools(raw, None)
+                assert schema_cost(wire) < LIMIT, kind
+                for tool in page:
+                    names.append(tool.name)
+                    check_fields(original[tool.name], tool.input_schema)
+        assert sorted(names) == sorted(stages)
+        model = build_model({**config, "contextWindow": 65536})
+        roster = full_roster(tools, model)
+        assert {tool.name for tool in roster} == set(stages)
+        for tool in roster:
+            check_fields(original[tool.name], tool.input_schema)
+        raw = [RegisteredTool(t).get_tool_schema() for t in roster]
+        wire, _ = model._format_tools(raw, None)
+        assert schema_cost(wire) < 65536 * 0.75, kind
+    assert {tool.name: tool.input_schema for tool in tools} == original

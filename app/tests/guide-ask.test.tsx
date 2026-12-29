@@ -9,12 +9,14 @@ import { AskLink, GuideHub } from '../src/views/guide/GuideHub.js';
 
 afterEach(cleanup);
 
-const CLIENT = readFileSync(resolve(process.cwd(), '../dsh-plugin/client.js'), 'utf8');
+const shortcuts: {id: string; prompt: string}[] = JSON.parse(
+  readFileSync(resolve(process.cwd(), '../foundry/resources/tool_contracts/shortcuts.json'), 'utf8')
+).shortcuts;
 
 it('asks with the same words as the composer\'s 「/」 menu', () => {
-  const shared = Object.entries(ASK_PROMPTS).filter(([id]) => CLIENT.includes(`id: '${id}'`));
+  const shared = Object.entries(ASK_PROMPTS).filter(([id]) => shortcuts.some(item => item.id === id));
   expect(shared.length).toBeGreaterThanOrEqual(6);
-  for (const [id, prompt] of shared) expect(CLIENT, id).toContain(`prompt: '${prompt}'`);
+  for (const [id, prompt] of shared) expect(shortcuts.find(item => item.id === id)?.prompt, id).toBe(prompt);
 });
 
 it('puts the question into the conversation and nothing else', () => {

@@ -30,6 +30,7 @@ export type ProviderInput = Omit<Provider, 'hasKey' | 'hasHeaders'> & {
   apiKey?: string; searchKey?: string; headers?: Record<string, string>; defaultModel?: string;
 };
 export interface Catalogue {
+  migrationPending?: boolean;
   providers: Provider[];
   selected?: { provider: string; model: string };
 }
@@ -40,12 +41,21 @@ export interface Capabilities {
 }
 
 interface Vault {
-  isEncryptionAvailable(): boolean;
-  encryptString(value: string): Buffer;
-  decryptString(value: Buffer): string;
+  isAsyncEncryptionAvailable(): Promise<boolean>;
+  encryptStringAsync(value: string): Promise<Buffer>;
+  decryptStringAsync(value: Buffer): Promise<{result: string}>;
 }
+async function keychain<T>(operation: Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('钥匙串响应超时，原配置未更改。请解锁后重试。')), 12000);
+  });
+  try { return await Promise.race([operation, timeout]); }
+  finally { clearTimeout(timer); }
+}
+
 interface Stored extends Provider { sealed?: string }
-type Database = { providers: Stored[]; selected?: Catalogue['selected'] };
+type Database = { providers: Stored[]; selected?: Catalogue['selected']; migrationPending?: boolean };
 type ImportResult = { providers: ProviderInput[]; selected?: Catalogue['selected'] };
 
 function string(value: unknown, limit = 512): string {
@@ -92,28 +102,36 @@ function validate(input: ProviderInput, previous?: Stored): Provider {
 }
 
 function publicView(db: Database): Catalogue {
-  return { providers: db.providers.map(({ sealed: _, ...rest }) => rest), selected: db.selected };
+  return { migrationPending: db.migrationPending, providers: db.providers.map(({ sealed: _, ...rest }) => rest), selected: db.selected };
 }
 
 export class ProviderStore {
   private readonly path: string;
-  private migrating?: Promise<void>;
+  private initialized?: Promise<void>;
+  private writes: Promise<void> = Promise.resolve();
+
+  private update(operation: (db: Database) => Promise<Catalogue>) {
+    const next = this.writes.then(async () => operation(await this.read()));
+    this.writes = next.then(() => undefined, () => undefined);
+    return next;
+  }
 
   constructor(private readonly folder: string, private readonly vault: Vault,
               private readonly importLegacy: () => Promise<ImportResult>) {
     this.path = join(folder, 'providers.json');
   }
 
-  private open(row: Stored): {apiKey?: string; searchKey?: string; headers?: Record<string, string>} {
+  private async open(row: Stored): Promise<{apiKey?: string; searchKey?: string; headers?: Record<string, string>}> {
     if (!row.sealed) return {};
-    return JSON.parse(this.vault.decryptString(Buffer.from(row.sealed, 'base64')));
+    const {result} = await keychain(this.vault.decryptStringAsync(Buffer.from(row.sealed, 'base64')));
+    return JSON.parse(result);
   }
 
-  private seal(input: ProviderInput, previous?: Stored): Stored {
+  private async seal(input: ProviderInput, previous?: Stored): Promise<Stored> {
     const row = validate(input, previous);
     // A changed destination must never inherit a credential from another service.
     const old = previous && previous.baseUrl === row.baseUrl && previous.type === row.type
-      ? this.open(previous) : {};
+      ? await this.open(previous) : {};
     const apiKey = row.authMode === 'api_key' ? input.apiKey ?? old.apiKey : undefined;
     const searchKey = row.searchUrl ? input.searchKey || (previous?.searchUrl === row.searchUrl ? old.searchKey : undefined) : undefined;
     if (row.searchUrl && !searchKey) throw new Error('请填写搜索服务密钥或清空搜索地址。');
@@ -127,9 +145,9 @@ export class ProviderStore {
     row.hasKey = !!apiKey;
     row.hasHeaders = Object.keys(headers).length > 0;
     if (!row.hasKey && !row.hasHeaders && !searchKey) return row;
-    if (!this.vault.isEncryptionAvailable()) throw new Error('系统钥匙串不可用，凭证未保存。');
+    if (!await keychain(this.vault.isAsyncEncryptionAvailable())) throw new Error('系统钥匙串不可用，凭证未保存。');
     const plain = JSON.stringify({ searchKey: searchKey ? string(searchKey, 8192) : undefined, apiKey: apiKey ? string(apiKey, 16384) : undefined, headers });
-    return { ...row, sealed: this.vault.encryptString(plain).toString('base64') };
+    return { ...row, sealed: (await keychain(this.vault.encryptStringAsync(plain))).toString('base64') };
   }
 
   private write(db: Database) {
@@ -140,48 +158,66 @@ export class ProviderStore {
     return publicView(db);
   }
 
-  private async read(): Promise<Database> {
-    if (!existsSync(this.path)) {
-      this.migrating ??= this.importLegacy().then(data => {
-        if (!existsSync(this.path))
-          this.write({providers: data.providers.map(row => this.seal(row)), selected: data.selected});
-      }).finally(() => { this.migrating = undefined; });
-      await this.migrating;
-    }
+  private snapshot(): Database {
+    if (!existsSync(this.path)) return {providers: [], migrationPending: true};
     return JSON.parse(readFileSync(this.path, 'utf8'));
+  }
+
+  private async initialize() {
+    if (!this.snapshot().migrationPending) return;
+    try {
+      const legacy = await this.importLegacy();
+      const providers = await Promise.all(legacy.providers.map(row => this.seal(row)));
+      const current = this.snapshot();
+      if (!current.migrationPending) return;
+      const ids = new Set(current.providers.map(row => row.id));
+      this.write({
+        providers: [...current.providers, ...providers.filter(row => !ids.has(row.id))],
+        selected: current.selected ?? legacy.selected,
+      });
+    } catch {
+      // Preserve the original profile for the next launch. A user may still
+      // add a keyless endpoint while the system vault is unavailable.
+    }
+  }
+
+  private async read(): Promise<Database> {
+    this.initialized ??= this.initialize();
+    await this.initialized;
+    return this.snapshot();
   }
 
   async list() { return publicView(await this.read()); }
 
-  async save(input: ProviderInput) {
-    await this.read();
-    const db: Database = JSON.parse(readFileSync(this.path, 'utf8'));
-    const index = db.providers.findIndex(row => row.id === input.id);
-    const row = this.seal(input, db.providers[index]);
-    if (index < 0) db.providers.push(row);
-    else db.providers[index] = row;
-    if (input.defaultModel || !db.selected || db.selected.provider === row.id) {
-      const requested = input.defaultModel ?? db.selected?.model;
-      db.selected = {provider: row.id, model: row.models.find(m => m.modelId === requested)?.modelId ?? row.models[0].modelId};
-    }
-    return this.write(db);
+  save(input: ProviderInput) {
+    return this.update(async db => {
+      const index = db.providers.findIndex(row => row.id === input.id);
+      const row = await this.seal(input, db.providers[index]);
+      if (index < 0) db.providers.push(row);
+      else db.providers[index] = row;
+      if (input.defaultModel || !db.selected || db.selected.provider === row.id) {
+        const requested = input.defaultModel ?? db.selected?.model;
+        db.selected = {provider: row.id, model: row.models.find(m => m.modelId === requested)?.modelId ?? row.models[0].modelId};
+      }
+      return this.write(db);
+    });
   }
 
-  async delete(id: string) {
-    await this.read();
-    const db: Database = JSON.parse(readFileSync(this.path, 'utf8'));
-    db.providers = db.providers.filter(row => row.id !== string(id));
-    if (db.selected?.provider === id) db.selected = undefined;
-    return this.write(db);
+  delete(id: string) {
+    return this.update(async db => {
+      db.providers = db.providers.filter(row => row.id !== string(id));
+      if (db.selected?.provider === id) db.selected = undefined;
+      return this.write(db);
+    });
   }
 
   async preview(input: ProviderInput, modelId: string) {
     const db = await this.read();
-    const row = this.seal({...input, models: input.models.map(m => ({...m, modelId: m.modelId || 'discovery'}))},
+    const row = await this.seal({...input, models: input.models.map(m => ({...m, modelId: m.modelId || 'discovery'}))},
       db.providers.find(p => p.id === input.id));
     const {type, baseUrl, authMode, compat} = row;
     const model = row.models.find(m => m.modelId === modelId);
-    return {type, baseUrl, authMode, compat, ...model, modelId, ...this.open(row)};
+    return {type, baseUrl, authMode, compat, ...model, modelId, ...await this.open(row)};
   }
 
   async resolve(id?: string, modelId?: string) {
@@ -191,21 +227,21 @@ export class ProviderStore {
     if (!row || !model) throw new Error('请先在设置中选择模型。');
     if (row.authMode === 'api_key' && !row.hasKey) throw new Error('请先填写服务密钥。');
     const {type, baseUrl, authMode, compat} = row;
-    return {providerId:row.id, searchUrl: row.searchUrl, type, baseUrl, authMode, compat, ...model, ...this.open(row)};
+    return {providerId:row.id, searchUrl: row.searchUrl, type, baseUrl, authMode, compat, ...model, ...await this.open(row)};
   }
 }
 
 // The frozen Python runtime already includes a safe YAML loader. Pass secrets
 // through anonymous pipes only, never through argv, environment or log output.
-export function providerOperation<T>(folder: string, action: 'import' | 'preflight', data = {}): Promise<T> {
+function importProfile(folder: string, data: {settings: string; credentials: string}): Promise<ImportResult> {
   return new Promise((resolve, reject) => {
     const child = execFile(process.env.FOUNDRY_BIN ?? 'foundry',
-      ['agent-serve', '--var', join(folder, 'var'), '--provider-operation', action],
+      ['agent-serve', '--var', join(folder, 'var'), '--provider-operation', 'import'],
       {timeout: 15000, maxBuffer: 2 ** 20}, (error, stdout) => {
         if (!error) {
           try { resolve(JSON.parse(stdout)); return; } catch { /* reject without child output */ }
         }
-        reject(new Error(action === 'import' ? '旧模型配置导入失败。' : '检测失败，请检查服务地址、模型与认证信息。'));
+        reject(new Error('旧模型配置导入失败。'));
       });
     child.stdin?.on('error', () => reject(new Error('未能连接模型服务。')));
     child.stdin?.end(JSON.stringify(data));
@@ -214,7 +250,7 @@ export function providerOperation<T>(folder: string, action: 'import' | 'preflig
 
 export function providerStore(folder: string, vault: Vault) {
   return new ProviderStore(folder, vault, () => existsSync(join(folder, 'harness', 'settings.yaml'))
-    ? providerOperation<ImportResult>(folder, 'import', {
+    ? importProfile(folder, {
       settings: readFileSync(join(folder, 'harness', 'settings.yaml'), 'utf8'),
       credentials: existsSync(join(folder, 'harness', '.credentials.yaml'))
         ? readFileSync(join(folder, 'harness', '.credentials.yaml'), 'utf8') : '',

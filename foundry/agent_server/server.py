@@ -61,7 +61,7 @@ def build_agent(root, session, seat, workspace, config, steering, state, slots=N
     from .models import build_model
     from .subagents import agent_delegate
     from .token_counter import install_token_counter
-    from .tool_groups import ToolPages, roster_mode
+    from .tool_groups import ToolPages, full_roster, roster_mode
 
     def make_model():
         model = install_token_counter(build_model(config))
@@ -72,13 +72,16 @@ def build_agent(root, session, seat, workspace, config, steering, state, slots=N
     delegate = agent_delegate(var_root=root, model_factory=make_model, publish=publish)
     tools = build_tools(var_root=root, session_id=session, seat=seat, workspace=workspace,
                         delegate=slots.wrap(delegate) if slots else delegate, search=search_client(config))
+    model = make_model()
     pages = None
     roster = list(tools)
     if mode == "grouped":
         stages = {item["name"]: item["stage"] for item in tools_for_seat(seat)}
-        pages = ToolPages(tools, stages)
+        pages = ToolPages(tools, stages, model)
         tools = pages.initial()
-    agent = create_agent(model=make_model(), tools=tools, seat=seat, session_id=session,
+    elif mode == "full":
+        tools = full_roster(tools, model)
+    agent = create_agent(model=model, tools=tools, seat=seat, session_id=session,
                          var_root=root, steering=steering, state=state)
     if pages:
         from agentscope.permission import PermissionBehavior, PermissionRule
@@ -464,29 +467,19 @@ def legacy_routes(data):
     return result
 
 
-def provider_operation(action):
-    import sys
-    data = json.load(sys.stdin)
-    if action == "import":
-        result = legacy_routes(data)
-    else:
-        from .endpoint_preflight import preflight
-        result = asyncio.run(preflight(data))
-    print(json.dumps(result, ensure_ascii=False))
-    return 0
-
-
 def main(argv):
     parser = argparse.ArgumentParser(prog="foundry agent-serve")
     parser.add_argument("--var", required=True)
     parser.add_argument("--host", choices=["127.0.0.1"], default="127.0.0.1")
     parser.add_argument("--port", type=int, choices=[0], default=0)
     parser.add_argument("--self-test", action="store_true")
-    parser.add_argument("--provider-operation", choices=["import", "preflight"])
+    parser.add_argument("--provider-operation", choices=["import"])
     args = parser.parse_args(argv)
     if args.provider_operation:
         try:
-            return provider_operation(args.provider_operation)
+            import sys
+            print(json.dumps(legacy_routes(json.load(sys.stdin)), ensure_ascii=False))
+            return 0
         except Exception:
             return 1
     os.umask(0o077)

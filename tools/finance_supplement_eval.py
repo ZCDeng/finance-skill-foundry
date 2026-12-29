@@ -165,15 +165,15 @@ def rollup(planned, attempts):
             "original_slots_credit": 0, "original_release_accepted": False, "human_signoff": False}
 
 
-def candidate_identity(path, foundry, plugin):
+def candidate_identity(path, foundry):
     value = json.loads(path.read_text())
     root = path.parent.resolve()
     for relative, digest in value["files"].items():
         file = (root / relative).resolve()
         if not file.is_relative_to(root) or base.file_hash(file) != digest:
             raise ValueError("candidate hash mismatch: " + relative)
-    if foundry.resolve() != root / "foundry-cli" or plugin.resolve() != root / "dsh-plugin" or ROOT.resolve() != root:
-        raise ValueError("run the frozen controller, Foundry and plugin from the same candidate")
+    if foundry.resolve() != root / "foundry-cli" or ROOT.resolve() != root:
+        raise ValueError("run the frozen controller and Foundry from the same candidate")
     return base.file_hash(path)
 
 
@@ -182,19 +182,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--candidate-source", type=Path, required=True)
     parser.add_argument("--foundry", type=Path, required=True)
-    parser.add_argument("--plugin", type=Path, required=True)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--fixtures", type=Path, default=ROOT / "tests/fixtures/finance_supplements/three_statement_v1")
     parser.add_argument("--case-id", action="append", default=[])
     parser.add_argument("--repeat-index", type=int, choices=(1, 2, 3))
     parser.add_argument("--mode", choices=("prepare", "live"), default="prepare")
-    parser.add_argument("--dsh-root", type=Path, default=base.legacy.DEFAULT_DSH_ROOT)
-    parser.add_argument("--credentials-home", type=Path, default=base.legacy.DEFAULT_CREDENTIALS_HOME)
+    base.legacy.add_model_argument(parser)
     args = parser.parse_args()
-    for field in ("candidate_source", "foundry", "plugin", "output", "fixtures", "dsh_root", "credentials_home"):
+    for field in ("candidate_source", "foundry", "output", "fixtures"):
         setattr(args, field, getattr(args, field).resolve())
     args.output.mkdir(parents=True, exist_ok=False)
-    identity = candidate_identity(args.candidate_source, args.foundry, args.plugin)
+    identity = candidate_identity(args.candidate_source, args.foundry)
     if args.fixtures != ROOT / "tests/fixtures/finance_supplements/three_statement_v1":
         raise ValueError("use supplementary fixtures from the same frozen candidate")
     suite = shared.load_suite(args.fixtures)
@@ -217,22 +215,21 @@ def main():
     for selected in selections:
         selected["required_resources"] = base.required_resources(selected, Path(methods["root"]))
     original = ROOT / "tests/fixtures/finance_evals/professional/release_manifest.json"
-    model = base.model_selection(json.loads(original.read_text())["actual_model_contract"])
+    config, model = base.runtime_selection(args)
     dependencies = base.freeze_dependencies(args.output)
     supplementary_dependencies = {}
-    for filename in ("finance_supplement_eval.py", "finance_supplement_cases.py"):
+    for filename in ("finance_supplement_eval.py", "finance_supplement_cases.py", "verify_finance_mutation_pipeline.py"):
         destination = args.output / "supplementary-dependencies" / filename
         destination.parent.mkdir(exist_ok=True)
         shutil.copyfile(ROOT / "tools" / filename, destination)
         supplementary_dependencies[str(destination.relative_to(args.output))] = base.file_hash(destination)
     identities = {key: item["sha256"] for key, item in dependencies.items()}
     identities.update(candidate_source_manifest=identity, foundry_entry=base.file_hash(args.foundry),
-                      plugin=base.tree_hash(args.plugin, suffixes={".js", ".json", ".yml"}),
                       methods=base.tree_hash(Path(methods["root"])), frozen_manifest=base.file_hash(original),
                       supplementary_manifest=base.file_hash(args.fixtures / "manifest.json"),
-                      dsh_pin=base.file_hash(args.dsh_root / "PIN"), dsh_lock=base.file_hash(args.dsh_root / "package-lock.json"))
+                      **base.runtime_identities(config))
     if args.mode == "live":
-        isolated = base.isolation_probe(args.foundry, args.plugin, args.output)
+        isolated = base.isolation_probe(args.foundry, args.output)
         if isolated["status"] != "passed":
             raise ValueError("runtime isolation failed")
     seeds = base.seed_public_cases(args.foundry, args.output / "var", args.output, selections)
@@ -255,7 +252,7 @@ def main():
                              + "此授权仅用于公开合成管理预测，不代表真实业务审批。尚无需求、计算运行、草稿或完成回执。")
         runtime_seed(seed)
     write_new(args.output / "initial-seeds.json", seeds)
-    manifest = {"suite_id": SUITE, "mode": args.mode, "created_at": datetime.now(timezone.utc).isoformat(),
+    manifest = {"version": 3, "suite_id": SUITE, "mode": args.mode, "created_at": datetime.now(timezone.utc).isoformat(),
                 "candidate": identity, "planned_slots": all_slots, "selected_slots": slots, "identities": identities,
                 "model": model, "limits": contract["limits"], "controller_attempt_retries": 0,
                 "evaluator_dependencies": dependencies, "supplementary_dependencies": supplementary_dependencies,
@@ -268,7 +265,7 @@ def main():
     if args.mode == "prepare":
         print(json.dumps({"status": "prepared", "selected": len(slots), "provider_calls": 0, "original_slots_credit": 0}))
         return 0
-    result = base.launch_runtime(args, selections, model, methods, seeded=seeds)
+    result = base.launch_runtime(args, config, methods, seeded=seeds)
     observed = result["observation"]
     observed_by_id = {row["id"]: row for row in observed.get("cases", [])}
     observation_set_valid = (len(observed.get("cases", [])) == len(seeds)
@@ -301,15 +298,14 @@ def main():
                    "identities": identities, "original_slots_credit": 0, "human_signoff": False}
         base.append_attempt(args.output / "attempts.jsonl", attempt)
         attempts.append(attempt)
-    after = candidate_identity(args.candidate_source, args.foundry, args.plugin)
+    after = candidate_identity(args.candidate_source, args.foundry)
     if after != identity or base.file_hash(args.fixtures / "manifest.json") != identities["supplementary_manifest"]:
         raise ValueError("candidate or suite changed during model execution")
     if not all(base.verify_runtime_evidence(args.output, manifest, seed) for seed in seeds):
         raise ValueError("immutable runtime evidence changed")
     if any(base.file_hash(args.output / name) != digest for name, digest in supplementary_dependencies.items()):
         raise ValueError("supplementary evaluator dependency changed")
-    if (base.file_hash(args.dsh_root / "PIN") != identities["dsh_pin"]
-            or base.file_hash(args.dsh_root / "package-lock.json") != identities["dsh_lock"]
+    if (any(identities[k] != v for k, v in base.runtime_identities(config).items())
             or base.tree_hash(Path(methods["root"])) != identities["methods"]):
         raise ValueError("runtime or method resource identity changed")
     summary = rollup(slots, attempts)

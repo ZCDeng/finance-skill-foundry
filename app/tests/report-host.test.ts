@@ -60,7 +60,7 @@ let directory: string;
 beforeEach(async () => {
   vi.clearAllMocks(); mocks.printed = undefined;
   directory = await mkdtemp(path.join(tmpdir(), 'report-host-test-'));
-  const fontPath = path.join(directory, 'dsh/assets/fonts/NotoSansSC-variable.woff2');
+  const fontPath = path.join(directory, 'fonts/NotoSansSC-variable.woff2');
   await mkdir(path.dirname(fontPath), { recursive: true });
   await writeFile(fontPath, 'font');
   Object.defineProperty(process, 'resourcesPath', { value: directory, configurable: true });
@@ -218,7 +218,7 @@ describe('document boundary and task ownership', () => {
 
   it('passes the projection marker into PDF page headers before registering the export', async () => {
     const chosen = path.join(directory, 'chosen.pdf');
-    const fontPath = path.join(directory, 'dsh/assets/fonts/NotoSansSC-variable.woff2');
+    const fontPath = path.join(directory, 'fonts/NotoSansSC-variable.woff2');
     await mkdir(path.dirname(fontPath), { recursive: true });
     await writeFile(fontPath, 'font');
     Object.defineProperty(process, 'resourcesPath', { value: directory, configurable: true });

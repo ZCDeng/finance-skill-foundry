@@ -1,201 +1,116 @@
-import { existsSync, readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { once } from 'node:events';
+import { createServer } from 'node:http';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AgentClient } from '../electron/agent/client.js';
+import { AgentHost } from '../electron/agent/host.js';
 
-import {
-  FENCED_METHODS,
-  FENCE_REASON,
-  type FencedMethod,
-  fencedMethod,
-  installFence,
-} from '../electron/harness/fence.js';
+const token = 'private-'.repeat(5);
+const model = { providerId: 'configured', modelId: 'configured-model' };
 
-const HARNESS = 'http://127.0.0.1:49980';
-/** Formulator's own loopback server, which this fence has no business touching. */
-const FORMULATOR = 'http://127.0.0.1:5567';
+function fixture() {
+  const resolve = vi.fn().mockResolvedValue(model);
+  const publish = vi.fn();
+  const host = new AgentHost({
+    varRoot: '/store', userData: '/app', providers: { resolve } as never, publish, onExit: vi.fn(),
+  });
+  const connect = vi.spyOn(host, 'connect').mockResolvedValue(new AgentClient(41000, token));
+  const request = vi.fn();
+  vi.stubGlobal('fetch', request);
+  return { host, connect, resolve, request, publish };
+}
 
-describe('what the embedded page may not do', () => {
-  it('names the three calls that would make a session nothing accounts for', () => {
-    // `session.create` is the New Session button. `session.fork` is the same
-    // outcome under another name -- it answers with a new session id. And
-    // `agentPreset.select` re-presets a session that is already open, which is
-    // the fence for 追问 (query-locked only) taken off from the side.
-    expect([...FENCED_METHODS].sort()).toEqual([
-      'agentPreset.select',
-      'session.create',
-      'session.fork',
+afterEach(() => { vi.unstubAllGlobals(); });
+
+describe('desktop agent permissions', () => {
+  it('requires registration and explicit opening before any history, prompt, answer or control request', async () => {
+    const { host, connect, resolve, request } = fixture();
+    const { sessionId } = await host.open('analysis');
+    for (const id of [sessionId, 'unknown', 'child', '../other']) {
+      await expect(host.history(id)).rejects.toThrow('请先打开当前任务');
+      await expect(host.send(id, { text: '继续' })).rejects.toThrow('请先打开当前任务');
+      await expect(host.send(id, { answers: [] })).rejects.toThrow('请先打开当前任务');
+      await expect(host.control(id, 'stop')).rejects.toThrow('请先打开当前任务');
+    }
+    expect(connect).not.toHaveBeenCalled();
+    expect(resolve).not.toHaveBeenCalled();
+    expect(request).not.toHaveBeenCalled();
+  });
+
+  it('rejects path substitution, session creation, forking and role changes locally', async () => {
+    const { host, connect } = fixture();
+    for (const id of ['', '..', 'a/b', 'a%2Fb', 'a?x=1', 'a#x', 'a\n', 'http://localhost']) {
+      await expect(host.show(id)).rejects.toThrow('会话编号无效');
+    }
+    await host.show('a-b_1');
+    for (const action of ['create', 'fork', 'select', 'turn', 'stop/../turn', 'steer?seat=author']) {
+      await expect(host.control('a-b_1', action as never)).rejects.toThrow('不支持此操作');
+    }
+    expect(connect).not.toHaveBeenCalled();
+  });
+
+  it('only forwards the resolved model and message to the active session, never renderer-supplied authority', async () => {
+    const { host, request, resolve, publish } = fixture();
+    const id = 'active';
+    await host.show(id);
+    const end = { type: 'end', pending: 0 };
+    const turn = () => new Response('data: ' + JSON.stringify(end) + '\n\n', {
+      headers: { 'content-type': 'text/event-stream' },
+    });
+    request.mockResolvedValueOnce(turn()).mockResolvedValueOnce(turn())
+      .mockResolvedValueOnce(Response.json({ ok: true })).mockResolvedValueOnce(Response.json({ ok: true }));
+    const extra = {
+      taskId: 'foreign', sessionId: 'other', seat: 'author', cwd: '/other', token: 'forged',
+      baseUrl: 'http://other', apiKey: 'injected', provider: 'p', model: 'm',
+    };
+    await host.send(id, { ...extra, text: '检查' });
+    await vi.waitFor(() => expect(publish).toHaveBeenCalledTimes(1));
+    await host.send(id, { ...extra, answers: ['是'] });
+    await vi.waitFor(() => expect(publish).toHaveBeenCalledTimes(2));
+    expect(resolve.mock.calls).toEqual([['p', 'm'], ['p', 'm']]);
+    expect(publish.mock.calls).toEqual([[id, end], [id, end]]);
+    await host.control(id, 'steer', '补充');
+    await host.control(id, 'stop');
+    expect(request.mock.calls.map(([url, init]) => [url, init.method, JSON.parse(init.body)])).toEqual([
+      ['http://127.0.0.1:41000/api/sessions/active/turn', 'POST', { model, text: '检查' }],
+      ['http://127.0.0.1:41000/api/sessions/active/answer', 'POST', { model, answers: ['是'] }],
+      ['http://127.0.0.1:41000/api/sessions/active/steer', 'POST', { text: '补充' }],
+      ['http://127.0.0.1:41000/api/sessions/active/stop', 'POST', {}],
     ]);
-  });
-
-  it('catches each of them on the harness origin', () => {
-    for (const method of FENCED_METHODS) {
-      expect(fencedMethod(`${HARNESS}/api/${method}`, HARNESS)).toBe(method);
+    for (const [, init] of request.mock.calls) {
+      expect(init.redirect).toBe('error');
+      expect(init.headers.Authorization).toBe('Bearer ' + token);
     }
   });
 
-  /*
-   * Everything the runtime does that is not creating a session goes through the
-   * same `/api/` path. A fence that took the path alone would stop the page
-   * talking at all -- typing, listing, cancelling, reading history.
-   */
-  it("lets the rest of the page's own traffic through", () => {
-    for (const method of [
-      'session.prompt',
-      'session.list',
-      'session.cancel',
-      'session.history',
-      'session.rename',
-      'agentPreset.list',
-      'settings.update',
-      'events.mux',
-    ]) {
-      expect(fencedMethod(`${HARNESS}/api/${method}`, HARNESS)).toBeNull();
-    }
-  });
-
-  it('leaves the other embedded server alone', () => {
-    // Formulator is served on its own loopback port. Same shape of URL, and not
-    // this fence's business.
-    expect(fencedMethod(`${FORMULATOR}/api/session.create`, HARNESS)).toBeNull();
-  });
-
-  it('does nothing before the harness has an origin', () => {
-    // The banner names the port after the child is up, and requests exist in
-    // the window before that. A null origin must not match everything.
-    expect(fencedMethod(`${HARNESS}/api/session.create`, null)).toBeNull();
-  });
-
-  it('matches the whole path segment, not a prefix of it', () => {
-    expect(fencedMethod(`${HARNESS}/api/session.createx`, HARNESS)).toBeNull();
-    expect(fencedMethod(`${HARNESS}/api/session.create/extra`, HARNESS)).toBeNull();
-    expect(fencedMethod(`${HARNESS}/session.create`, HARNESS)).toBeNull();
-  });
-
-  it('refuses to guess at something that is not a URL', () => {
-    expect(fencedMethod('not a url', HARNESS)).toBeNull();
-    expect(fencedMethod('', HARNESS)).toBeNull();
-  });
-
-  it('has a sentence for every call it blocks, naming the way in that works', () => {
-    // A refusal that does not say what to press instead reads as a broken
-    // button, which is what this replaced.
-    for (const method of FENCED_METHODS) {
-      const reason = FENCE_REASON[method];
-      expect(reason.length).toBeGreaterThan(20);
-    }
-    expect(FENCE_REASON['session.create']).toContain('分析页');
-    expect(FENCE_REASON['session.create']).toContain('继续分析');
-    expect(FENCE_REASON['session.fork']).toContain('追问');
-    expect(FENCE_REASON['agentPreset.select']).toContain('旧版期间流程');
-  });
-});
-
-describe('the fence on a session', () => {
-  /** Enough of an Electron session to drive the listener the installer registers. */
-  function stub() {
-    let listener: ((details: { url: string }, cb: (r: { cancel?: boolean }) => void) => void) | null =
-      null;
-    let filter: { urls: string[] } | null = null;
-    const session = {
-      webRequest: {
-        onBeforeRequest(f: { urls: string[] }, l: typeof listener) {
-          filter = f;
-          listener = l;
-        },
-      },
-    };
-    return {
-      session,
-      ask(url: string) {
-        let answer: { cancel?: boolean } = {};
-        listener?.({ url }, (r) => {
-          answer = r;
-        });
-        return answer;
-      },
-      get filter() {
-        return filter;
-      },
-    };
-  }
-
-  it('cancels a fenced call and says which one', () => {
-    const s = stub();
-    const refused: FencedMethod[] = [];
-    installFence(s.session as never, {
-      origin: () => HARNESS,
-      onRefused: (method) => refused.push(method),
+  it('sends the token only in the main-process authorization header and refuses even a same-origin redirect', async () => {
+    const received: unknown[] = [];
+    const server = createServer((request, response) => {
+      received.push([request.method, request.url, request.headers.authorization, request.headers.origin]);
+      if (request.url === '/api/sessions/active') response.writeHead(307, { Location: '/redirected' });
+      response.end('{}');
     });
-    expect(s.ask(`${HARNESS}/api/session.create`)).toEqual({ cancel: true });
-    expect(refused).toEqual(['session.create']);
-  });
-
-  it('gets out of the way of everything else, without reporting it', () => {
-    const s = stub();
-    const refused: FencedMethod[] = [];
-    installFence(s.session as never, {
-      origin: () => HARNESS,
-      onRefused: (method) => refused.push(method),
-    });
-    expect(s.ask(`${HARNESS}/api/session.prompt`)).toEqual({});
-    expect(s.ask(`${FORMULATOR}/api/session.create`)).toEqual({});
-    expect(refused).toEqual([]);
-  });
-
-  it('asks to see every http request, and decides in the handler', () => {
-    // A narrower url filter would be a second place the rule is written, and
-    // the one that fails silently: a request the filter never matched is a
-    // request `fencedMethod` never gets to refuse.
-    const s = stub();
-    installFence(s.session as never, { origin: () => HARNESS, onRefused: () => {} });
-    expect(s.filter).toEqual({ urls: ['*://*/*'] });
-  });
-
-  it('reads the origin at request time, not at install time', () => {
-    // The fence is installed before the child has printed its banner, so an
-    // origin captured once would be null for the life of the window.
-    const s = stub();
-    let origin: string | null = null;
-    installFence(s.session as never, { origin: () => origin, onRefused: () => {} });
-    expect(s.ask(`${HARNESS}/api/session.create`)).toEqual({});
-    origin = HARNESS;
-    expect(s.ask(`${HARNESS}/api/session.create`)).toEqual({ cancel: true });
-  });
-});
-
-// Only a staged runtime can prove the names; CI has none and skips.
-const runtimeStaged = () =>
-  existsSync(fileURLToPath(new URL('../extra/dsh/PIN', import.meta.url)));
-
-describe('the calls this fence names', () => {
-  /*
-   * Coupling to method names upstream owns. A rename there has to become a red
-   * test rather than a fence that quietly stops covering the button it was
-   * built for.
-   */
-  it('are still the ones the installed runtime registers', () => {
-    const registry = fileURLToPath(
-      new URL('../extra/dsh/node_modules/@deepseek-ai/dsh-host-apiproxy/lib/index.js', import.meta.url),
-    );
-    if (!runtimeStaged()) return;
-    // A staged runtime without this module means upstream moved the RPC
-    // layer: fail rather than skip, or the fence stops covering anything.
-    expect(existsSync(registry), 'staged runtime has no dsh-host-apiproxy').toBe(true);
-    const source = readFileSync(registry, 'utf8');
-    for (const method of FENCED_METHODS) {
-      expect(source).toContain(`"${method}"`);
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    try {
+      const address = server.address();
+      if (!address || typeof address === 'string') throw new Error('missing TCP address');
+      const client = new AgentClient(address.port, token);
+      await expect(client.json('sessions/active')).rejects.toThrow();
+      expect(received).toEqual([['GET', '/api/sessions/active', 'Bearer ' + token, undefined]]);
+    } finally {
+      server.closeAllConnections();
+      await new Promise<void>(resolve => server.close(() => resolve()));
     }
   });
 
-  it('are reached at the path this fence watches', () => {
-    // `postJson('/api/' + method)` is the client's one transport for a unary
-    // call. If that ever became a websocket frame, cancelling a request would
-    // stop cancelling anything.
-    const client = fileURLToPath(
-      new URL('../extra/dsh/node_modules/@deepseek-ai/dsh-host-apiproxy/lib/index.js', import.meta.url),
-    );
-    if (!runtimeStaged()) return;
-    expect(existsSync(client), 'staged runtime has no dsh-host-apiproxy').toBe(true);
-    expect(readFileSync(client, 'utf8')).toContain('/api/${method}');
-  });
+  it.each([[401, '无法访问'], [403, '无法访问'], [409, '状态已变化']])(
+    'does not echo private server responses on HTTP %i', async (status, message) => {
+      const { host, request } = fixture();
+      await host.show('active');
+      request.mockResolvedValueOnce(new Response('/private/path ' + token, { status: Number(status) }));
+      const history = host.history('active');
+      await expect(history).rejects.toThrow(String(message));
+      await expect(history).rejects.not.toThrow(/private/);
+    },
+  );
 });

@@ -6,7 +6,6 @@ import { applyCsp, ownDocument } from './csp.js';
 import { FormulatorHost } from './formulator.js';
 import { AgentHost } from './agent/host.js';
 import { providerStore } from './credentials.js';
-import { formulatorBin as packedFormulatorBin, foundryBin as packedFoundryBin, type Layout } from './harness/resources.js';
 import { CHANNELS } from './ipc/contract.js';
 import { registerIpc } from './ipc/register.js';
 import { type Appearance, readAppearance } from './appearance.js';
@@ -79,32 +78,18 @@ function varRoot(): string {
  * broken build, and on a developer's Mac the PATH fallback would find some other
  * Formulator and hide that; naming the missing path makes the failure say so.
  */
-function nameFormulator(here: Layout): void {
+function nameFormulator(root: string): void {
   if (process.env.FOUNDRY_FORMULATOR_BIN) return;
-  const packed = packedFormulatorBin(here);
-  if (here.packaged || existsSync(packed)) process.env.FOUNDRY_FORMULATOR_BIN = packed;
-  if (here.packaged && !existsSync(packed)) console.error(`[foundry] this app carries no Formulator at ${packed}`);
+  const packed = path.join(root, 'formulator', 'data_formulator');
+  if (app.isPackaged || existsSync(packed)) process.env.FOUNDRY_FORMULATOR_BIN = packed;
+  if (app.isPackaged && !existsSync(packed)) console.error(`[foundry] this app carries no Formulator at ${packed}`);
 }
 
-/**
- * Where this app's own pieces are.
- *
- * `FOUNDRY_DSH_INSTALL` still overrides, for pointing a dev run at a runtime
- * staged somewhere else; without it the staged tree is used, packed or not.
- */
-function layout(): Layout {
-  return {
-    packaged: app.isPackaged,
-    appPath: app.getAppPath(),
-    resourcesPath: process.resourcesPath,
-  };
-}
-
-function nameFoundry(here: Layout): void {
+function nameFoundry(root: string): void {
   if (process.env.FOUNDRY_BIN) return;
-  const packed = packedFoundryBin(here);
-  if (here.packaged || existsSync(packed)) process.env.FOUNDRY_BIN = packed;
-  if (here.packaged && !existsSync(packed)) console.error(`[foundry] this app carries no foundry at ${packed}`);
+  const packed = path.join(root, 'foundry', 'foundry');
+  if (app.isPackaged || existsSync(packed)) process.env.FOUNDRY_BIN = packed;
+  if (app.isPackaged && !existsSync(packed)) console.error(`[foundry] this app carries no foundry at ${packed}`);
 }
 
 let mainWindow: BrowserWindow | null = null;
@@ -157,24 +142,7 @@ function createWindow(): void {
   }
 }
 
-/**
- * One instance, because two of them share one profile directory.
- *
- * `installPlugin` rewrites `harness/profiles/web/package.json` on every start,
- * and the harness home is derived from `userData`, which is the same path for
- * every copy of this app. A second launch therefore rewrites that manifest
- * underneath the first one's runtime -- and a reader that catches it mid-write
- * fails to compose the whole plugin tree, which reaches the operator as an
- * unstyled upstream page saying `failed to import loader entry`, naming a
- * bundle that is perfectly fine.
- *
- * The lock is taken before anything is read or written, so the losing process
- * quits without touching the store. The winner is asked to surface itself
- * instead, which is what a second launch was asking for anyway.
- *
- * A different `--user-data-dir` gets its own lock, so a scratch instance still
- * runs beside a real one.
- */
+// A single process owns the task registry and credentials for this profile.
 if (!app.requestSingleInstanceLock()) {
   app.quit();
 } else {
@@ -196,14 +164,12 @@ void app.whenReady().then(() => {
   // own binary, so it is told which one to show.
   if (isDev) app.dock?.setIcon(path.join(__dirname, '..', 'resources', 'icon.png'));
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
-    // Only this app's own documents. The harness page and Formulator are served
-    // by child processes over loopback and carry their own headers; rewriting
-    // theirs left both with `default-src 'none'` and neither could boot.
+    // Formulator serves its own headers on loopback.
     if (!ownDocument(details.url, isDev)) return callback({});
     callback({ responseHeaders: applyCsp(details.responseHeaders ?? {}, isDev) });
   });
   adoptFormerState();
-  const here = layout();
+  const here = app.isPackaged ? process.resourcesPath : path.join(app.getAppPath(), 'extra');
   nameFoundry(here);
   nameFormulator(here);
   const userData = app.getPath('userData');

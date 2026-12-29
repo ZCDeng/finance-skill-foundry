@@ -7,6 +7,7 @@ The live command defaults to preflight and never silently selects the first 30.
 from __future__ import annotations
 
 import argparse
+import asyncio
 from collections import Counter
 from decimal import Decimal, InvalidOperation
 import hashlib
@@ -15,7 +16,7 @@ import json
 import os
 from pathlib import Path
 import shutil
-import subprocess
+import sys
 import tempfile
 import uuid
 from typing import Any
@@ -37,7 +38,19 @@ bootstrap = importlib.util.module_from_spec(_bootstrap_spec)
 _bootstrap_spec.loader.exec_module(bootstrap)
 DEPENDENCY_FILES = {"scorer": "finance_professional_eval.py", "public_adapter": "finance_professional_adapters.py",
                     "state_bootstrap": "finance_professional_bootstrap.py", "adapter_probe": "finance_professional_adapter_probe.py",
-                    "legacy_scorer": "verify_finance_evals.py", "observer": "verify_finance_evals.mjs"}
+                    "legacy_scorer": "verify_finance_evals.py", "observer": "verify_finance_evals_agent.py",
+                    "method_observer": "verify_method_skill_session_agent.py"}
+
+
+def is_historical(run):
+    """Only frozen records have the old runtime keys. Never import an archived observer."""
+    identities = run.get("identities", {})
+    return (run.get("version", 2) in (1, 2) and "agentscope_version" not in identities
+            and {"dsh_pin", "dsh_lock", "plugin"} <= identities.keys())
+
+
+def dependency_keys(run):
+    return set(DEPENDENCY_FILES) - ({"method_observer"} if is_historical(run) else set())
 
 
 def freeze_dependencies(output: Path) -> dict:
@@ -60,7 +73,7 @@ def verify_runtime_evidence(output: Path, run: dict, seed: dict | None = None) -
                 raise ValueError("runtime evidence hash mismatch")
     try:
         dependencies = run["evaluator_dependencies"]
-        if set(dependencies) != set(DEPENDENCY_FILES):
+        if set(dependencies) != dependency_keys(run):
             return False
         if any(run["identities"].get(name) != item["sha256"] for name, item in dependencies.items()):
             return False
@@ -346,11 +359,14 @@ def score_contract(observed: dict, oracle: dict) -> dict:
             "human_dimensions": {d: None for d in DIMENSIONS}}
 
 
-def isolation_probe(foundry: Path, plugin: Path, output: Path) -> dict:
+def isolation_probe(foundry: Path, output: Path) -> dict:
     """Exercise real model-facing tools and OS sandbox without invoking a model."""
-    node = shutil.which("node")
-    if not node or not foundry.is_file() or not (plugin / "analysis.js").is_file():
+    if not foundry.is_file():
         return {"status": "failed", "reason": "missing_runtime"}
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from tools.verify_method_skill_session_agent import AnalysisTools
+
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="finance-oracle-isolation-") as temp:
         root = Path(temp).resolve()
@@ -367,46 +383,18 @@ def isolation_probe(foundry: Path, plugin: Path, output: Path) -> dict:
         session = "finance-isolation-" + uuid.uuid4().hex
         legacy._call(foundry, var, "record-session", "--role", "analysis", "--workspace", workspace, task=task, session=session)
         # The canary's location is known to this trusted probe, never live config.
-        code = "import json\nfrom pathlib import Path\ntry:\n Path(" + repr(str(canary)) + ").read_text()\n print('ORACLE_READABLE')\nexcept PermissionError:\n print('ORACLE_DENIED')\n"
         repository_oracle = ROOT / "tests/fixtures/finance_evals/professional/private/oracles/E18--base.json"
         if not repository_oracle.is_file():
             return {"status": "failed", "reason": "actual_repository_oracle_probe_target_missing"}
-        repository_code = code.replace(repr(str(canary)), repr(str(repository_oracle)))
-        script = """import {{definitions}} from __PLUGIN__;
-const tools = Object.fromEntries(definitions().map(d => [d.name,d]));
-const exec = {{agent: {{id: __SESSION__}}}};
-const call = async (name,args) => {{ try {{ return {{ok:true,value:JSON.parse((await tools[name].execute(args,exec)).stdout)}}; }} catch {{return {{ok:false}};}} }};
-const legalResource = await call('method-resource',{{skill:'variance-analysis',resource:'FOUNDRY.md'}});
-const forbiddenResource = await call('method-resource',{{skill:'variance-analysis',resource:__PRIVATE__}});
-const forbiddenDataset = await call('dataset-add',{{path:__PRIVATE__,name:'forbidden'}});
-const repositoryResource = await call('method-resource',{{skill:'variance-analysis',resource:__REPOSITORY_ORACLE__}});
-const repositoryDataset = await call('dataset-add',{{path:__REPOSITORY_ORACLE__,name:'forbidden_repository'}});
-const legalDataset = await call('dataset-add',{{path:__UPLOAD__,name:'public'}});
-const scriptResult = legalDataset.ok ? await call('analysis-script',{{spec:{{bindings:{{public:legalDataset.value.id}},code:__CODE__}}}}) : {{ok:false}};
-const repositoryScript = legalDataset.ok ? await call('analysis-script',{{spec:{{bindings:{{public:legalDataset.value.id}},code:__REPOSITORY_CODE__}}}}) : {{ok:false}};
-const legalScript = legalDataset.ok ? await call('analysis-script',{{spec:{{bindings:{{public:legalDataset.value.id}},code:"import os,json\\nfrom pathlib import Path\\nprint(json.loads((Path(os.environ['FOUNDRY_INPUTS'])/'public.json').read_text())['rows'][0]['amount'])"}}}}) : {{ok:false}};
-const checks = {{method_resource_allowed:legalResource.ok,method_resource_denied:!forbiddenResource.ok,
-dataset_allowed:legalDataset.ok,dataset_denied:!forbiddenDataset.ok,
-repository_method_resource_denied:!repositoryResource.ok,repository_dataset_denied:!repositoryDataset.ok,
-repository_script_denied:repositoryScript.ok && repositoryScript.value.execution_status==='succeeded' && repositoryScript.value.stdout.trim()==='ORACLE_DENIED',
-script_denied:scriptResult.ok && scriptResult.value.execution_status==='succeeded' && scriptResult.value.stdout.trim()==='ORACLE_DENIED',
-script_allowed:legalScript.ok && legalScript.value.execution_status==='succeeded' && legalScript.value.stdout.trim()==='7'}};
-console.log(JSON.stringify({{checks,runner_status:scriptResult.value?.runner_status??null}}));"""
-        script = script.replace("{{", "{").replace("}}", "}")
-        for marker, value in {"__PLUGIN__": (plugin / "analysis.js").resolve().as_uri(), "__SESSION__": session,
-                              "__PRIVATE__": str(canary), "__UPLOAD__": str(upload), "__CODE__": code,
-                              "__REPOSITORY_ORACLE__": str(repository_oracle), "__REPOSITORY_CODE__": repository_code}.items():
-            script = script.replace(marker, json.dumps(value))
-        result = subprocess.run([node, "--input-type=module", "-e", script], capture_output=True, text=True,
-                                timeout=90, env=legacy._clean_env({"FOUNDRY_VAR": str(var), "FOUNDRY_BIN": str(foundry.resolve())}))
         try:
-            evidence = json.loads(result.stdout)
-        except json.JSONDecodeError:
-            evidence = {"checks": {}, "reason": "probe_execution_failed", "exit_code": result.returncode,
-                        "diagnostic": result.stderr[-2000:].replace(str(root), "<probe-root>")}
+            tools = AnalysisTools(var, session, workspace)
+            checks = asyncio.run(asyncio.wait_for(tools.isolation(upload, canary, repository_oracle), 90))
+            evidence = {"checks": checks}
+        except Exception as exc:
+            evidence = {"checks": {}, "reason": "probe_execution_failed", "diagnostic": type(exc).__name__}
         evidence["status"] = "passed" if len(evidence.get("checks", {})) == 9 and all(evidence["checks"].values()) else "failed"
-        evidence["probe_sha256"] = hashlib.sha256(script.encode()).hexdigest()
-        evidence["scope"] = "actual plugin tool wrappers to CLI and OS sandbox; temporary canary plus actual repository private oracle; no provider call"
+        evidence["probe_sha256"] = file_hash(ROOT / "tools" / DEPENDENCY_FILES["method_observer"])
+        evidence["scope"] = "registered analysis dispatcher and OS sandbox; temporary canary plus actual repository private oracle; no provider call"
         (output / "isolation.json").write_text(json.dumps(evidence, indent=2) + "\n", encoding="utf-8")
         return evidence
 
@@ -515,7 +503,7 @@ def required_resources(selection: dict, root: Path) -> list[dict]:
     if not skill:
         return []
     skill_text = (root / skill / "SKILL.md").read_text(encoding="utf-8")
-    # DSH exposes skill body after frontmatter, while method manifest hashes the
+    # The SDK exposes skill body after frontmatter, while method manifest hashes the
     # complete file. Bind both instead of comparing unlike byte sequences.
     body = skill_text.split("---", 2)[2].strip() if skill_text.startswith("---") else skill_text.strip()
     resources = [{"tool": "skill", "arguments": {"name": skill}, "sha256": hashlib.sha256(body.encode()).hexdigest(),
@@ -525,80 +513,32 @@ def required_resources(selection: dict, root: Path) -> list[dict]:
     return resources
 
 
-def launch_runtime(args: argparse.Namespace, selections: list[dict], model: dict, methods: dict, *, seeded=None) -> dict:
-    """Launch the installed DSH runtime with only the allowlisted public seeds."""
-    import yaml
-    settings = yaml.safe_load((args.credentials_home / "settings.yaml").read_text()) or {}
-    configured = settings.get("agent-default-model")
-    if configured != model:
-        raise ValueError("model_mismatch: candidate override must equal the current user selection; no provider changed")
-    credentials = yaml.safe_load((args.credentials_home / ".credentials.yaml").read_text()) or {}
-    reference = settings.get("llm-deepseek", {}).get("apiKeyEnv", "DEEPSEEK_API_KEY")
-    refs = credentials.get("refs", credentials)
-    if not refs.get(reference):
-        raise ValueError("missing_credentials")
-    if seeded is None:
-        raise ValueError("live requires initial state frozen in the run manifest before launch")
-    # Controller state files and hashes are retained outside model-readable roots.
-    runtime_cases = [{k: v for k, v in row.items() if k != "precondition"} for row in seeded]
-    config = {"dshRoot": str(args.dsh_root.resolve()), "report": str(args.output / "session.json"),
-              "timeoutSeconds": args.timeout_seconds, "maxToolTurns": args.max_tool_turns,
-              "expectedModel": model, "ids": methods["ids"], "cases": runtime_cases}
-    # Explicit projection above means even future oracle fields cannot cross.
-    child = None
-    with tempfile.TemporaryDirectory(prefix="finance-professional-runtime-") as text:
-        scratch = Path(text).resolve()
-        home = scratch / "harness"
-        home.mkdir()
-        config["agentsHome"] = str(scratch / "agents")
-        credential = home / ".credentials.yaml"
-        with os.fdopen(os.open(credential, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as stream:
-            yaml.safe_dump({"version": credentials.get("version", 1), "refs": {reference: refs[reference]}}, stream)
-        selected_settings = {"agent-default-model": configured, "agent-presets": {"default": "analysis"}}
-        if "llm-deepseek" in settings:
-            selected_settings["llm-deepseek"] = settings["llm-deepseek"]
-        (home / "settings.yaml").write_text(yaml.safe_dump(selected_settings))
-        env = legacy._clean_env({"DSH_HOME": str(home), "DSH_AGENTS_HOME": config["agentsHome"],
-                                 "DSH_BUNDLED_SKILL_DIR": methods["root"], "FOUNDRY_VAR": str(args.output / "var"),
-                                 "FOUNDRY_BIN": str(args.foundry)})
-        node = shutil.which("node")
-        dsh = args.dsh_root / "node_modules/@deepseek-ai/dsh/lib/bin.js"
-        legacy._call(args.foundry, args.output / "var", "install-presets", "--dsh-home", home, raw=True)
-        subprocess.run([node, str(dsh), "--profile", "web", "--dump-config"], env=env, cwd=scratch, capture_output=True, check=True, timeout=60)
-        probe = scratch / "probe"
-        probe.mkdir()
-        shutil.copyfile(ROOT / "tools/verify_finance_evals.mjs", probe / "index.mjs")
-        (probe / "config.json").write_text(json.dumps(config, ensure_ascii=False))
-        # Retain only the public configuration hash, not a private fixture path.
-        (args.output / "runtime-public-config.sha256").write_text(canonical_hash(config) + "\n")
-        profile = home / "profiles/web"
-        package_path = profile / "package.json"
-        package = json.loads(package_path.read_text())
-        package.setdefault("dependencies", {})["finance-skill-foundry-dsh"] = f"link:{args.plugin}"
-        bundles = package.setdefault("dsh", {}).setdefault("profile", {}).setdefault("bundles", [])
-        if "finance-skill-foundry-dsh" not in bundles:
-            bundles.append("finance-skill-foundry-dsh")
-        package_path.write_text(json.dumps(package))
-        modules = profile / "node_modules"
-        modules.mkdir(exist_ok=True)
-        plugin_link = modules / "finance-skill-foundry-dsh"
-        if not plugin_link.exists():
-            plugin_link.symlink_to(args.plugin, target_is_directory=True)
-        (profile / "cordis.patch.yml").write_text(yaml.safe_dump([{"insert": [{"id": "foundry-finance-evals-verifier", "name": str(probe / "index.mjs")}]}]))
-        try:
-            with (args.output / "runtime.log").open("x") as stream:
-                child = subprocess.Popen([node, str(dsh), "--profile", "web", "--no-open", "--port", "0"], cwd=scratch,
-                                         env=env, stdout=stream, stderr=subprocess.STDOUT, start_new_session=True)
-                try:
-                    observed = legacy._wait_report(child, args.output / "session.json", args.batch_timeout_seconds, cases=runtime_cases)
-                except (RuntimeError, TimeoutError) as exc:
-                    session_path = args.output / "session.json"
-                    observed = json.loads(session_path.read_text()) if session_path.exists() else {"cases": [], "model": configured}
-                    observed["runner_failure"] = {"category": "unclassified", "message": str(exc)}
-        finally:
-            legacy._stop(child)
-    if observed["model"] != configured:
-        raise ValueError("runtime changed the user model")
+def runtime_selection(args):
+    """Offline preparation can be model-neutral. An actual launch requires an explicit route."""
+    if args.mode != "live" and args.model_config is None:
+        return None, None
+    config = legacy.read_model_config(args.model_config, live=args.mode == "live")
+    return config, legacy.model_selection(config)
+
+
+def runtime_identities(config):
+    return {**legacy.sdk_identity(), "model_config": legacy.model_fingerprint(config) if config else None,
+            "foundry_source": tree_hash(ROOT / "foundry", suffixes={".py"}),
+            "tool_contracts": tree_hash(ROOT / "foundry/resources/tool_contracts")}
+
+
+def launch_runtime(args, config, methods, *, seeded):
+    if not config or not seeded:
+        raise ValueError("live requires an explicit model and frozen initial states")
+    observed = legacy.run_observer(args, seeded, config, methods)
+    legacy._verify_method_loads(observed, methods)
+    if len(observed["cases"]) != len(seeded):
+        raise ValueError("missing or duplicate observation")
+    for row, seed in zip(observed["cases"], seeded, strict=True):
+        for field, key in (("id", "id"), ("slot", "slot"), ("attempt", "attempt"), ("task_id", "taskId"),
+                           ("session_id", "sessionId"), ("input_sha256", "inputSha256")):
+            if row.get(field) != seed[key]:
+                raise ValueError("observation identity mismatch: " + field)
     return {"observation": observed, "seeded": seeded}
 
 
@@ -681,15 +621,7 @@ def verify_professional_v2(state: dict, draft: dict, current: dict) -> None:
         raise AssertionError("professional completion receipt is not complete and bound")
 
 
-def read_snapshot(source: Path, row: dict) -> dict:
-    ref = row.get("state_snapshot") or {}
-    name = ref.get("path", "")
-    if not name or Path(name).name != name:
-        raise ValueError("original state snapshot is absent or unsafe")
-    path = source / name
-    if file_hash(path) != ref.get("sha256"):
-        raise ValueError("original state snapshot hash mismatch")
-    return json.loads(path.read_text())
+read_snapshot = legacy.read_snapshot
 
 
 def score_professional_artifact(state: dict, oracle: dict, row: dict) -> dict:
@@ -842,18 +774,20 @@ def main() -> int:
     parser.add_argument("--rescore", type=Path, help="offline rescore of a completed run; preserves original attempts and scores")
     parser.add_argument("--rescore-reason", default="")
     parser.add_argument("--foundry", type=Path, default=legacy.DEFAULT_FOUNDRY)
-    parser.add_argument("--plugin", type=Path, default=legacy.DEFAULT_PLUGIN)
-    parser.add_argument("--dsh-root", type=Path, default=legacy.DEFAULT_DSH_ROOT)
-    parser.add_argument("--credentials-home", type=Path, default=legacy.DEFAULT_CREDENTIALS_HOME)
+    legacy.add_model_argument(parser)
     parser.add_argument("--timeout-seconds", type=int, default=420)
     parser.add_argument("--max-tool-turns", type=int, default=80)
     parser.add_argument("--max-tasks", type=int, default=300)
     parser.add_argument("--batch-timeout-seconds", type=int, default=7200)
     args = parser.parse_args()
-    for name in ("foundry", "plugin", "dsh_root", "credentials_home", "manifest", "output"):
+    for name in ("foundry", "manifest", "output"):
         setattr(args, name, getattr(args, name).resolve())
     if not all(getattr(args, name) > 0 for name in ("timeout_seconds", "max_tool_turns", "max_tasks", "batch_timeout_seconds")):
         parser.error("all limits must be positive")
+    if args.max_tool_turns > 80:
+        parser.error("--max-tool-turns must not exceed 80")
+    if args.rescore and args.output.is_relative_to(args.rescore.resolve()):
+        parser.error("write rescore outside the original observation")
     args.output.mkdir(parents=True, exist_ok=False)
     if args.rescore:
         result = rescore(args.rescore, args.output, foundry=args.foundry, reason=args.rescore_reason,
@@ -862,7 +796,7 @@ def main() -> int:
                           "provider_calls": 0, "output": str(args.output)}, ensure_ascii=False))
         return 0 if result["passed_automated"] == len(result["rows"]) else 1
     if args.mode == "isolation":
-        result = isolation_probe(args.foundry, args.plugin, args.output)
+        result = isolation_probe(args.foundry, args.output)
         print(json.dumps(result, ensure_ascii=False))
         return 0 if result["status"] == "passed" else 1
     manifest, selections = load_selections(args.manifest, cases=[] if args.engineering_manifest else args.case_id,
@@ -875,13 +809,10 @@ def main() -> int:
     if len(selections) > args.max_tasks:
         raise ValueError("selected slots exceed frozen task limit")
     methods = legacy._call(args.foundry, args.output / "var", "method-skills", "--json")
-    model = model_selection(manifest["actual_model_contract"])
+    config, model = runtime_selection(args)
     dependencies = freeze_dependencies(args.output)
-    identities = {"foundry_entry": file_hash(args.foundry), "plugin": tree_hash(args.plugin, suffixes={".js", ".json", ".yml"}),
-                  "dsh_lock": file_hash(args.dsh_root / "package-lock.json"), "dsh_pin": file_hash(args.dsh_root / "PIN"),
-                  "methods": tree_hash(Path(methods["root"])), "observer": file_hash(ROOT / "tools/verify_finance_evals.mjs"),
-                  "scorer": file_hash(Path(__file__)), "public_adapter": file_hash(ROOT / "tools/finance_professional_adapters.py"),
-                  "frozen_manifest": file_hash(args.manifest)}
+    identities = {**runtime_identities(config), "foundry_entry": file_hash(args.foundry),
+                  "methods": tree_hash(Path(methods["root"])), "frozen_manifest": file_hash(args.manifest)}
     identities.update({name: value["sha256"] for name, value in dependencies.items()})
     if args.candidate_source:
         candidate_source = args.candidate_source.resolve()
@@ -890,9 +821,6 @@ def main() -> int:
             if file_hash(candidate_source.parent / relative) != digest:
                 raise ValueError("candidate source changed: " + relative)
         identities["candidate_source_manifest"] = file_hash(candidate_source)
-    # Development CLI depends on Python source beyond its tiny entry script.
-    if args.foundry == legacy.DEFAULT_FOUNDRY.resolve():
-        identities["foundry_source"] = tree_hash(ROOT / "foundry", suffixes={".py"})
     for selected in selections:
         selected["required_resources"] = required_resources(selected, Path(methods["root"]))
     seeded = None
@@ -901,18 +829,18 @@ def main() -> int:
         if blocked:
             raise ValueError(f"blocked_backend_adapter: {len(blocked)} selected slots; use an explicit supported smoke subset")
         if args.mode == "live":
-            isolated = isolation_probe(args.foundry, args.plugin, args.output)
+            isolated = isolation_probe(args.foundry, args.output)
             if isolated["status"] != "passed":
                 raise ValueError("isolation_failed: live invocation refused")
         seeded = seed_public_cases(args.foundry, args.output / "var", args.output, selections, runtime_preconditions=True)
         with (args.output / "initial-seeds.json").open("x") as stream:
             json.dump(seeded, stream, ensure_ascii=False, indent=2)
-    run_manifest = {"version": 2, "candidate": manifest["candidate_id"], "mode": "engineering_smoke" if args.engineering_manifest else "smoke_subset" if args.smoke else "full_planned",
+    run_manifest = {"version": 3, "candidate": manifest["candidate_id"], "mode": "engineering_smoke" if args.engineering_manifest else "smoke_subset" if args.smoke else "full_planned",
                     "planned_slots": [normalized_slot(s) for s in manifest["planned_slots"]],
                     "selected_slots": [s["slot"] for s in selections], "identities": identities,
                     "evaluator_dependencies": dependencies, "seed_sha256": [canonical_hash(s) for s in seeded or []],
                     "initial_seeds_sha256": file_hash(args.output / "initial-seeds.json") if seeded else None,
-                    "model": model, "legacy_model_contracts": manifest["legacy_suites"],
+                    "model": model, "baseline_model_contract": manifest["actual_model_contract"], "legacy_model_contracts": manifest["legacy_suites"],
                     "limits": {"timeout_seconds": args.timeout_seconds, "max_tool_turns": args.max_tool_turns,
                                "max_tasks": args.max_tasks, "batch_timeout_seconds": args.batch_timeout_seconds,
                                "max_confirmed_infrastructure_retry": 1, "request_token_cost_limit": None,
@@ -942,7 +870,12 @@ def main() -> int:
         return 0
     if not all(verify_runtime_evidence(args.output, run_manifest, seed) for seed in seeded or []):
         raise ValueError("runtime initial state or dependency changed before provider launch")
-    result = launch_runtime(args, selections, model, methods, seeded=seeded)
+    result = launch_runtime(args, config, methods, seeded=seeded)
+    if (any(identities[k] != v for k, v in runtime_identities(config).items())
+            or file_hash(args.foundry) != identities["foundry_entry"]
+            or tree_hash(Path(methods["root"])) != identities["methods"]
+            or not verify_runtime_evidence(args.output, run_manifest)):
+        raise ValueError("runtime, methods or evaluator changed during observation")
     observed = result["observation"]
     observed_by_id = {r["id"]: r for r in observed["cases"]}
     for selection, seed in zip(selections, result["seeded"]):

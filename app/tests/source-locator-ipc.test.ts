@@ -5,7 +5,6 @@ const mocks = vi.hoisted(() => ({
   run: vi.fn(),
   openPath: vi.fn(),
   chooser: vi.fn(),
-  workspace: vi.fn(),
   reportExport: vi.fn(),
 }));
 vi.mock('electron', () => ({
@@ -18,7 +17,6 @@ vi.mock('../electron/foundry.js', async (original) => ({
   runFoundry: mocks.run,
   runFoundryJson: async (...args: unknown[]) => JSON.parse(await mocks.run(...args)),
 }));
-vi.mock('../electron/harness/workspace.js', () => ({ ensureTaskWorkspace: mocks.workspace }));
 vi.mock('../electron/reports/host.js', () => ({ ReportHost: class { export = mocks.reportExport; } }));
 import { registerIpc } from '../electron/ipc/register.js';
 import { CHANNELS } from '../electron/ipc/contract.js';
@@ -31,7 +29,6 @@ const invoke = (name: string, ...args: unknown[]) => mocks.handlers.get(name)!({
 beforeEach(() => {
   mocks.handlers.clear();
   vi.clearAllMocks();
-  mocks.workspace.mockReturnValue('/workspace/task-a');
   mocks.run.mockResolvedValue('{}');
   mocks.openPath.mockResolvedValue('');
 });

@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 from foundry import tags as tags_module
-from foundry.method_skills import BUNDLED_IDS, bundled_skill_files, method_root
+from foundry.method_skills import BUNDLED_IDS, METHOD_ENTRY_IDS, bundled_skill_files, method_root
 from foundry.probe import skill_contains_questions
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -58,9 +57,10 @@ def test_method_runtime_fence_separates_analysis_from_locked_window_modes() -> N
     assert "trusted preset or session" in text
     assert "User wording alone must not switch" in text
 
-    analysis = (ROOT / "dsh-plugin" / "presets" / "analysis" / "agent.cordis.yml").read_text(
-        encoding="utf-8"
-    )
+    from foundry.host_profile import ANALYSIS_INSTRUCTIONS as analysis
+    from foundry.host_profile import F3_INSTRUCTIONS as f3
+    from foundry.host_profile import PERIOD_INSTRUCTIONS as period
+
     assert "无需科目表、锁窗口或先写方法" in analysis
     assert "多表 SQL/Python" in analysis
     assert "资料版本" in analysis
@@ -68,12 +68,6 @@ def test_method_runtime_fence_separates_analysis_from_locked_window_modes() -> N
     assert "草稿" in analysis
     assert "不逐个工具请求审批" in analysis
 
-    period = (ROOT / "dsh-plugin" / "presets" / "period" / "agent.cordis.yml").read_text(
-        encoding="utf-8"
-    )
-    f3 = (ROOT / "dsh-plugin" / "presets" / "f3" / "agent.cordis.yml").read_text(
-        encoding="utf-8"
-    )
     assert "锁后的窗口" in period
     assert "窗外或未点名的表一律拒绝" in period
     assert "只有一个工具 query-locked" in f3
@@ -108,11 +102,12 @@ def test_method_skills_keep_manager_judgment_and_draft_only_boundaries() -> None
     assert "Foundry does not post to an ERP" in journal
 
 
-def test_dsh_bundle_declares_method_skills() -> None:
-    data = json.loads((ROOT / "dsh-plugin" / "package.json").read_text())
-    declared = data["dsh"]["foundry"]["methodSkills"]
-    assert declared["dir"] == "../method"
-    assert declared["ids"] == list(BUNDLED_IDS)
+def test_registered_method_resource_declares_every_bundled_skill() -> None:
+    from foundry.tool_contracts import tools_for_seat
+
+    for seat in ("analysis", "child"):
+        resource = next(t for t in tools_for_seat(seat) if t["name"] == "method-resource")
+        assert set(resource["parameters"]["properties"]["skill"]["enum"]) == set(METHOD_ENTRY_IDS)
 
 
 def test_report_visual_guidance_and_attribution_ship_with_the_runtime() -> None:

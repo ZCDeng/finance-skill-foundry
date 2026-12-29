@@ -24,6 +24,7 @@ from foundry.context import resolve_context
 from foundry.finance_claim_semantics import CLAIM_SEMANTICS_VERSION
 from foundry.finance_delivery_verification import _public_text_result, verify_delivery, verify_public_text
 from foundry.finance_service import FinanceStore
+from foundry.host_profile import ANALYSIS_INSTRUCTIONS, F3_INSTRUCTIONS, PERIOD_INSTRUCTIONS
 
 from .compaction import completed_response, facts
 
@@ -39,9 +40,9 @@ INVALIDATES = {
     "analysis-script", "analysis-script-start", "collection_run",
 }
 SEATS = {
-    "period": "按期间导入、核实并锁定资料，列明未决问题。",
-    "f3": "仅查询本会话已锁定的资料，引用来源。",
-    "analysis": "依据本会话的快照做财务分析。核对运行证据后保存文稿，完成状态以核验凭证为准。",
+    "period": PERIOD_INSTRUCTIONS,
+    "f3": F3_INSTRUCTIONS,
+    "analysis": ANALYSIS_INSTRUCTIONS,
     "author": "在当前任务工作区编写和检查分析方法。",
     "childTools": "执行父席位委派的分析，返回依据和限制，不代为交付。",
 }

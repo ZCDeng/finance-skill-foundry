@@ -3478,7 +3478,7 @@ class FinanceStore:
             written = self._write("dashboards", parent_id=current["id"] if current else None, bindings={}, cards=cards)
         # A session is answered with what it may read, as dashboard_read answers it; the stored board keeps every card.
         board = self._dashboard_in_view(written) if self.allowed is not None else written
-        # The proposed card as the conversation draws it under the call (dsh-plugin/client.js).
+        # The proposed card as the conversation draws it under the call.
         return {**board, "presented": {"task_id": self.task.id, "proposed": proposed_card(self, cards[-1])}}
 
     def answer_cards(self, spec):

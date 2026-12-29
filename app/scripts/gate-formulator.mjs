@@ -78,6 +78,7 @@ console.log(`  ${spec.url}${spec.identity ? ` (${spec.identity})` : ' (identity 
 
 let failure = null;
 try {
+  if (spec.identity) throw new Error(`unconfirmed Formulator process: ${spec.identity}`);
   const response = await fetch(`${spec.url}/api/data-loaders`);
   if (!response.ok) throw new Error(`/api/data-loaders answered ${response.status}`);
   const body = await response.json();
@@ -95,7 +96,8 @@ try {
   try {
     run(['stop-formulator']);
   } catch (error) {
-    console.error('gate: stop-formulator refused:', String(error.stderr ?? error.message).trim());
+    const reason = String(error.stderr ?? error.message).trim();
+    failure = [failure, `stop-formulator refused: ${reason}`].filter(Boolean).join('\n');
   }
 }
 

@@ -18,7 +18,7 @@ from foundry.resources import resource_dir
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE_ROOT = ROOT / "foundry"
 RESOURCE_ROOT = PACKAGE_ROOT / "resources"
-MIRRORED_DIRS = ("method", "dsh-plugin", "fixtures/period-smoke", "formulator-plugin")
+MIRRORED_DIRS = ("method", "fixtures/period-smoke", "formulator-plugin")
 
 
 def _package_data_globs() -> list[str]:
@@ -52,9 +52,8 @@ def test_packaged_resources_mirror_canonical_inputs() -> None:
         assert _files(packaged) == _files(canonical), rel
 
 
-def test_desktop_and_wheel_no_longer_install_a_workbook_gateway() -> None:
-    for root in (ROOT, RESOURCE_ROOT):
-        assert "dsh-univer-office" not in (root / "dsh-plugin/package.json").read_text(encoding="utf-8")
+def test_wheel_carries_native_tool_contracts():
+    assert (RESOURCE_ROOT / "tool_contracts" / "seat_rosters.json").is_file()
 
 
 def test_package_data_globs_ship_every_resource_file() -> None:
@@ -87,15 +86,19 @@ def test_packaged_fallback_refuses_a_resource_missing_from_the_wheel(
 ) -> None:
     monkeypatch.setattr(resources_module, "_repo_root", lambda: tmp_path / "no-checkout")
     with pytest.raises(FoundryError, match="packaged resource missing"):
-        resource_dir("dsh-plugin-dropped-from-the-wheel")
+        resource_dir("missing-method")
 
 
-def test_cli_refuses_a_resource_missing_from_the_install(tmp_path: Path) -> None:
+@pytest.mark.parametrize(("resource", "command", "diagnostic"), [
+    ("method", "method-skills", "packaged resource missing: method"),
+    ("tool_contracts", "host-smoke", "could not load the packaged tool contracts"),
+])
+def test_cli_refuses_a_resource_missing_from_the_install(tmp_path: Path, resource, command, diagnostic) -> None:
     stage = tmp_path / "site-packages"
     shutil.copytree(
         PACKAGE_ROOT, stage / "foundry", ignore=shutil.ignore_patterns("__pycache__")
     )
-    shutil.rmtree(stage / "foundry" / "resources" / "dsh-plugin")
+    shutil.rmtree(stage / "foundry" / "resources" / resource)
 
     proc = subprocess.run(
         [
@@ -106,12 +109,13 @@ def test_cli_refuses_a_resource_missing_from_the_install(tmp_path: Path) -> None
             str(stage),
             "--var",
             str(tmp_path / "var"),
-            "harness",
+            command,
         ],
+        cwd=tmp_path,
         capture_output=True,
         text=True,
         check=False,
     )
     assert proc.returncode == REFUSED, f"stdout={proc.stdout}\nstderr={proc.stderr}"
-    assert "packaged resource missing: dsh-plugin" in proc.stderr
+    assert diagnostic in proc.stderr
     assert "Traceback" not in proc.stderr

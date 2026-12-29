@@ -92,23 +92,11 @@ def test_cf26_packs_registry_excludes_sell_side_skills() -> None:
     assert "payment" in cash.lower() or "支付" in cash
 
 
-def test_cf11_real_provider_discovers_setup_and_close(tmp_path) -> None:
-    from test_method_skill_runtime import _driver
+def test_cf11_real_provider_discovers_setup_and_close() -> None:
+    import asyncio
+    from foundry.agent_server.builtins import load_skill
 
-    result = _driver(
-        tmp_path,
-        """
-const result = await collect();
-process.stdout.write(JSON.stringify(result));
-""",
-    )
-    summaries = {skill["name"]: skill for skill in result["summaries"]}
-    for pack_id in ("setup", "close"):
-        assert pack_id in summaries
-        loaded = result["loaded"][pack_id]
-        assert loaded["path"].endswith(f"{pack_id}/SKILL.md")
-        assert "/packs/" not in loaded["path"].replace("\\", "/")
-        assert loaded["source"] == "bundled"
-    for skill_id in BUNDLED_IDS:
-        assert skill_id in summaries
-        assert result["loaded"][skill_id]["path"].endswith(f"{skill_id}/SKILL.md")
+    for entry in (*BUNDLED_IDS, "setup", "close"):
+        path = method_root() / entry / "SKILL.md"
+        assert path.parent.parent == method_root()
+        assert asyncio.run(load_skill(entry)).strip() == path.read_text().split("---", 2)[2].strip()

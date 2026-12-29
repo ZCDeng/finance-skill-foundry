@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import json
+from copy import copy
 
 from agentscope.message import TextBlock, ToolResultState
-from agentscope.tool import FunctionTool, RegisteredTool, ToolChunk, Toolkit
+from agentscope.tool import FunctionTool, RegisteredTool, ToolChunk
 import tiktoken
 
 STAGES = ("intake", "compute", "delivery")
@@ -25,8 +26,65 @@ def roster_mode(seat, context_window):
     return "full" if context_window >= 65536 else "grouped"
 
 
+def wire_schemas(model, schemas):
+    # AgentScope providers can inline $refs or translate the OpenAI schema
+    # wrapper. Use the same formatter as the request, including for Gemini.
+    if not schemas or model is None:
+        return schemas
+    return model._format_tools(schemas, None)[0]
+
+
+def _without_help(schema):
+    """Drop annotations only. A property named 'description' is still a field."""
+    if not isinstance(schema, dict):
+        return schema
+    result = {}
+    for key, value in schema.items():
+        if key in {"description", "examples", "$comment"}:
+            continue
+        if key in {"properties", "patternProperties", "dependentSchemas", "$defs", "definitions"}:
+            value = {name: _without_help(child) for name, child in value.items()}
+        elif key in {"items", "additionalProperties", "contains", "not", "if", "then", "else"}:
+            value = _without_help(value)
+        elif key in {"anyOf", "oneOf", "allOf", "prefixItems"}:
+            value = [_without_help(child) for child in value]
+        result[key] = value
+    return result
+
+
+def _compact(tool, *, short=False):
+    # The dispatcher retains its original validator and its full schema.
+    view = copy(tool)
+    view.input_schema = _without_help(tool.input_schema)
+    if short and tool.name == "save_explanation_draft":
+        view.description = (
+            "保存可编辑说明并校验。先完成所需下钻和 prepare_explanation，"
+            "使用相同 run_ids 和当前 requirements_id，优先采用 save_template_spec。"
+            "仅在 repair_allowed 为真时按 completion.actions 修订并带 parent_id。"
+            "只有核验通过的保存凭证才能作为交付结果。"
+        )
+    return view
+
+
+def _cost(tools, model):
+    schemas = [RegisteredTool(t).get_tool_schema() for t in tools]
+    return schema_cost(wire_schemas(model, schemas))
+
+
+def full_roster(tools, model):
+    # Leave at least a quarter of the window for the seat instructions,
+    # conversation, results and generation. Keep all tool names and arguments.
+    limit = model.context_size * 0.75
+    if _cost(tools, model) < limit:
+        return tools
+    compact = [_compact(tool) for tool in tools]
+    if _cost(compact, model) >= limit:
+        raise ValueError("当前模型的完整工具集超出上下文预算")
+    return compact
+
+
 class ToolPages:
-    def __init__(self, tools, stages):
+    def __init__(self, tools, stages, model=None):
         self.toolkit = None
         self.current = []
         self.switch = FunctionTool(
@@ -40,22 +98,26 @@ class ToolPages:
             }},
         )
         self.pages = {stage: [[]] for stage in STAGES}
-        # Count the schema the SDK actually transmits, including its wrapper.
-        def cost(tool):
-            return schema_cost([RegisteredTool(tool).get_tool_schema()]) + 2
-
-        reserve = cost(self.switch)
+        reserve = _cost([self.switch], model) + 2
         totals = dict.fromkeys(STAGES, reserve)
         for tool in tools:
             stage = stages.get(tool.name, "intake")
-            size = cost(tool)
-            if size + reserve >= LIMIT:
+            size = _cost([tool], model) + 2
+            if reserve + size >= LIMIT:
+                tool = _compact(tool, short=True)
+                size = _cost([tool], model) + 2
+            if reserve + size >= LIMIT:
                 raise ValueError(f"单个工具超过分组预算 {tool.name}")
             if totals[stage] + size >= LIMIT:
                 self.pages[stage].append([])
                 totals[stage] = reserve
             self.pages[stage][-1].append(tool)
             totals[stage] += size
+
+        for pages in self.pages.values():
+            for page in pages:
+                if _cost([self.switch, *page], model) >= LIMIT:
+                    raise ValueError("当前模型的工具页超出上下文预算")
 
     def initial(self):
         self.current = self.pages["intake"][0]

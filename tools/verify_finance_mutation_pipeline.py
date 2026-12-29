@@ -19,6 +19,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 
@@ -105,7 +106,7 @@ def candidate_identity(foundry, candidate_manifest=None):
                 errors.append("source launcher does not explicitly bind the manifest package root")
         if not observed or not any(name.startswith("foundry/") for name in observed):
             errors.append("manifest does not cover the runtime package")
-        for directory in ("foundry", "method", "dsh-plugin"):
+        for directory in ("foundry", "method"):
             for path in (package / directory).rglob("*"):
                 if path.is_file() and "__pycache__" not in path.parts:
                     relative = str(path.relative_to(package))
@@ -144,7 +145,7 @@ class CLI:
         self.calls = []
         self.env = {k: v for k, v in os.environ.items()
                     if k not in {"FOUNDRY_VAR", "FOUNDRY_TASK", "FOUNDRY_SESSION",
-                                 "FOUNDRY_BIN", "FOUNDRY_DSH_INSTALL", "FOUNDRY_FORMULATOR_BIN"}
+                                 "FOUNDRY_BIN", "FOUNDRY_FORMULATOR_BIN"}
                     and not k.endswith(("API_KEY", "API_TOKEN"))}
 
     def call(self, command, *parts, spec=None, actor="assistant", required=True, raw=False):
@@ -784,18 +785,21 @@ def recheck_case(foundry, directory, previous_path, mutation):
     previous_path = Path(previous_path).resolve()
     previous = json.loads(previous_path.read_text())
     cli = CLI(foundry, directory)
-    cli.var = previous_path.parent / "var"
+    source = previous_path.parent / "var"
+    historical_before = tree_hashes(source)
+    shutil.copytree(source, cli.var)
+    if tree_hashes(cli.var) != historical_before:
+        raise ValueError("historical state copy differs from recorded files")
     cli.task = previous["task_id"]
-    historical_before = tree_hashes(cli.var)
     control = observe_saved(cli, previous["control"])
     mutant = observe_saved(cli, previous["mutant"])
-    historical_after = tree_hashes(cli.var)
+    historical_after = tree_hashes(source)
     write_json(directory / "historical-files-before.json", historical_before)
     write_json(directory / "historical-files-after.json", historical_after)
     modified = historical_before != historical_after
     result = {"id": mutation, "name": MUTATIONS[mutation], "task_id": cli.task,
               "historical_evidence": str(previous_path), "historical_evidence_sha256": file_hash(previous_path),
-              "historical_var": str(cli.var), "historical_records_modified": modified,
+              "historical_var": str(source), "recheck_var": str(cli.var), "historical_records_modified": modified,
               "historical_files_before_sha256": digest(historical_before),
               "historical_files_after_sha256": digest(historical_after),
               "control": control, "mutant": mutant,
@@ -809,6 +813,8 @@ def recheck_case(foundry, directory, previous_path, mutation):
 
 def run_suite(foundry, output, selected=None, candidate_manifest=None, recheck=None):
     output = Path(output).resolve()
+    if recheck and output.is_relative_to(Path(recheck).resolve()):
+        raise ValueError("write mutation recheck outside original evidence")
     output.mkdir(parents=True, exist_ok=False)
     before = candidate_identity(foundry, candidate_manifest)
     driver_path = Path(__file__).resolve()

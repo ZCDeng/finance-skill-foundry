@@ -13,26 +13,22 @@ files:
   # `tsconfig.electron.json` because `npm run dev:electron` uses the same config
   # and wants them; they just do not ship.
   - '!dist-electron/**/*.js.map'
+  # The third-party Angular demo loads its scripts from Google's CDN.
+  - '!**/node_modules/sprintf-js/demo/**'
 
 # Chromium ships its own localisation, tens of megabytes of `.pak` files for
-# languages this product does not offer. The interface is Chinese; English stays
-# because the harness's own strings are in it.
+# languages this product does not offer. Keep Chinese and the English fallback.
 electronLanguages:
   - zh-CN
   - en-US
 
-# The runtime rides beside the asar rather than inside it. Not a size decision:
-# it resolves its own modules from real directories, which is why upstream sets
-# `asar: false` for its own build. Staging it here lets this app keep asar
-# packing for its own code.
-#
-# `extra/dsh` is produced by `npm run harness` and is not in version control.
-# `npm run package` checks for it first and stops, because packaging without it
-# produces an app whose workbench never starts and says nothing about why.
+# The two PyInstaller executables and their data need real paths outside app.asar.
 extraResources:
   - from: src/assets/fonts/noto-sans-sc
     to: fonts
     filter:
+      # Reports embed the WOFF2 in HTML/PDF and the TrueType face in Word.
+      - 'NotoSansSC-variable.woff2'
       - 'NotoSansSC-report.ttf'
       - 'report-font.json'
       - 'OFL.txt'
@@ -52,72 +48,7 @@ extraResources:
     to: fonts/asap-sharp
     filter:
       - 'OFL.txt'
-  # `node_modules` is named on its own line. electron-builder skips a directory
-  # by that name inside extraResources unless it is asked for explicitly, and the
-  # failure is quiet: the bundle builds, `dsh/` arrives holding only the pin
-  # file, and the workbench never starts on a machine with no staged tree to fall
-  # back on.
-  - from: extra/dsh/node_modules
-    to: dsh/node_modules
-    filter:
-      - '**/*'
-      # Nothing key-shaped leaves this machine inside the bundle.
-      - '!**/.env'
-      - '!**/.env.*'
-      - '!**/*_API_KEY*'
-      # What the runtime needs is the compiled JavaScript. The rest is what a
-      # publish leaves beside it.
-      #
-      # Source maps: read only when a stack trace is being symbolicated, and a
-      # missing one degrades that trace rather than failing.
-      - '!**/*.map'
-      # The vendor's TypeScript beside its own compiled output. The DeepSeek
-      # packages export a `./src/*` subpath, but no `main`, `module` or
-      # `exports` entry point in the tree resolves to a `.ts`, and nothing in
-      # the compiled output requires a `/src/` path.
-      - '!**/*.ts'
-      - '!**/*.tsx'
-      - '!**/*.mts'
-      - '!**/*.cts'
-      # Type declarations. Consumed by `tsc`, never at run time.
-      - '!**/*.d.ts'
-      - '!**/*.d.mts'
-      - '!**/*.d.cts'
-      # The compiler's incremental-build scratch: file hashes and a dependency
-      # graph for a machine that is not the buyer's.
-      - '!**/*.tsbuildinfo'
-      # node-pty publishes prebuilt binaries for every platform in one package.
-      # This app is Apple Silicon only (`mac.target` below); the Intel, Linux and
-      # Windows ones are dead weight, and the Intel pair were the only x86_64
-      # Mach-O files in 0.10.1.
-      - '!**/node-pty/prebuilds/darwin-x64/**'
-      - '!**/node-pty/prebuilds/linux-*/**'
-      - '!**/node-pty/prebuilds/win32-*/**'
-      # And the Windows console host it vendors beside them.
-      - '!**/node-pty/third_party/**'
-  # The pin, so an installed app can say which runtime it carries.
-  - from: extra/dsh
-    to: dsh
-    filter:
-      - 'PIN'
-  # The native conversation loads the same offline font as the React shell.
-  - from: extra/dsh/assets/fonts
-    to: dsh/assets/fonts
-    filter:
-      - 'NotoSansSC-variable.woff2'
-  # And that font's license beside it (OFL §2).
-  - from: src/assets/fonts/noto-sans-sc
-    to: dsh/assets/fonts
-    filter:
-      - 'OFL.txt'
-  # The frozen `foundry` CLI. The app shells out to it for every read and for the
-  # wiring steps, so without it a packed build only works where the kit is
-  # already installed.
-  #
-  # No filters. This tree is a PyInstaller one-dir bundle: an interpreter, a
-  # native DuckDB extension and the packaged resources, and every part of it is
-  # load-bearing. The `.ts`/`.map` trimming that suits the harness tree would
-  # take real files out of this one.
+  # Keep the entire CLI, agent, tokenizers and locked-catalog connector together.
   - from: extra/foundry
     to: foundry
     filter:
@@ -134,17 +65,6 @@ extraResources:
     to: formulator
     filter:
       - '**/*'
-      - '!**/.DS_Store'
-
-  # The period bundle, as a real directory. The harness's own copy lives in
-  # `dsh/node_modules/finance-skill-foundry-dsh`; this one is what each harness
-  # profile symlinks to, and a symlink cannot point inside an archive. No package
-  # manager runs on the buyer's machine (see `electron/harness/wiring.ts`).
-  - from: ../dsh-plugin
-    to: dsh-plugin
-    filter:
-      - '**/*'
-      - '!node_modules'
       - '!**/.DS_Store'
 
 mac:

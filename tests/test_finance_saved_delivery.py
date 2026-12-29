@@ -1,14 +1,13 @@
 """The saved-delivery line names a verified version, never invented body detail."""
 from copy import deepcopy
 import json
-import subprocess
 
 import pytest
 
 from foundry.finance_completion_operations import CompletionOperationStore
 from foundry.finance_service import FinanceStore
 from test_finance_completion_fingerprint import ratio_case
-from test_finance_runtime_payload import ROOT, restore_table
+from test_finance_runtime_payload import model_view, restore_table
 from test_finance_statement_draft_template import statement as _statement_fixture
 from test_finance_transaction_reviews import case as transaction_case, decide
 
@@ -215,16 +214,9 @@ def test_declared_save_view_retains_server_final_response_and_contract(saved_rat
     assert_complete_delivery(saved)
     large = deepcopy(saved)
     large['body'] = 'Large document for projection test. ' * 4000
-    rendered = subprocess.run(['node', '--input-type=module', '-e', '''
-      import fs from 'node:fs';
-      import {definitions} from './dsh-plugin/analysis.js';
-      const tool = definitions().find(item => item.name === 'save_explanation_draft');
-      const output = tool.output.render({}, {stdout: fs.readFileSync(0, 'utf8')});
-      if (output.length !== 1 || output[0].type !== 'text') throw Error('unexpected render');
-      process.stdout.write(output[0].text);
-    '''], cwd=ROOT, input=json.dumps(large), text=True, capture_output=True, check=True)
-    packet = json.loads(rendered.stdout)
-    assert len(rendered.stdout.encode('utf-8')) <= 48000
+    rendered = model_view('save_explanation_draft', json.dumps(large))
+    packet = json.loads(rendered)
+    assert len(rendered.encode('utf-8')) <= 48000
     assert packet['_model_projection']['full_result'] is False
     decoded = restore_table(packet)
     assert decoded['final_response'] == saved['final_response']

@@ -319,6 +319,9 @@ function ModelSettings({onWorkspace}: {onWorkspace(): void}) {
   const row = edit?.models[modelIndex];
   const update = (patch: Partial<ModelOption>) => edit && change({models: edit.models.map((m, i) => i === modelIndex ? {...m, ...patch} : m)});
   return <Section title="模型与推理服务">
+    {list.migrationPending && <p role="status" className="fnd-settings__notice">
+      旧模型配置尚未导入，原文件已保留。请检查钥匙串和配置文件后重启，也可以先添加免密钥服务。
+    </p>}
     {list.providers.map(item => <Row key={item.id} label={item.label}
       note={item.models.map(m => (item.id === list.selected?.provider && m.modelId === list.selected.model ? '默认 · ' : '') + m.label).join('、')}>
       <Button type="button" variant="outline" size="sm" onClick={() => start(item)}>编辑</Button>

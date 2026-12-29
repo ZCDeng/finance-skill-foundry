@@ -1,195 +1,171 @@
-import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
-import { describe, expect, it } from 'vitest';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CHANNELS } from '../electron/ipc/contract.js';
 
-import {
-  HARNESS_ENTRY,
-  entryPath,
-  availableMethodSkillDir,
-  formulatorBin,
-  foundryBin,
-  harnessRoot,
-  methodSkillDir,
-  pluginDir,
-  stagedBundleDir,
-} from '../electron/harness/resources.js';
+const read = (rel: string) => readFileSync(new URL(rel, import.meta.url), 'utf8');
+const builder = read('../electron-builder.yml');
+const scripts = JSON.parse(read('../package.json')).scripts;
+const resources = '/A/FA Foundry.app/Contents/Resources';
+const originalResources = Object.getOwnPropertyDescriptor(process, 'resourcesPath');
 
-const read = (rel: string) => readFileSync(fileURLToPath(new URL(rel, import.meta.url)), 'utf8');
-const KIT = JSON.parse(read('../../dsh-plugin/package.json'));
-const BUILDER = read('../electron-builder.yml');
+// Exercise main's actual resolution and startup order without loading Electron.
+const desktop = vi.hoisted(() => ({
+  app: {
+    isPackaged: true, getAppPath: vi.fn(), getPath: vi.fn(() => '/user/app'),
+    requestSingleInstanceLock: vi.fn(), hasSingleInstanceLock: vi.fn(), quit: vi.fn(),
+    on: vi.fn(), whenReady: vi.fn(async () => undefined),
+  },
+  files: new Set<string>(), agent: vi.fn(), register: vi.fn(), focus: vi.fn(), send: vi.fn(), theme: { themeSource: 'system' },
+}));
+vi.mock('node:fs', async load => ({
+  ...await load<typeof import('node:fs')>(), existsSync: (path: string) => desktop.files.has(path),
+}));
+vi.mock('electron', () => ({
+  app: desktop.app, nativeTheme: desktop.theme, safeStorage: {},
+  session: { defaultSession: { webRequest: { onHeadersReceived: vi.fn() } } },
+  BrowserWindow: class {
+    webContents = { send: desktop.send };
+    static getAllWindows() { return [{ isMinimized: () => false, focus: desktop.focus }]; }
+    on() {}
+    once() {}
+    loadFile() {}
+    loadURL() {}
+  },
+}));
+vi.mock('../electron/ipc/register.js', () => ({ registerIpc: desktop.register }));
+vi.mock('../electron/agent/host.js', () => ({ AgentHost: desktop.agent }));
+vi.mock('../electron/credentials.js', () => ({ providerStore: () => ({}) }));
 
-const PACKED = { packaged: true, appPath: '/A/Foundry.app/Contents/Resources/app.asar', resourcesPath: '/A/Foundry.app/Contents/Resources' };
-const DEV = { packaged: false, appPath: '/repo/app', resourcesPath: '/unused' };
-const HERE = { packaged: false, appPath: fileURLToPath(new URL('..', import.meta.url)), resourcesPath: '/unused' };
-
-describe('where the runtime is', () => {
-  it('rides beside the asar when packed, and in extra/ when not', () => {
-    // Never inside the archive: it resolves its own modules from real
-    // directories, which is why upstream sets `asar: false` for its own build.
-    expect(harnessRoot(PACKED)).toBe('/A/Foundry.app/Contents/Resources/dsh');
-    expect(harnessRoot(DEV)).toBe('/repo/app/extra/dsh');
-    expect(entryPath(PACKED)).not.toContain('.asar');
+describe('desktop startup', () => {
+  beforeEach(() => {
+    vi.resetModules();
+    vi.clearAllMocks();
+    vi.stubEnv('FOUNDRY_BIN', undefined);
+    vi.stubEnv('FOUNDRY_FORMULATOR_BIN', undefined);
+    Object.defineProperty(process, 'resourcesPath', { configurable: true, value: resources });
+    desktop.app.isPackaged = true;
+    desktop.app.getAppPath.mockImplementation(() => desktop.app.isPackaged ? resources + '/app.asar' : '/repo/app');
+    desktop.app.requestSingleInstanceLock.mockReturnValue(true);
+    desktop.app.hasSingleInstanceLock.mockReturnValue(true);
+    desktop.files.clear();
+    desktop.register.mockImplementation(() => ({
+      cli: process.env.FOUNDRY_BIN, formulator: process.env.FOUNDRY_FORMULATOR_BIN, shutdown: vi.fn(),
+    }));
   });
 
-  it('builds the entry the kit declares', () => {
-    // One pin, one entry. `dsh-plugin/package.json` is where the kit says which
-    // harness it runs on, and this is the app agreeing with it rather than
-    // restating it.
-    expect(HARNESS_ENTRY.split('/').join('/')).toBe(KIT.dsh.foundry.harness.entry);
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    if (originalResources) Object.defineProperty(process, 'resourcesPath', originalResources);
+    else Reflect.deleteProperty(process, 'resourcesPath');
   });
 
-  it('hands the period bundle over as a directory, never a path inside an archive', () => {
-    // Installing it means giving the path to a package manager and to a symlink.
-    // Neither can be a path inside an asar.
-    expect(pluginDir(PACKED)).toBe('/A/Foundry.app/Contents/Resources/dsh-plugin');
-    expect(pluginDir(PACKED)).not.toContain('.asar');
-    // Normalised by `join`: one level up from the app is the kit's own copy.
-    expect(pluginDir(DEV)).toBe('/repo/dsh-plugin');
+  it.each([true, false])('names both real executables before IPC registration (packaged=%s)', async packaged => {
+    desktop.app.isPackaged = packaged;
+    const dir = packaged ? resources : '/repo/app/extra';
+    const cli = join(dir, 'foundry/foundry');
+    const formulator = join(dir, 'formulator/data_formulator');
+    desktop.files.add(cli);
+    desktop.files.add(formulator);
+    await import('../electron/main.js');
+    expect(desktop.register).toHaveBeenCalledOnce();
+    expect(desktop.register.mock.results[0].value).toMatchObject({ cli, formulator });
+    expect(desktop.app.requestSingleInstanceLock).toHaveBeenCalledBefore(desktop.app.whenReady);
+    expect(desktop.app.whenReady).toHaveBeenCalledBefore(desktop.app.getPath);
+    const { host } = desktop.register.mock.calls[0][1];
+    expect(host).toBe(desktop.agent.mock.instances[0]);
+    desktop.agent.mock.calls[0][0].onExit();
+    expect(desktop.send).toHaveBeenCalledExactlyOnceWith(CHANNELS.harnessExited);
+    const focus = desktop.app.on.mock.calls.find(([event]) => event === 'second-instance')![1];
+    focus();
+    expect(desktop.focus).toHaveBeenCalledOnce();
   });
 
-  it('hands the shipped finance method skills over as a directory', () => {
-    expect(methodSkillDir(PACKED)).toBe('/A/Foundry.app/Contents/Resources/foundry/_internal/foundry/resources/method');
-    expect(methodSkillDir(PACKED)).not.toContain('.asar');
-    expect(methodSkillDir(DEV)).toBe('/repo/method');
-    expect(availableMethodSkillDir(HERE)).toBe(methodSkillDir(HERE));
+  it('keeps both explicit operator overrides', async () => {
+    vi.stubEnv('FOUNDRY_BIN', '/custom/foundry');
+    vi.stubEnv('FOUNDRY_FORMULATOR_BIN', '/custom/formulator');
+    await import('../electron/main.js');
+    expect(desktop.register.mock.results[0].value).toMatchObject({ cli: '/custom/foundry', formulator: '/custom/formulator' });
   });
 
-  it('loads methods from the frozen kit and never scans the user skill directory', () => {
+  it('permits PATH fallback only in an unstaged development checkout', async () => {
+    desktop.app.isPackaged = false;
+    await import('../electron/main.js');
+    expect(desktop.register.mock.results[0].value).toMatchObject({ cli: undefined, formulator: undefined });
+  });
+
+  it('binds missing packaged executables to their intended paths so PATH cannot hide a broken bundle', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+    try {
+      await import('../electron/main.js');
+      expect(desktop.register.mock.results[0].value).toMatchObject({
+        cli: resources + '/foundry/foundry', formulator: resources + '/formulator/data_formulator',
+      });
+    } finally {
+      error.mockRestore();
+    }
+  });
+
+  it('quits the losing instance without reading user data or registering IPC, even if ready fires', async () => {
+    desktop.app.requestSingleInstanceLock.mockReturnValue(false);
+    desktop.app.hasSingleInstanceLock.mockReturnValue(false);
+    await import('../electron/main.js');
+    expect(desktop.app.quit).toHaveBeenCalledOnce();
+    expect(desktop.app.getPath).not.toHaveBeenCalled();
+    expect(desktop.register).not.toHaveBeenCalled();
+  });
+});
+
+describe('desktop packaging', () => {
+  it.each(['foundry', 'formulator'])('ships the complete frozen %s tree beside the archive', name => {
+    const block = builder.split('  - from: extra/' + name + '\n')[1]?.split(/\n(?:  - from:|\S)/)[0];
+    expect(block).toContain('to: ' + name);
+    expect(block).toContain("'**/*'");
+    expect(block).not.toMatch(/!.*\.(?:ts|map)\b/);
+  });
+
+  it('does not stage a second conversation runtime or ship the retired plugin', () => {
+    expect(builder).not.toMatch(/(?:from|to):\s*[^\n]*(?:\bdsh\b|harness-client)/);
+    expect(scripts).not.toHaveProperty('harness');
+    expect(scripts).not.toHaveProperty('harness:check');
+  });
+
+  it.each(['package', 'package:signed', 'dist'])('checks frozen executables and the connector before %s', target => {
+    const steps = scripts[target].split(/\s*&&\s*/);
+    const pack = steps.findIndex((step: string) => step.startsWith('electron-builder '));
+    expect(pack).toBeGreaterThan(0);
+    expect(steps.slice(0, pack)).toEqual(expect.arrayContaining([
+      'npm run foundry:check', 'npm run formulator:check', 'npm run formulator:gate', 'npm run clean:electron', 'npm run build',
+    ]));
+    expect(steps.indexOf('npm run clean:electron')).toBeLessThan(steps.indexOf('npm run build'));
+    expect(scripts[target]).not.toContain('harness');
+  });
+
+  it('runs the bundle guard and refuses credential files in the frozen tree', () => {
+    expect(builder).toMatch(/^afterPack: scripts\/check-packaged-bundle\.cjs$/m);
+    const { checkFrozenBundle } = createRequire(import.meta.url)('../scripts/check-packaged-bundle.cjs');
+    const folder = mkdtempSync(join(tmpdir(), 'fa-frozen-'));
+    try {
+      const files = ['.env', '.env.local', 'SERVICE_API_KEY.txt'];
+      for (const file of files) writeFileSync(join(folder, file), '');
+      const problems: string[] = [];
+      checkFrozenBundle(folder, 'formulator', problems);
+      for (const file of files) expect(problems).toContain('credential file: ' + file);
+    } finally {
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('the freezing script', () => {
+  it('loads financial methods from the bundled kit without scanning the user skill directory', () => {
     const builtins = read('../../foundry/agent_server/builtins.py');
     expect(builtins).toContain('LocalSkillLoader(str(method_root()), scan_subdir=True)');
     expect(builtins).not.toContain('Path.home()');
   });
 
-  it('looks for the staged copy inside the runtime tree', () => {
-    // The one the loader actually resolves under Electron-as-Node.
-    expect(stagedBundleDir(PACKED, 'finance-skill-foundry-dsh')).toBe(
-      '/A/Foundry.app/Contents/Resources/dsh/node_modules/finance-skill-foundry-dsh',
-    );
-  });
-});
-
-describe('where the frozen CLI is', () => {
-  it('rides beside the asar, like the runtime', () => {
-    // It is an interpreter and a native extension. Both need real files.
-    expect(foundryBin(PACKED)).toBe('/A/Foundry.app/Contents/Resources/foundry/foundry');
-    expect(foundryBin(PACKED)).not.toContain('.asar');
-    expect(foundryBin(DEV)).toBe('/repo/app/extra/foundry/foundry');
-  });
-
-  it('is preferred over PATH but not over an explicit override', () => {
-    // `FOUNDRY_BIN` is the operator saying which one to use, which is the
-    // everyday case for pointing a dev run at a checkout's virtualenv. Worth
-    // knowing it shadows the bundled binary rather than being ignored.
-    const main = read('../electron/main.ts');
-    const order = main.slice(main.indexOf('function nameFoundry('));
-    expect(order.indexOf('process.env.FOUNDRY_BIN')).toBeLessThan(order.indexOf('packedFoundryBin'));
-    expect(order).toContain('if (here.packaged || existsSync(packed)) process.env.FOUNDRY_BIN = packed');
-    expect(read('../electron/agent/host.ts')).toContain("process.env.FOUNDRY_BIN ?? 'foundry'");
-  });
-
-  it('names it on this process, so the window itself can reach the store', () => {
-    /*
-     * The binary was resolved correctly and handed to two of its three callers.
-     * The harness child got it through `boot.ts`, `install-presets` got it as an
-     * argument, and the store binding this window reads through got a `varRoot`
-     * and nothing else -- so `runFoundry` fell through to its last resort and
-     * exec'd a bare `foundry` off PATH, which a packaged machine does not have.
-     * Every screen in the window rendered `spawn foundry ENOENT`.
-     *
-     * `toBeGreaterThan(-1)` before the ordering, not after. `indexOf` returns -1
-     * for a call that is not there, and -1 is less than every real index: without
-     * these two lines, deleting the call is what makes the ordering assertion
-     * pass, and the test would be most confident exactly when the bug was back.
-     */
-    const main = read('../electron/main.ts');
-    const call = main.indexOf('nameFoundry(here)');
-    const wire = main.indexOf('registerIpc(');
-    expect(call, 'main.ts never calls nameFoundry').toBeGreaterThan(-1);
-    expect(wire, 'main.ts never calls registerIpc').toBeGreaterThan(-1);
-    expect(call, 'the binary must be named before the store binding is built').toBeLessThan(wire);
-    expect(main.slice(main.indexOf('function nameFoundry('))).toContain('process.env.FOUNDRY_BIN =');
-  });
-});
-
-describe('where the frozen Formulator is', () => {
-  it('rides beside the asar and is named to the kit, not put on PATH', () => {
-    // A frozen bundle is a directory beside an application. The kit's resolver
-    // reads `FOUNDRY_FORMULATOR_BIN` first for exactly that reason.
-    expect(formulatorBin(PACKED)).toBe('/A/Foundry.app/Contents/Resources/formulator/data_formulator');
-    expect(formulatorBin(PACKED)).not.toContain('.asar');
-    const main = read('../electron/main.ts');
-    expect(main).toContain('FOUNDRY_FORMULATOR_BIN');
-  });
-
-  it('leaves an operator override alone', () => {
-    const main = read('../electron/main.ts');
-    const fn = main.slice(main.indexOf('function nameFormulator('));
-    expect(fn.indexOf('process.env.FOUNDRY_FORMULATOR_BIN')).toBeLessThan(fn.indexOf('packedFormulatorBin'));
-  });
-
-  it('ships it whole, for the same reason as the CLI', () => {
-    const block = BUILDER.slice(BUILDER.indexOf('from: extra/formulator'));
-    const own = block.slice(0, block.indexOf('- from:', 1));
-    expect(own).toContain('to: formulator');
-    expect(own).not.toContain("'!**/*.ts'");
-  });
-});
-
-describe('what the build config ships', () => {
-  it('names node_modules explicitly, because electron-builder skips it quietly', () => {
-    // A directory called `node_modules` inside `extraResources` is skipped
-    // unless it is asked for by name, and the build still succeeds: `dsh/`
-    // arrives holding the pin file and nothing else, and the workbench never
-    // starts on a machine with no staged tree to fall back on.
-    expect(BUILDER).toContain('from: extra/dsh/node_modules');
-    expect(BUILDER).toContain('to: dsh/node_modules');
-  });
-
-  it('carries the period bundle as its own resource', () => {
-    expect(BUILDER).toContain('from: ../dsh-plugin');
-    expect(BUILDER).toContain('to: dsh-plugin');
-  });
-
-  it('lets nothing key-shaped into the bundle', () => {
-    for (const pattern of ["'!**/.env'", "'!**/.env.*'", "'!**/*_API_KEY*'"]) {
-      expect(BUILDER, pattern).toContain(pattern);
-    }
-  });
-
-  it('ships the frozen CLI whole, with no source-tree filters', () => {
-    // A PyInstaller one-dir bundle is an interpreter, a native DuckDB extension
-    // and the packaged resources. The `.ts`/`.map` trimming that suits the
-    // harness tree would take real files out of this one.
-    const block = BUILDER.slice(BUILDER.indexOf('from: extra/foundry'));
-    const own = block.slice(0, block.indexOf('- from:', 1));
-    expect(own).toContain('to: foundry');
-    expect(own).not.toContain("'!**/*.map'");
-    expect(own).not.toContain("'!**/*.ts'");
-  });
-
-  it('refuses to package without a staged runtime', () => {
-    // Packaging without it produces an app whose workbench never starts and says
-    // nothing about why, so the check runs first and stops.
-    const scripts = JSON.parse(read('../package.json')).scripts;
-    expect(scripts.package.startsWith('npm run harness:check')).toBe(true);
-    expect(scripts.dist.startsWith('npm run harness:check')).toBe(true);
-    // And without the frozen CLI, which fails differently: the window opens and
-    // every screen shows a refusal about a binary that is not there.
-    expect(scripts.package).toContain('npm run foundry:check');
-    expect(scripts.dist).toContain('npm run foundry:check');
-    // And without the frozen Formulator, whose absence the data screen would
-    // otherwise report as `Data Formulator binary is not installed`.
-    expect(scripts.package).toContain('npm run formulator:check');
-    expect(scripts.dist).toContain('npm run formulator:check');
-    // And the gate, because `check` only asks whether files are present. A
-    // bundle that serves pages and registers no locked-catalog connector passes
-    // every file check there is.
-    expect(scripts.package).toContain('npm run formulator:gate');
-    expect(scripts.dist).toContain('npm run formulator:gate');
-  });
-});
-
-describe('the freezing script', () => {
   it('ships the whole resources tree, not a data collection', () => {
     // PyInstaller's data collector skips `.py` files, and
     // `resources/formulator-plugin` holds nothing else. A bundle built with
@@ -213,6 +189,7 @@ describe('the freezing script', () => {
     // fails here rather than in front of an operator.
     const script = read('../scripts/build-foundry.mjs');
     expect(script).toContain("'probe'");
+    expect(script).toMatch(/execFileSync\(BIN, \['agent-serve', '--var', [^\n]*'--self-test'\]/);
     expect(script).toContain("PATH: '/usr/bin:/bin'");
   });
 });
@@ -225,7 +202,12 @@ describe('the Formulator freeze', () => {
     // and offers no locked-catalog connector, silently.
     const script = read('../scripts/build-formulator.mjs');
     const argv = script.slice(script.indexOf("'--noconfirm'"), script.indexOf('{ stdio:', script.indexOf("'--noconfirm'")));
-    expect(argv).toContain("'foundry'");
+    const loader = read('../../foundry/resources/formulator-plugin/locked_catalog_data_loader.py');
+    const imports = [...loader.matchAll(/^from (foundry\.\w+) import /gm)].map(match => match[1]);
+    expect(imports.length).toBeGreaterThan(0);
+    for (const module of imports) expect(argv).toContain("'--hidden-import', '" + module + "'");
+    expect(argv).toMatch(/'--exclude-module',\s*'foundry\.agent_server'/);
+    expect(argv).toContain('...resourceArgs');
     expect(argv).toContain("'duckdb'");
     expect(argv).toContain("'openpyxl'");
   });
@@ -258,22 +240,5 @@ describe('the Formulator freeze', () => {
     expect(gate).toContain('/api/data-loaders');
     expect(gate).toContain('locked_catalog');
     expect(gate).toContain("PATH: '/usr/bin:/bin'");
-  });
-});
-
-describe('the staging script', () => {
-  it('reads the pin rather than restating it', () => {
-    const script = read('../scripts/fetch-harness.mjs');
-    expect(script).toContain('kit.dsh.foundry.harness');
-    expect(script).not.toContain(KIT.dsh.foundry.harness.version);
-  });
-
-  it('checks for the copy the loader needs, not only for the runtime', () => {
-    // Two things have to be staged. A tree with the runtime and no bundle boots
-    // and then dies with `Cannot find package`, which is the failure this whole
-    // path exists to prevent.
-    const script = read('../scripts/fetch-harness.mjs');
-    expect(script).toContain("join(STAGE, harness.entry)");
-    expect(script).toContain("join(STAGE, 'node_modules', kit.name, 'package.json')");
   });
 });
