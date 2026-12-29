@@ -8,7 +8,6 @@ import json
 import os
 from pathlib import Path
 import secrets
-from urllib.parse import urlsplit
 from uuid import uuid4
 
 from aiohttp import web
@@ -22,31 +21,49 @@ from .protocol import PublicReply, answer_input, encode_event
 SEATS = {"analysis": "analysis", "period": "period", "followup": "f3", "author": "author"}
 
 
-def build_agent(root, session, seat, workspace, config, steering, state):
-    from agentscope.credential import OpenAICredential
-    from agentscope.model import OpenAIChatModel
+def provider_identity(config) -> str:
+    base = (config.get("baseUrl") or "").strip().rstrip("/")
+    return f"{config.get('providerId') or ''}:{config.get('type') or ''}:{base}"
+
+
+def build_agent(root, session, seat, workspace, config, steering, state, slots=None):
+    from foundry.tool_contracts import tools_for_seat
     from .agent import create_agent
     from .dispatcher import build_tools
-    from .token_counter import install_token_counter
-
-    url = config["baseUrl"]
-    if urlsplit(url).hostname != "127.0.0.1":
-        raise ValueError("Expected a loopback model")
+    from .models import build_model
     from .subagents import agent_delegate
+    from .token_counter import install_token_counter
+    from .tool_groups import ToolPages, roster_mode
 
     def make_model():
-        model = OpenAIChatModel(OpenAICredential(api_key="local", base_url=url),
-                                config["modelId"], context_size=config.get("contextWindow", 128000))
-        return install_token_counter(model)
+        model = install_token_counter(build_model(config))
+        model.foundry_provider = provider_identity(config)
+        return model
 
+    mode = roster_mode(seat, config["contextWindow"])
+    delegate = agent_delegate(var_root=root, model_factory=make_model)
     tools = build_tools(var_root=root, session_id=session, seat=seat, workspace=workspace,
-                        delegate=agent_delegate(var_root=root, model_factory=make_model))
-    return create_agent(model=make_model(), tools=tools, seat=seat, session_id=session,
-                        var_root=root, steering=steering, state=state)
+                        delegate=slots.wrap(delegate) if slots else delegate)
+    pages = None
+    roster = list(tools)
+    if mode == "grouped":
+        stages = {item["name"]: item["stage"] for item in tools_for_seat(seat)}
+        pages = ToolPages(tools, stages)
+        tools = pages.initial()
+    agent = create_agent(model=make_model(), tools=tools, seat=seat, session_id=session,
+                         var_root=root, steering=steering, state=state)
+    if pages:
+        from agentscope.permission import PermissionBehavior, PermissionRule
+        pages.toolkit = agent.toolkit
+        for tool in roster:
+            if tool.name not in agent.state.permission_context.allow_rules:
+                agent._engine.add_rule(PermissionRule(tool_name=tool.name, rule_content=None,
+                                       source="foundry-seat", behavior=PermissionBehavior.ALLOW))
+    return agent
 
 
 def workspace_for(root, task_id):
-    path = root.parent / "workspace" / task_id
+    path = root.resolve().parent / "workspace" / task_id
     path.mkdir(mode=0o700, parents=True, exist_ok=True)
     if path.resolve() != path:
         raise FoundryError("Workspace cannot be a symlink")
@@ -88,6 +105,29 @@ class Conversations:
     def __init__(self, root):
         self.root = root
         self.active = {}
+        self.endpoints = {}
+
+    async def limits(self, config):
+        from .endpoint_preflight import Endpoint, preflight, COMPATIBLE
+        from .subagents import InferenceSlots
+        if config.get("type") not in COMPATIBLE | {"ollama"}:
+            return None
+        endpoint = Endpoint.from_config(config)
+        if not endpoint.local:
+            return None
+        slots = 1 if endpoint.kind == "ollama" else None
+        try:
+            capabilities = await preflight(config)
+        except RuntimeError:
+            # Chat-only servers may have no discovery API.
+            pass
+        else:
+            if capabilities["contextWindow"]:
+                config["contextWindow"] = min(config["contextWindow"], capabilities["contextWindow"])
+            slots = capabilities["totalSlots"] or slots
+        if slots:
+            return self.endpoints.setdefault(endpoint.base_url, InferenceSlots(slots))
+        return self.endpoints.get(endpoint.base_url)
 
     async def create(self, request):
         return web.json_response(await asyncio.to_thread(register, self.root, await request.json()))
@@ -166,6 +206,7 @@ class Conversations:
                 saved["state"] = current_agent.state.model_dump(mode="json")
 
         reply = PublicReply()
+        acquired = None
         agent = None
         try:
             await send(encode_event({"type": "start"}))
@@ -176,8 +217,12 @@ class Conversations:
             state = AgentState.model_validate(saved["state"]) if saved.get("state") else None
             if state and state.session_id != ctx.session_id:
                 raise FoundryError("Invalid session state")
+            slots = await self.limits(config)
+            if slots:
+                await slots.enter()
+                acquired = slots
             agent = await asyncio.to_thread(build_agent, self.root, ctx.session_id, seat,
-                                            workspace_for(self.root, ctx.task_id), config, steering, state)
+                                            workspace_for(self.root, ctx.task_id), config, steering, state, slots)
             agent.state.session_id = ctx.session_id
             if saved["pending"]:
                 trigger = answer_input(saved["pending"], data["answers"])
@@ -205,6 +250,8 @@ class Conversations:
             except ConnectionError:
                 pass
         finally:
+            if acquired:
+                await acquired.leave()
             if path.parent.is_dir():
                 await asyncio.to_thread(write_json_atomic, path, saved)
         try:
@@ -225,6 +272,13 @@ def create_app(root: Path, token: str):
         except (KeyError, ValueError, TypeError, FoundryError):
             raise web.HTTPBadRequest(text="请核对任务、会话与输入参数") from None
 
+    async def probe(request):
+        from .endpoint_preflight import preflight
+        try:
+            return web.json_response(await preflight(await request.json()))
+        except RuntimeError:
+            raise web.HTTPBadGateway(text="无法连接模型服务") from None
+
     async def health(request):
         return web.json_response({"ok": True, "protocol": 1})
 
@@ -232,6 +286,7 @@ def create_app(root: Path, token: str):
     sessions = Conversations(root.resolve())
     base = "/api/sessions/{sid:[a-zA-Z0-9_-]+}"
     app.add_routes([web.get("/api/health", health),
+                    web.post("/api/preflight", probe),
                     web.post("/api/sessions", sessions.create),
                     web.get(base, sessions.history),
                     web.post(base + "/{action:turn|answer}", sessions.turn),
@@ -253,13 +308,74 @@ async def serve(args):
         await runner.cleanup()
 
 
+def legacy_routes(data):
+    """Decode the old profile supplied on the private parent pipe, never environment keys."""
+    import yaml
+
+    settings = yaml.safe_load(data["settings"]) or {}
+    credentials = yaml.safe_load(data["credentials"]) or {}
+    refs = credentials.get("refs", credentials)
+    selected = settings.get("agent-default-model", {})
+    providers = dict(settings.get("llm-pi-ai", {}).get("providers", {}))
+    if selected.get("provider") == "deepseek-official" or settings.get("llm-deepseek"):
+        providers["deepseek-official"] = settings.get("llm-deepseek", {})
+    defaults = {
+        "deepseek-official": ("deepseek", "", "DEEPSEEK_API_KEY"),
+        "kimi-coding": ("anthropic", "https://api.kimi.com/coding", "KIMI_API_KEY"),
+        "minimax-cn": ("minimax", "https://api.minimaxi.com/anthropic", "MINIMAX_API_KEY"),
+        "openai": ("openai", "", "OPENAI_API_KEY"),
+        "anthropic": ("anthropic", "", "ANTHROPIC_API_KEY"),
+        "google": ("gemini", "", "GEMINI_API_KEY"),
+    }
+    result = {"providers": []}
+    for name, spec in providers.items():
+        kind, url, key = defaults.get(name, ("openai_compatible", "", ""))
+        url = spec.get("baseUrl") or url
+        models = {m["id"]: m for m in spec.get("models", []) if m.get("id")}
+        if selected.get("provider") == name and selected.get("model"):
+            models.setdefault(selected["model"], {})
+            result["selected"] = {"provider": name, "model": selected["model"]}
+        if not models or (kind == "openai_compatible" and not url):
+            raise ValueError("Missing provider endpoint or model")
+        ref = spec.get("apiKeyEnv", key)
+        result["providers"].append({
+            "id": name, "label": spec.get("name") or name, "type": kind, "baseUrl": url,
+            "authMode": "api_key" if ref or spec.get("apiKey") else "none",
+            "apiKey": refs.get(ref) or spec.get("apiKey") or "",
+            "headers": spec.get("headers", {}), "compat": {},
+            "models": [{"modelId": mid, "label": m.get("name") or mid,
+                        "contextWindow": m.get("contextWindow") or 65536,
+                        "supportsThinking": bool(m.get("reasoning", True))}
+                       for mid, m in models.items()],
+        })
+    return result
+
+
+def provider_operation(action):
+    import sys
+    data = json.load(sys.stdin)
+    if action == "import":
+        result = legacy_routes(data)
+    else:
+        from .endpoint_preflight import preflight
+        result = asyncio.run(preflight(data))
+    print(json.dumps(result, ensure_ascii=False))
+    return 0
+
+
 def main(argv):
     parser = argparse.ArgumentParser(prog="foundry agent-serve")
     parser.add_argument("--var", required=True)
     parser.add_argument("--host", choices=["127.0.0.1"], default="127.0.0.1")
     parser.add_argument("--port", type=int, choices=[0], default=0)
     parser.add_argument("--self-test", action="store_true")
+    parser.add_argument("--provider-operation", choices=["import", "preflight"])
     args = parser.parse_args(argv)
+    if args.provider_operation:
+        try:
+            return provider_operation(args.provider_operation)
+        except Exception:
+            return 1
     os.umask(0o077)
     from .token_counter import configure_offline
     configure_offline()

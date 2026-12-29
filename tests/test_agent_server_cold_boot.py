@@ -46,7 +46,7 @@ def test_session_transport(tmp_path, monkeypatch):
                 )],
             )
 
-    monkeypatch.setattr(server, "build_agent", lambda *args: Question(args[-1]))
+    monkeypatch.setattr(server, "build_agent", lambda *args: Question(args[-2]))
 
     async def run():
         root = tmp_path / "var"
@@ -115,6 +115,86 @@ def test_loopback_agent(tmp_path):
             assert "测试开始" in json.dumps(requests[-1], ensure_ascii=False)
 
     asyncio.run(run())
+
+
+def test_legacy_provider_operation_uses_only_supplied_profile(tmp_path):
+    data = {"settings": """
+agent-default-model:
+  provider: deepseek-official
+  model: test
+llm-pi-ai:
+  providers:
+    kimi-coding:
+      apiKeyEnv: OTHER_KEY
+      models:
+        - {id: k3, contextWindow: 131072}
+""", "credentials": "refs: {DEEPSEEK_API_KEY: first, OTHER_KEY: second}"}
+    cmd = [sys.executable, "-m", "foundry.cli", "agent-serve", "--var", str(tmp_path),
+           "--provider-operation", "import"]
+    result = subprocess.run(cmd, text=True, input=json.dumps(data), capture_output=True, check=True)
+    routes = json.loads(result.stdout)
+    assert routes["selected"] == {"provider": "deepseek-official", "model": "test"}
+    assert {p["id"]: p["apiKey"] for p in routes["providers"]} == {
+        "deepseek-official": "first", "kimi-coding": "second",
+    }
+    assert routes["providers"][0]["models"][0]["contextWindow"] == 131072
+    assert not result.stderr
+
+
+def test_grouped_tool_budget_and_switch():
+    from agentscope.tool import FunctionTool, Toolkit
+    from foundry.agent_server.tool_groups import ToolPages, schema_cost, roster_mode
+    import pytest
+
+    with pytest.raises(ValueError):
+        roster_mode("analysis", 32767)
+    assert roster_mode("period", 8192) == "narrow"
+    assert roster_mode("analysis", 32768) == "grouped"
+    assert roster_mode("analysis", 65536) == "full"
+
+    async def run():
+        def query():
+            """Read task facts."""
+        tools = [FunctionTool(query, name=f"tool_{i}", description="查询账套数据" * 300)
+                 for i in range(25)]
+        stages = {t.name: ("intake" if i == 0 else "compute") for i, t in enumerate(tools)}
+        pages = ToolPages(tools, stages)
+        pages.toolkit = Toolkit(pages.initial())
+        assert len(pages.pages["compute"]) > 1
+        seen = set()
+        for stage, group in pages.pages.items():
+            for index in range(1, len(group) + 1):
+                await pages.switch_tool_group(stage, index)
+                schemas = await pages.toolkit.get_tool_schemas()
+                assert schema_cost(schemas) < 12000
+                seen.update(s["function"]["name"] for s in schemas)
+        assert seen == {"switch_tool_group", *(tool.name for tool in tools)}
+    asyncio.run(run())
+
+
+def test_single_slot_children_defer_and_two_slots_reserve_the_foreground():
+    from foundry.agent_server.subagents import InferenceSlots
+
+    async def run(total):
+        slots = InferenceSlots(total)
+        release = asyncio.Event()
+
+        async def work(_):
+            await release.wait()
+
+        await slots.enter()
+        jobs = [asyncio.create_task(slots.wrap(work)(None)) for _ in range(2)]
+        await asyncio.sleep(0)
+        assert slots.background == total - 1
+        await slots.leave()
+        await asyncio.sleep(0)
+        assert slots.background == 1
+        release.set()
+        await asyncio.gather(*jobs)
+        assert slots.background == slots.foreground == 0
+
+    asyncio.run(run(1))
+    asyncio.run(run(2))
 
 
 def test_aborted_or_failed_stream_persists_completed_tool_state(tmp_path):
@@ -191,5 +271,66 @@ def test_aborted_or_failed_stream_persists_completed_tool_state(tmp_path):
     async def run():
         await verify_case(tmp_path / "err", "provider_error")
         await verify_case(tmp_path / "disc", "disconnect")
+
+    asyncio.run(run())
+
+
+def test_edited_provider_destination_cleans_foreign_signatures(tmp_path):
+    from agentscope.message import AssistantMsg, ThinkingBlock, ToolCallBlock, ToolResultBlock, ToolResultState
+    from agentscope.state import AgentState
+    from foundry.agent_server.middlewares import _sync_provider
+
+    root = tmp_path / "var"
+    task = TaskStore(root).create(title="切换供应商")
+    info = server.register(root, {"taskId": task.id, "role": "period"})
+    sid = info["sessionId"]
+    state = AgentState(session_id=sid, context=[
+        AssistantMsg("period", [
+            ThinkingBlock(thinking="核对口径", signature="sig-gemini"),
+            ToolCallBlock(id="gemini_ts:call1", name="create", input="{}"),
+            ToolResultBlock(id="gemini_ts:call1", name="create", output="{}", state=ToolResultState.SUCCESS),
+        ]),
+    ])
+    state.middle_context["finance"] = {
+        "provider": server.provider_identity({"providerId": "route-1", "type": "gemini", "baseUrl": ""}),
+    }
+    edited = {
+        "providerId": "route-1", "type": "openai_compatible", "baseUrl": "http://127.0.0.1:8080/v1/",
+        "modelId": "local", "authMode": "none", "contextWindow": 65536,
+    }
+    agent = server.build_agent(root, sid, "period", server.workspace_for(root, task.id), edited, [], state)
+    _sync_provider(agent, agent.model)
+    blocks = agent.state.context[0].get_content_blocks()
+    assert not (blocks[0].model_extra or {}).get("signature")
+    assert not blocks[1].id.startswith("gemini_ts:")
+    assert blocks[1].id == blocks[2].id
+
+
+def test_limits_reuses_cached_slot_limiter_when_later_discovery_fails(tmp_path, monkeypatch):
+    from foundry.agent_server import endpoint_preflight
+
+    outcomes = iter([
+        {"contextWindow": 32768, "totalSlots": 1},
+        RuntimeError("endpoint busy"),
+        {"contextWindow": 32768, "totalSlots": None},
+    ])
+
+    async def fake_preflight(_config):
+        item = next(outcomes)
+        if isinstance(item, Exception):
+            raise item
+        return item
+
+    monkeypatch.setattr(endpoint_preflight, "preflight", fake_preflight)
+
+    async def run():
+        sessions = server.Conversations(tmp_path)
+        config = {"type": "openai_compatible", "baseUrl": "http://127.0.0.1:8080/v1",
+                  "modelId": "local", "authMode": "none", "contextWindow": 65536}
+        first = await sessions.limits(dict(config))
+        assert first is not None and first.total == 1
+        second = await sessions.limits(dict(config))
+        third = await sessions.limits(dict(config))
+        assert second is first and third is first
 
     asyncio.run(run())

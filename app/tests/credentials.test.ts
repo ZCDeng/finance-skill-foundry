@@ -1,0 +1,56 @@
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ProviderStore, type ProviderInput } from '../electron/credentials.js';
+
+const folders: string[] = [];
+function folder() {
+  const path = mkdtempSync(join(tmpdir(), 'foundry-providers-'));
+  folders.push(path);
+  return path;
+}
+afterEach(() => { for (const dir of folders.splice(0)) rmSync(dir, { recursive: true, force: true }); });
+
+const vault = {
+  isEncryptionAvailable: () => true,
+  encryptString: (text: string) => Buffer.from(text.split('').reverse().join('')),
+  decryptString: (bytes: Buffer) => bytes.toString().split('').reverse().join(''),
+};
+const row: ProviderInput = {
+  id: 'local', label: '模型', baseUrl: 'http://127.0.0.1:8080/v1', authMode: 'api_key',
+  type: 'openai_compatible', apiKey: 'private-key', headers: { 'X-Key': 'private-header' },
+  models: ['m1', 'm2'].map(modelId => ({modelId, label:modelId, contextWindow: 32768, supportsThinking: true})),
+  compat: {streamOptions: false},
+};
+
+describe('模型凭证', () => {
+  it('imports once, keeps secrets out of IPC and disk, and preserves the default across restarts', async () => {
+    const dir = folder();
+    const load = vi.fn(async () => ({ providers: [row], selected: {provider: 'local', model: 'm2'} }));
+    const store = new ProviderStore(dir, vault, load);
+    const [list] = await Promise.all([store.list(), store.list()]);
+    expect(JSON.stringify(list)).not.toContain('private-');
+    const path = join(dir, 'providers.json');
+    expect(readFileSync(path, 'utf8')).not.toContain('private-');
+    expect(statSync(path).mode & 0o777).toBe(0o600);
+    const other = new ProviderStore(dir, vault, load);
+    expect(await other.resolve()).toMatchObject({modelId: 'm2', apiKey: row.apiKey, headers: row.headers});
+    expect(load).toHaveBeenCalledTimes(1);
+    await other.save({...list.providers[0], baseUrl: 'https://new.example/v1'});
+    await expect(other.resolve()).rejects.toThrow('密钥');
+    expect((await other.list()).providers[0].hasHeaders).toBe(false);
+    await other.delete('local');
+    expect((await store.list()).providers).toHaveLength(0);
+  });
+
+  it('allows keyless local use without the vault and fails closed for secrets', async () => {
+    const store = new ProviderStore(folder(), {...vault, isEncryptionAvailable: () => false}, async () => ({providers: []}));
+    await expect(store.save(row)).rejects.toThrow('钥匙串');
+    await store.save({...row, authMode: 'none', headers: {}, defaultModel: 'm1'});
+    expect(await store.resolve()).not.toHaveProperty('apiKey');
+    await expect(store.save({...row, baseUrl: 'file:///tmp/xx'})).rejects.toThrow();
+    await expect(store.save({...row, baseUrl: 'https://token@test.invalid'})).rejects.toThrow();
+    await expect(store.save({...row, headers: {host: 'other'}})).rejects.toThrow();
+  });
+});

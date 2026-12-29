@@ -170,7 +170,7 @@ def _split_thinking(content):
 
 
 def _sync_provider(agent, model):
-    provider = str(getattr(model, "provider", None) or type(model).__name__)
+    provider = str(getattr(model, "foundry_provider", None) or getattr(model, "provider", None) or type(model).__name__)
     if agent.finance.get("provider", provider) != provider:
         clean_foreign_signatures(agent.state.context)
     agent.finance["provider"] = provider
