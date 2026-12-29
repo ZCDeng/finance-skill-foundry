@@ -36,6 +36,8 @@ import { Settings } from './views/Settings.js';
 import { usePreferences } from './components/Preferences.js';
 import { DataBar, Formulator } from './views/Formulator.js';
 import { Analysis } from './views/Analysis.js';
+import { isContractToCashRun } from './views/analysis/ContractToCashView.js';
+import type { OperationsView } from './views/analysis/StepNav.js';
 import { sectionOf, type AnalysisSection, type Step } from './views/analysis/steps.js';
 import { materialsAnchor } from './views/analysis/MaterialsFileList.js';
 import { readCopy, writeCopy } from './views/analysis/workingCopy.js';
@@ -179,7 +181,8 @@ export function App() {
   const [sections, setSections] = useState<Record<string, AnalysisSection>>({});
   const analysisSection = sections[current ?? ''] ?? 'results';
   const [draftRequest, setDraftRequest] = useState({ count: 0, taskId: '', draftId: '' });
-  const [runRequest, setRunRequest] = useState({ count: 0, taskId: '', runId: '', analysisId: '' });
+  const [runRequest, setRunRequest] = useState<{ count: number; taskId: string; runId: string; analysisId: string; operationsView?: OperationsView }>({ count: 0, taskId: '', runId: '', analysisId: '' });
+  const [operationsRequest, setOperationsRequest] = useState<{ count: number; taskId: string; view: OperationsView }>({ count: 0, taskId: '', view: 'health' });
   const setAnalysisSection = useCallback((value: AnalysisSection) => {
     setSections((held) => ({ ...held, [current ?? '']: value }));
   }, [current]);
@@ -571,6 +574,7 @@ export function App() {
   const openReferenceTask = useCallback(async (target: GuideTarget = 'results') => {
     const id = await buildReference(false);
     if (!id) throw new Error(referenceFailure.current || '参考结果没有生成出来，请稍后再试。');
+    if (target === 'billing') setOperationsRequest((held) => ({ count: held.count + 1, taskId: id, view: 'billing' }));
     showMadeTask(id, guideSection(target));
     if (target === 'scope' || target === 'structure' || target === 'datasets' || target === 'billing') {
       setTimeout(() => materialsAnchor(target)?.scrollIntoView?.({ block: 'start' }), 60);
@@ -988,6 +992,7 @@ export function App() {
       refreshTasks(view);
     }
     setSections((held) => ({ ...held, [task.id]: section }));
+    if (target === 'billing') setOperationsRequest((held) => ({ count: held.count + 1, taskId: task.id, view: 'billing' }));
     pickAnalysisTask(task.id);
     const find = (): Element | null => target === 'controls' ? document.getElementById('month-close-controls')
       : target === 'rollforward' ? document.querySelector('.analysis-rollforward')
@@ -1015,7 +1020,8 @@ export function App() {
     const saved = `${task.id}:selection`;
     writeCopy(`${task.id}:run`, run.id);
     writeCopy(saved, { ...readCopy<{ analysis?: string; draft?: string }>(saved), analysis: run.analysis_id });
-    setRunRequest((held) => ({ count: held.count + 1, taskId: task.id, runId: run.id, analysisId: run.analysis_id }));
+    const operationsView: OperationsView | undefined = step === 'operations' ? (isContractToCashRun(run) ? 'c2c' : 'health') : undefined;
+    setRunRequest((held) => ({ count: held.count + 1, taskId: task.id, runId: run.id, analysisId: run.analysis_id, operationsView }));
     openFromOverview(task, step);
   };
   /**
@@ -1115,6 +1121,7 @@ export function App() {
               onReplaceSamples={api.taskSampleRemove && api.taskSample ? async () => { await removeSampleTasks(); await openSampleTask(); } : undefined}
               onOwnData={() => { closeGuide(); requestAnimationFrame(() => document.getElementById('analysis-question')?.focus()); }}
               onOpen={(target: GuideTarget) => {
+                if (target === 'billing' && bound) setOperationsRequest((held) => ({ count: held.count + 1, taskId: bound.id, view: 'billing' }));
                 setAnalysisSection(guideSection(target));
                 if (target === 'scope' || target === 'structure' || target === 'datasets' || target === 'billing') {
                   setTimeout(() => materialsAnchor(target)?.scrollIntoView?.({ block: 'start' }), 60);
@@ -1146,7 +1153,7 @@ export function App() {
           {problem ? <Refusal message={problem} onDismiss={() => setProblem(null)} /> : null}
           {boundReadOnly ? <Empty><EmptyHeader><EmptyTitle asChild><h2>任务已停用编辑</h2></EmptyTitle><EmptyDescription>这个任务在{boundLifecycle === 'archived' ? '归档' : '回收站'}中。可以查看已生成成果，恢复任务后打开文稿、继续提问或打开数据定位。</EmptyDescription></EmptyHeader><EmptyContent><Button variant="outline" onClick={() => bound ? void changeTaskLifecycle(bound.id, 'restore') : undefined}>恢复任务</Button></EmptyContent></Empty> :
             <Analysis active={inWorkspace} embedded section={analysisSection} onSectionChange={setAnalysisSection}
-              task={bound} tasks={tasks} draftRequest={draftRequest} runRequest={runRequest} onPick={pickAnalysisTask} onNew={newAnalysisTask} onChat={chatAnalysis}
+              task={bound} tasks={tasks} draftRequest={draftRequest} runRequest={runRequest} operationsRequest={operationsRequest} onPick={pickAnalysisTask} onNew={newAnalysisTask} onChat={chatAnalysis}
               onOpenTarget={bound ? (target) => openFromOverview(bound, target as OverviewTarget | Step) : undefined}
               progress={overview?.tasks.find((row) => row.task.id === bound?.id)}
               tour={touring && bound?.id === touring ? { onEnd: endFirstLook } : undefined}

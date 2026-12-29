@@ -1103,6 +1103,68 @@ ${canonicalAppendix} 已改写`;
     expect(screen.queryByText('900,719,925,474,099.99')).toBeNull();
   });
 
+  it('routes operationsRequest for billing directly to the 收费明细 subview', async () => {
+    const billingCall = vi.fn(async (_taskId: string, command: string) => command === 'collection-state'
+      ? success({ details: [], caliber: { defaults: { year_start_month: 1, total_method: 'bounded', related_owners: [], exclude_related: false, excluded_fee_items: [] }, confirmed: null, proposed: null, effective: { year_start_month: 1, total_method: 'bounded', related_owners: [], exclude_related: false, excluded_fee_items: [] }, versions: [] }, runs: [] })
+      : success([]));
+    mountBridge({ analysisState: async () => success(initial), billingCall });
+    render(<Analysis {...props} embedded section="operations" operationsRequest={{ count: 1, taskId: task.id, view: 'billing' }} />);
+    expect(await screen.findByRole('heading', { name: '收费明细与收缴率' })).toBeTruthy();
+    expect(screen.queryByRole('heading', { name: '回款与现金' })).toBeNull();
+  });
+
+  it('routes runRequest and conversation-card opens for contract_to_cash to 合同到收款 even after async state load', async () => {
+    const tell = (detail: ConversationCardAction) => window.dispatchEvent(new CustomEvent('foundry:conversation-card', { detail }));
+    const c2cAnalysis: AnalysisRevision = { ...analysis, id: 'c'.repeat(32), question: '合同到收款', engine: 'finance', finance_spec: { kind: 'contract_to_cash' } };
+    const c2cRun = {
+      ...run, id: 'd'.repeat(32), analysis_id: c2cAnalysis.id, engine: 'finance',
+      result: {
+        scenario_kind: 'contract_to_cash',
+        columns: [{ name: 'project', type: 'VARCHAR' }, { name: 'c2c_accrued_amount', type: 'DECIMAL' }],
+        rows: [{
+          row_type: 'project', project_id: 'P0001', project: '海口·云海苑', city: '海口城市公司', c2c_stage: null,
+          c2c_accrued_full_amount: '16000', c2c_vacancy_adjustment_amount: '0', c2c_accrued_amount: '16000',
+          c2c_billed_gross_amount: '15000', c2c_relief_amount: '0', c2c_billed_net_amount: '15000',
+          c2c_under_billed_amount: '1000', c2c_over_billed_amount: '0', c2c_billing_gap_net_amount: '1000',
+          c2c_billing_coverage_rate: '0.9375', c2c_collected_amount: '13000', c2c_bill_uncollected_amount: '2000',
+          c2c_bill_collection_rate: '0.8667', c2c_collection_basis: 'bill', c2c_billed_ex_tax_amount: '14150.94',
+          c2c_recognized_income_amount: '14000', c2c_income_gap_amount: '-150.94', c2c_expected_commission_amount: null,
+          c2c_budget_amount: '15000', c2c_budget_gap_amount: '-1000', c2c_budget_completion_rate: '0.9333',
+          c2c_time_progress_rate: null, c2c_contract_count: 1, c2c_covered_projects: null, c2c_total_projects: null,
+          c2c_fee_mode: '包干制', c2c_notes: null, comparison_status: null, currency: 'CNY', unit: '元',
+        }],
+        row_count: 1, truncated: false, period: { start: '2026-01-01', end: '2026-08-31' }, as_of: '2026-08-31', unit: '元', unmatched_amount: '0',
+      },
+    } as unknown as AnalysisRun;
+    const gate = deferred<Answer<AnalysisState>>();
+    const analysisState = vi.fn(async () => gate.promise);
+    mountBridge({
+      analysisState,
+      billingCall: async () => success([]),
+      financeCall: async (_taskId: string, command: string) => {
+        if (command === 'list-finance-context') {
+          return success({ task_id: task.id, datasets: initial.datasets, contexts: [], account_maps: [], scenarios: [], metric_definitions: [], capabilities: [] });
+        }
+        if (command === 'master-map-state') {
+          return success({ status: 'confirmed', current_version: null, confirmed_version: null, snapshot_dataset_id: null, standard_projects: [], template: null, templates: [], by_source: [], counts: { total: 0, mapped: 0, pending: 0, candidate: 0, conflict: 0, needs_allocation: 0, unmatched: 0, excluded: 0, absent: 0, project_count: 1, unmatched_amount: '0' }, filter: 'pending', offset: 0, limit: 100, total: 0, has_more: false, items: [] });
+        }
+        return success({});
+      },
+    });
+    const { rerender } = render(<Analysis {...props} embedded section="results" />);
+    // Listener is registered while view is still null; resolve state afterward, then click conversation card.
+    await act(async () => gate.resolve(success({ ...initial, analyses: [...initial.analyses, c2cAnalysis], runs: [...initial.runs, c2cRun] })));
+    await screen.findByText('900,719,925,474,099.99');
+    act(() => tell({ action: 'open', taskId: task.id, kind: 'analysis', runId: c2cRun.id, analysisId: c2cAnalysis.id }));
+    expect(await screen.findByRole('button', { name: '海口·云海苑' })).toBeTruthy();
+
+    // Switch subview back to health first, then issue runRequest without explicit operationsView to prove it routes to 合同到收款.
+    rerender(<Analysis {...props} embedded section="operations" operationsRequest={{ count: 1, taskId: task.id, view: 'health' }} />);
+    expect(await screen.findByRole('heading', { name: '回款与现金' })).toBeTruthy();
+    rerender(<Analysis {...props} embedded section="operations" operationsRequest={{ count: 1, taskId: task.id, view: 'health' }} runRequest={{ count: 1, taskId: task.id, runId: c2cRun.id, analysisId: c2cAnalysis.id }} />);
+    expect(await screen.findByRole('button', { name: '海口·云海苑' })).toBeTruthy();
+  });
+
   it('keeps the user on drafts when a finance run refresh finishes after they leave results', async () => {
     const refreshGate = deferred<Answer<AnalysisState>>();
     const analysisState = vi.fn(async () => analysisState.mock.calls.length === 1 ? success({ ...initial, datasets: [source, budgetSource] }) : refreshGate.promise);
