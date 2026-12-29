@@ -554,12 +554,11 @@ def test_assistant_tools_offer_the_kind_the_engine_accepts():
 
     from foundry.finance_service import SCENARIO_KINDS
 
-    root = Path(__file__).resolve().parents[1]
-    for path in (root / "dsh-plugin/finance-tools.js", root / "foundry/resources/dsh-plugin/finance-tools.js"):
-        text = path.read_text(encoding="utf-8")
-        for kind in SCENARIO_KINDS:
-            assert f'"{kind}"' in text, (path, kind)
-        assert "entity_tables" in text
+    path = Path(__file__).resolve().parents[1] / "foundry/resources/tool_contracts/finance_tools.json"
+    text = path.read_text(encoding="utf-8")
+    for kind in SCENARIO_KINDS:
+        assert f'"{kind}"' in text, (path, kind)
+    assert "entity_tables" in text
 
 
 def test_only_collection_health_results_carry_the_kind_and_table_rows_their_origin(tmp_path):

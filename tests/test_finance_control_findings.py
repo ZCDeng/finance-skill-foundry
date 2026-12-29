@@ -245,9 +245,11 @@ def test_the_assistant_gets_only_the_suggestion_tool_and_its_words_say_so():
     assert not set(tools) & {"finance_controls_confirm", "finance_controls_retire", "finance_control_settings_save",
                              "finance_control_disposition_save", "finance_control_disposition_review"}
     assert "finance_control_finding_save" not in profile["childTools"]
-    source = (root / "dsh-plugin/finance-tools.js").read_text(encoding="utf-8")
-    assert "finance-control-finding-save" not in source.split('? "read"')[0]
-    assert "只记录建议：问题类型由经理在界面确认或改选" in source
+    from foundry.tool_contracts import tools_for_seat
+
+    finding = next(t for t in tools_for_seat("analysis") if t["command"] == "finance-control-finding-save")
+    assert finding["kind"] == "edit" and finding["mutates_state"]
+    assert "只记录建议：问题类型由经理在界面确认或改选" in finding["description"]
     persona = (root / "dsh-plugin/presets/analysis/agent.cordis.yml").read_text(encoding="utf-8")
     assert "finance_control_finding_save" in persona and "不要说类型已定" in persona
     for relative in ("finance-tools.js", "package.json", "client.js", "presets/analysis/agent.cordis.yml"):

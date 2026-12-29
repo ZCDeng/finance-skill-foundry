@@ -249,11 +249,11 @@ def test_the_assistant_is_offered_reads_and_one_confirmation_and_nothing_else() 
 
 
 def test_the_assistants_confirm_tool_is_declared_as_an_edit() -> None:
-    source = Path("dsh-plugin/finance-tools.js").read_text()
-    assert "structure-proposal-list" in source and "structure-template-list" in source
-    reads = source.split('? "read"')[0]
-    assert "structure-proposal-list" in reads
-    assert "structure-proposal-confirm" not in reads
+    from foundry.tool_contracts import tools_for_seat
+
+    kinds = {t["command"]: t["kind"] for t in tools_for_seat("analysis")}
+    assert kinds["structure-proposal-list"] == kinds["structure-template-list"] == "read"
+    assert kinds["structure-proposal-confirm"] == "edit"
 
 
 def test_an_actor_the_call_layer_does_not_know_is_refused(tmp_path: Path) -> None:

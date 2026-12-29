@@ -1,0 +1,945 @@
+{
+  "schema_version": 1,
+  "seats": {
+    "period": [
+      "create",
+      "import",
+      "lock",
+      "record-questions",
+      "record-reference",
+      "emit-brief",
+      "workpaper",
+      "launch-formulator",
+      "stop-formulator",
+      "query-locked",
+      "re-import"
+    ],
+    "f3": [
+      "query-locked"
+    ],
+    "analysis": [
+      "analysis-state",
+      "analysis-refresh",
+      "dataset-add",
+      "dataset-read",
+      "dataset-display-rename",
+      "method-resource",
+      "analysis-save",
+      "analysis-run",
+      "analysis-script",
+      "analysis-script-start",
+      "analysis-delegate",
+      "analysis-jobs",
+      "analysis-job-output",
+      "analysis-job-cancel",
+      "analysis-job-retry",
+      "analysis-draft",
+      "analysis-export",
+      "analysis-method-save",
+      "analysis-method-apply",
+      "list_finance_context",
+      "finance_readiness",
+      "chart_deliverable_save",
+      "dashboard_read",
+      "dashboard_repair_read",
+      "dashboard_repair_propose",
+      "dashboard_propose",
+      "answer_cards",
+      "month_brief",
+      "month_brief_word",
+      "finance_context_save",
+      "finance_profile_status",
+      "finance_map_save",
+      "run_metric",
+      "explain_variance",
+      "drilldown_fact",
+      "open_source_locator",
+      "prepare_explanation",
+      "validate_explanation",
+      "save_explanation_draft",
+      "finance_background_save",
+      "finance_background_list",
+      "finance_adjustment_list",
+      "finance_controls_propose",
+      "finance_controls_save",
+      "finance_controls_run",
+      "finance_controls_list",
+      "finance_control_finding_save",
+      "detail_list",
+      "detail_propose",
+      "collection_caliber",
+      "collection_caliber_propose",
+      "collection_run",
+      "collection_run_read",
+      "master_map_state",
+      "master_map_propose",
+      "contract_to_cash_run",
+      "structure_proposal_list",
+      "structure_proposal_confirm",
+      "structure_template_list",
+      "report_template_list",
+      "report_template_apply",
+      "finance_scenario_save",
+      "finance_scenario_run",
+      "finance_source_list",
+      "finance_source_refresh",
+      "workbook_inspect",
+      "workbook_bind",
+      "workbook_read",
+      "workbook_range_preview",
+      "workbook_preview",
+      "workbook_apply",
+      "analysis_requirements_save",
+      "analysis_requirements_list",
+      "skill",
+      "todo_write",
+      "ask_user_question",
+      "create_goal",
+      "update_goal",
+      "get_goal",
+      "exit_plan_mode",
+      "web_search"
+    ],
+    "author": [
+      "skill",
+      "todo_write",
+      "ask_user_question",
+      "create_goal",
+      "update_goal",
+      "get_goal",
+      "exit_plan_mode",
+      "web_search",
+      "read",
+      "glob",
+      "grep",
+      "write",
+      "edit",
+      "str_replace_editor",
+      "bash"
+    ],
+    "childTools": [
+      "analysis-state",
+      "dataset-read",
+      "method-resource",
+      "analysis-save",
+      "analysis-run",
+      "analysis-script",
+      "web_search",
+      "skill",
+      "todo_write",
+      "create_goal",
+      "update_goal",
+      "get_goal",
+      "exit_plan_mode",
+      "list_finance_context",
+      "finance_readiness",
+      "finance_context_save",
+      "finance_profile_status",
+      "run_metric",
+      "explain_variance",
+      "drilldown_fact",
+      "open_source_locator",
+      "prepare_explanation",
+      "validate_explanation",
+      "finance_scenario_save",
+      "finance_scenario_run",
+      "finance_source_list",
+      "workbook_inspect",
+      "workbook_read",
+      "workbook_range_preview",
+      "analysis_requirements_save",
+      "analysis_requirements_list",
+      "finance_adjustment_list",
+      "finance_controls_propose",
+      "finance_controls_run",
+      "finance_controls_list",
+      "detail_list",
+      "collection_caliber",
+      "collection_run",
+      "collection_run_read",
+      "master_map_state",
+      "contract_to_cash_run",
+      "structure_proposal_list",
+      "structure_template_list",
+      "report_template_list",
+      "report_template_apply"
+    ]
+  },
+  "fences": {
+    "author": "task_workspace"
+  },
+  "manager_only_commands": [
+    "analysis-circle-select",
+    "chart-deliverable-list",
+    "chart-deliverable-open",
+    "collection-caliber-confirm",
+    "collection-drill",
+    "collection-drill-export",
+    "collection-rollup",
+    "collection-rollup-list",
+    "collection-run-list",
+    "collection-state",
+    "dashboard-carry",
+    "dashboard-recompute",
+    "dashboard-save",
+    "dashboard-snapshot",
+    "detail-add",
+    "detail-confirm",
+    "detail-read",
+    "finance-adjustment-confirm",
+    "finance-adjustment-save",
+    "finance-close-status",
+    "finance-completion-recover",
+    "finance-completion-recoveries",
+    "finance-control-confirmation-sheet",
+    "finance-control-disposition-review",
+    "finance-control-disposition-save",
+    "finance-control-settings-save",
+    "finance-controls-confirm",
+    "finance-controls-preview",
+    "finance-controls-retire",
+    "finance-controls-sources",
+    "finance-metric-save",
+    "finance-profile-confirm",
+    "finance-profile-revoke",
+    "finance-rule-epoch-advance",
+    "finance-rule-epoch-list",
+    "finance-transaction-review-prepare",
+    "finance-transaction-review-revoke",
+    "finance-transaction-review-save",
+    "master-map-confirm",
+    "master-map-export",
+    "master-map-import",
+    "master-map-template-delete",
+    "master-map-template-disable",
+    "master-map-template-list",
+    "master-map-template-rename",
+    "master-map-template-settings",
+    "report-review",
+    "report-template-publish",
+    "structure-acknowledge",
+    "structure-confirmation-list",
+    "structure-reject",
+    "structure-template-disable",
+    "structure-withdraw",
+    "workbook-health",
+    "workbook-rollforward-apply",
+    "workbook-rollforward-export",
+    "workbook-rollforward-preview",
+    "workbook-rollforward-template-save",
+    "workbook-rollforward-templates"
+  ],
+  "tools": {
+    "create": {
+      "command": "create",
+      "kind": "edit",
+      "stage": "intake",
+      "mutates_state": true,
+      "serialized_bytes": 371
+    },
+    "import": {
+      "command": "import",
+      "kind": "edit",
+      "stage": "intake",
+      "mutates_state": true,
+      "serialized_bytes": 841
+    },
+    "lock": {
+      "command": "lock",
+      "kind": "edit",
+      "stage": "intake",
+      "mutates_state": true,
+      "serialized_bytes": 196
+    },
+    "record-questions": {
+      "command": "record-questions",
+      "kind": "edit",
+      "stage": "intake",
+      "mutates_state": true,
+      "serialized_bytes": 354
+    },
+    "record-reference": {
+      "command": "record-reference",
+      "kind": "edit",
+      "stage": "intake",
+      "mutates_state": true,
+      "serialized_bytes": 819
+    },
+    "emit-brief": {
+      "command": "emit-brief",
+      "kind": "edit",
+      "stage": "delivery",
+      "mutates_state": true,
+      "serialized_bytes": 344
+    },
+    "workpaper": {
+      "command": "workpaper",
+      "kind": "read",
+      "stage": "delivery",
+      "mutates_state": false,
+      "serialized_bytes": 428
+    },
+    "launch-formulator": {
+      "command": "launch-formulator",
+      "kind": "execute",
+      "stage": "compute",
+      "mutates_state": true,
+      "serialized_bytes": 212
+    },
+    "stop-formulator": {
+      "command": "stop-formulator",
+      "kind": "execute",
+      "stage": "compute",
+      "mutates_state": true,
+      "serialized_bytes": 196
+    },
+    "query-locked": {
+      "command": "query-locked",
+      "kind": "edit",
+      "stage": "compute",
+      "mutates_state": true,
+      "serialized_bytes": 1071
+    },
+    "re-import": {
+      "command": "re-import",
+      "kind": "edit",
+      "stage": "intake",
+      "mutates_state": true,
+      "serialized_bytes": 806
+    },
+    "analysis_requirements_list": {
+      "command": "analysis-requirements-list",
+      "kind": "read",
+      "stage": "intake",
+      "mutates_state": false,
+      "serialized_bytes": 343
+    },
+    "analysis_requirements_save": {
+      "command": "analysis-requirements-save",
+      "kind": "edit",
+      "stage": "intake",
+      "mutates_state": true,
+      "serialized_bytes": 6493
+    },
+    "finance_source_list": {
+      "command": "finance-source-list",
+      "kind": "read",
+      "stage": "intake",
+      "mutates_state": false,
+      "serialized_bytes": 388
+    },
+    "finance_source_refresh": {
+      "command": "finance-source-refresh",
+      "kind": "edit",
+      "stage": "intake",
+      "mutates_state": true,
+      "serialized_bytes": 1770
+    },
+    "workbook_inspect": {
+      "command": "workbook-inspect",
+      "kind": "read",
+      "stage": "intake",
+      "mutates_state": false,
+      "serialized_bytes": 450
+    },
+    "workbook_bind": {
+      "command": "workbook-bind",
+      "kind": "edit",
+      "stage": "intake",
+      "mutates_state": true,
+      "serialized_bytes": 1291
+    },
+    "workbook_read": {
+      "command": "workbook-read",
+      "kind": "read",
+      "stage": "intake",
+      "mutates_state": false,
+      "serialized_bytes": 455
+    },
+    "workbook_range_preview": {
+      "command": "workbook-range-preview",
+      "kind": "edit",
+      "stage": "intake",
+      "mutates_state": true,
+      "serialized_bytes": 742
+    },
+    "workbook_preview": {
+      "command": "workbook-preview",
+      "kind": "edit",
+      "stage": "compute",
+      "mutates_state": true,
+      "serialized_bytes": 1063
+    },
+    "workbook_apply": {
+      "command": "workbook-apply",
+      "kind": "edit",
+      "stage": "compute",
+      "mutates_state": true,
+      "serialized_bytes": 614
+    },
+    "finance_scenario_save": {
+      "command": "finance-scenario-save",
+      "kind": "edit",
+      "stage": "compute",
+      "mutates_state": true,
+      "serialized_bytes": 9214
+    },
+    "finance_scenario_run": {
+      "command": "finance-scenario-run",
+      "kind": "execute",
+      "stage": "compute",
+      "mutates_state": true,
+      "serialized_bytes": 1038
+    },
+    "list_finance_context": {
+      "command": "list-finance-context",
+      "kind": "read",
+      "stage": "intake",
+      "mutates_state": false,
+      "serialized_bytes": 385
+    },
+    "finance_readiness": {
+      "command": "finance-readiness",
+      "kind": "read",
+      "stage": "intake",
+      "mutates_state": false,
+      "serialized_bytes": 752
+    },
+    "chart_deliverable_save": {
+      "command": "chart-deliverable-save",
+      "kind": "edit",
+      "stage": "delivery",
+      "mutates_state": true,
+      "serialized_bytes": 940
+    },
+    "dashboard_read": {
+      "command": "dashboard-read",
+      "kind": "read",
+      "stage": "delivery",
+      "mutates_state": false,
+      "serialized_bytes": 552
+    },
+    "dashboard_repair_read": {
+      "command": "dashboard-repair-read",
+      "kind": "edit",
+      "stage": "delivery",
+      "mutates_state": true,
+      "serialized_bytes": 629
+    },
+    "dashboard_repair_propose": {
+      "command": "dashboard-repair-propose",
+      "kind": "edit",
+      "stage": "delivery",
+      "mutates_state": true,
+      "serialized_bytes": 2025
+    },
+    "dashboard_propose": {
+      "command": "dashboard-propose",
+      "kind": "edit",
+      "stage": "delivery",
+      "mutates_state": true,
+      "serialized_bytes": 3287
+    },
+    "answer_cards": {
+      "command": "answer-cards",
+      "kind": "read",
+      "stage": "delivery",
+      "mutates_state": false,
+      "serialized_bytes": 4949
+    },
+    "month_brief": {
+      "command": "month-brief",
+      "kind": "read",
+      "stage": "delivery",
+      "mutates_state": false,
+      "serialized_bytes": 618
+    },
+    "month_brief_word": {
+      "command": "month-brief-word",
+      "kind": "edit",
+      "stage": "delivery",
+      "mutates_state": true,
+      "serialized_bytes": 1246
+    },
+    "finance_context_save": {
+      "command": "finance-context-save",
+      "kind": "edit",
+      "stage": "intake",
+      "mutates_state": true,
+      "serialized_bytes": 1761
+    },
+    "finance_profile_status": {
+      "command": "finance-profile-status",
+      "kind": "read",
+      "stage": "intake",
+      "mutates_state": false,
+      "serialized_bytes": 628
+    },
+    "finance_map_save": {
+      "command": "finance-map-save",
+      "kind": "edit",
+      "stage": "intake",
+      "mutates_state": true,
+      "serialized_bytes": 817
+    },
+    "run_metric": {
+      "command": "run-metric",
+      "kind": "execute",
+      "stage": "compute",
+      "mutates_state": true,
+      "serialized_bytes": 2307
+    },
+    "explain_variance": {
+      "command": "explain-variance",
+      "kind": "execute",
+      "stage": "compute",
+      "mutates_state": true,
+      "serialized_bytes": 3368
+    },
+    "open_source_locator": {
+      "command": "open-source-locator",
+      "kind": "read",
+      "stage": "compute",
+      "mutates_state": false,
+      "serialized_bytes": 849
+    },
+    "drilldown_fact": {
+      "command": "drilldown-fact",
+      "kind": "read",
+      "stage": "compute",
+      "mutates_state": false,
+      "serialized_bytes": 980
+    },
+    "prepare_explanation": {
+      "command": "prepare-explanation",
+      "kind": "read",
+      "stage": "delivery",
+      "mutates_state": false,
+      "serialized_bytes": 1782
+    },
+    "validate_explanation": {
+      "command": "validate-explanation",
+      "kind": "read",
+      "stage": "delivery",
+      "mutates_state": false,
+      "serialized_bytes": 8840
+    },
+    "save_explanation_draft": {
+      "command": "save-explanation-draft",
+      "kind": "edit",
+      "stage": "delivery",
+      "mutates_state": true,
+      "serialized_bytes": 33290
+    },
+    "finance_background_save": {
+      "command": "finance-background-save",
+      "kind": "edit",
+      "stage": "intake",
+      "mutates_state": true,
+      "serialized_bytes": 1990
+    },
+    "finance_background_list": {
+      "command": "finance-background-list",
+      "kind": "read",
+      "stage": "intake",
+      "mutates_state": false,
+      "serialized_bytes": 1170
+    },
+    "finance_adjustment_list": {
+      "command": "finance-adjustment-list",
+      "kind": "read",
+      "stage": "compute",
+      "mutates_state": false,
+      "serialized_bytes": 538
+    },
+    "finance_controls_propose": {
+      "command": "finance-controls-propose",
+      "kind": "read",
+      "stage": "compute",
+      "mutates_state": false,
+      "serialized_bytes": 516
+    },
+    "finance_controls_save": {
+      "command": "finance-controls-save",
+      "kind": "edit",
+      "stage": "compute",
+      "mutates_state": true,
+      "serialized_bytes": 3345
+    },
+    "finance_controls_run": {
+      "command": "finance-controls-run",
+      "kind": "execute",
+      "stage": "compute",
+      "mutates_state": true,
+      "serialized_bytes": 522
+    },
+    "finance_controls_list": {
+      "command": "finance-controls-list",
+      "kind": "read",
+      "stage": "compute",
+      "mutates_state": false,
+      "serialized_bytes": 350
+    },
+    "finance_control_finding_save": {
+      "command": "finance-control-finding-save",
+      "kind": "edit",
+      "stage": "compute",
+      "mutates_state": true,
+      "serialized_bytes": 1329
+    },
+    "detail_list": {
+      "command": "detail-list",
+      "kind": "read",
+      "stage": "intake",
+      "mutates_state": false,
+      "serialized_bytes": 420
+    },
+    "detail_propose": {
+      "command": "detail-propose",
+      "kind": "edit",
+      "stage": "intake",
+      "mutates_state": true,
+      "serialized_bytes": 876
+    },
+    "collection_caliber": {
+      "command": "collection-caliber",
+      "kind": "read",
+      "stage": "intake",
+      "mutates_state": false,
+      "serialized_bytes": 344
+    },
+    "collection_caliber_propose": {
+      "command": "collection-caliber-propose",
+      "kind": "edit",
+      "stage": "intake",
+      "mutates_state": true,
+      "serialized_bytes": 1131
+    },
+    "collection_run": {
+      "command": "collection-run",
+      "kind": "execute",
+      "stage": "compute",
+      "mutates_state": true,
+      "serialized_bytes": 1793
+    },
+    "collection_run_read": {
+      "command": "collection-run-read",
+      "kind": "read",
+      "stage": "compute",
+      "mutates_state": false,
+      "serialized_bytes": 348
+    },
+    "master_map_state": {
+      "command": "master-map-state",
+      "kind": "read",
+      "stage": "intake",
+      "mutates_state": false,
+      "serialized_bytes": 1063
+    },
+    "master_map_propose": {
+      "command": "master-map-propose",
+      "kind": "edit",
+      "stage": "intake",
+      "mutates_state": true,
+      "serialized_bytes": 1097
+    },
+    "contract_to_cash_run": {
+      "command": "contract-to-cash-run",
+      "kind": "execute",
+      "stage": "compute",
+      "mutates_state": true,
+      "serialized_bytes": 2440
+    },
+    "structure_proposal_list": {
+      "command": "structure-proposal-list",
+      "kind": "read",
+      "stage": "intake",
+      "mutates_state": false,
+      "serialized_bytes": 955
+    },
+    "structure_proposal_confirm": {
+      "command": "structure-proposal-confirm",
+      "kind": "edit",
+      "stage": "intake",
+      "mutates_state": true,
+      "serialized_bytes": 1050
+    },
+    "structure_template_list": {
+      "command": "structure-template-list",
+      "kind": "read",
+      "stage": "intake",
+      "mutates_state": false,
+      "serialized_bytes": 511
+    },
+    "report_template_list": {
+      "command": "report-template-list",
+      "kind": "read",
+      "stage": "delivery",
+      "mutates_state": false,
+      "serialized_bytes": 367
+    },
+    "report_template_apply": {
+      "command": "report-template-apply",
+      "kind": "edit",
+      "stage": "delivery",
+      "mutates_state": true,
+      "serialized_bytes": 1376
+    },
+    "analysis-state": {
+      "command": "analysis-state",
+      "kind": "read",
+      "stage": "intake",
+      "mutates_state": false,
+      "serialized_bytes": 348
+    },
+    "analysis-refresh": {
+      "command": "analysis-refresh",
+      "kind": "edit",
+      "stage": "intake",
+      "mutates_state": true,
+      "serialized_bytes": 335
+    },
+    "dataset-add": {
+      "command": "dataset-add",
+      "kind": "edit",
+      "stage": "intake",
+      "mutates_state": true,
+      "serialized_bytes": 905
+    },
+    "dataset-read": {
+      "command": "dataset-read",
+      "kind": "read",
+      "stage": "intake",
+      "mutates_state": false,
+      "serialized_bytes": 634
+    },
+    "dataset-display-rename": {
+      "command": "dataset-display-rename",
+      "kind": "edit",
+      "stage": "intake",
+      "mutates_state": true,
+      "serialized_bytes": 516
+    },
+    "method-resource": {
+      "command": "method-resource",
+      "kind": "read",
+      "stage": "intake",
+      "mutates_state": false,
+      "serialized_bytes": 985
+    },
+    "analysis-save": {
+      "command": "analysis-save",
+      "kind": "edit",
+      "stage": "compute",
+      "mutates_state": true,
+      "serialized_bytes": 10647
+    },
+    "analysis-run": {
+      "command": "analysis-run",
+      "kind": "execute",
+      "stage": "compute",
+      "mutates_state": true,
+      "serialized_bytes": 891
+    },
+    "analysis-script": {
+      "command": "analysis-script",
+      "kind": "execute",
+      "stage": "compute",
+      "mutates_state": true,
+      "serialized_bytes": 7244
+    },
+    "analysis-script-start": {
+      "command": "analysis-script-start",
+      "kind": "execute",
+      "stage": "compute",
+      "mutates_state": true,
+      "serialized_bytes": 6331
+    },
+    "analysis-delegate": {
+      "command": "analysis-delegate",
+      "kind": "execute",
+      "stage": "compute",
+      "mutates_state": true,
+      "serialized_bytes": 835,
+      "runtime": true
+    },
+    "analysis-jobs": {
+      "command": "analysis-job-list",
+      "kind": "read",
+      "stage": "compute",
+      "mutates_state": false,
+      "serialized_bytes": 254
+    },
+    "analysis-job-output": {
+      "command": "analysis-job-show",
+      "kind": "read",
+      "stage": "compute",
+      "mutates_state": false,
+      "serialized_bytes": 498
+    },
+    "analysis-job-cancel": {
+      "command": "analysis-job-cancel",
+      "kind": "execute",
+      "stage": "compute",
+      "mutates_state": true,
+      "serialized_bytes": 460,
+      "runtime": true
+    },
+    "analysis-job-retry": {
+      "command": "analysis-job-retry",
+      "kind": "execute",
+      "stage": "compute",
+      "mutates_state": true,
+      "serialized_bytes": 387,
+      "runtime": true
+    },
+    "analysis-draft": {
+      "command": "analysis-draft",
+      "kind": "edit",
+      "stage": "delivery",
+      "mutates_state": true,
+      "serialized_bytes": 22508
+    },
+    "analysis-export": {
+      "command": "analysis-export",
+      "kind": "edit",
+      "stage": "delivery",
+      "mutates_state": true,
+      "serialized_bytes": 665
+    },
+    "analysis-method-save": {
+      "command": "analysis-method-save",
+      "kind": "edit",
+      "stage": "compute",
+      "mutates_state": true,
+      "serialized_bytes": 472
+    },
+    "analysis-method-apply": {
+      "command": "analysis-method-apply",
+      "kind": "edit",
+      "stage": "compute",
+      "mutates_state": true,
+      "serialized_bytes": 824
+    },
+    "skill": {
+      "command": "skill",
+      "kind": "read",
+      "stage": "intake",
+      "mutates_state": false,
+      "serialized_bytes": 376,
+      "builtin": true
+    },
+    "todo_write": {
+      "command": "todo_write",
+      "kind": "edit",
+      "stage": "compute",
+      "mutates_state": true,
+      "serialized_bytes": 1350,
+      "builtin": true
+    },
+    "ask_user_question": {
+      "command": "ask_user_question",
+      "kind": "edit",
+      "stage": "intake",
+      "mutates_state": true,
+      "serialized_bytes": 1334,
+      "builtin": true
+    },
+    "create_goal": {
+      "command": "create_goal",
+      "kind": "edit",
+      "stage": "intake",
+      "mutates_state": true,
+      "serialized_bytes": 697,
+      "builtin": true
+    },
+    "update_goal": {
+      "command": "update_goal",
+      "kind": "edit",
+      "stage": "compute",
+      "mutates_state": true,
+      "serialized_bytes": 1141,
+      "builtin": true
+    },
+    "get_goal": {
+      "command": "get_goal",
+      "kind": "read",
+      "stage": "compute",
+      "mutates_state": false,
+      "serialized_bytes": 319,
+      "builtin": true
+    },
+    "exit_plan_mode": {
+      "command": "exit_plan_mode",
+      "kind": "edit",
+      "stage": "intake",
+      "mutates_state": true,
+      "serialized_bytes": 551,
+      "builtin": true
+    },
+    "web_search": {
+      "command": "web_search",
+      "kind": "read",
+      "stage": "intake",
+      "mutates_state": false,
+      "serialized_bytes": 401,
+      "builtin": true
+    },
+    "read": {
+      "command": "read",
+      "kind": "read",
+      "stage": "compute",
+      "mutates_state": false,
+      "serialized_bytes": 438,
+      "builtin": true
+    },
+    "glob": {
+      "command": "glob",
+      "kind": "read",
+      "stage": "compute",
+      "mutates_state": false,
+      "serialized_bytes": 926,
+      "builtin": true
+    },
+    "grep": {
+      "command": "grep",
+      "kind": "read",
+      "stage": "compute",
+      "mutates_state": false,
+      "serialized_bytes": 765,
+      "builtin": true
+    },
+    "write": {
+      "command": "write",
+      "kind": "edit",
+      "stage": "compute",
+      "mutates_state": true,
+      "serialized_bytes": 775,
+      "builtin": true
+    },
+    "edit": {
+      "command": "edit",
+      "kind": "edit",
+      "stage": "compute",
+      "mutates_state": true,
+      "serialized_bytes": 1072,
+      "builtin": true
+    },
+    "str_replace_editor": {
+      "command": "str_replace_editor",
+      "kind": "edit",
+      "stage": "compute",
+      "mutates_state": true,
+      "serialized_bytes": 2380,
+      "builtin": true
+    },
+    "bash": {
+      "command": "bash",
+      "kind": "edit",
+      "stage": "compute",
+      "mutates_state": true,
+      "serialized_bytes": 3264,
+      "builtin": true
+    }
+  }
+}

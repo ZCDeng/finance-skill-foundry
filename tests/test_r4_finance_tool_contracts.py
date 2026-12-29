@@ -208,10 +208,10 @@ def test_dsh_and_method_r4_contracts_are_mirrored_into_resources():
             ROOT / bundled
         ).read_text(encoding="utf-8")
 
-    finance_tools = (ROOT / "dsh-plugin/finance-tools.js").read_text(encoding="utf-8")
-    assert "analysis_requirements_save" in finance_tools
-    assert 'organizations:{type:"array"' in finance_tools
-    assert 'scenarios:{type:"array"' in finance_tools
+    finance_tools = (ROOT / "foundry/resources/tool_contracts/finance_tools.json").read_text(encoding="utf-8")
+    requirements = json.loads(finance_tools)["tools"]["analysis_requirements_save"]
+    fields = requirements["parameters"]["properties"]["spec"]["properties"]["items"]["items"]["properties"]
+    assert fields["organizations"]["type"] == fields["scenarios"]["type"] == "array"
     assert "status_filter" in finance_tools
     assert "excluded_detail_rows" in finance_tools
     assert "repair_allowed" in finance_tools

@@ -1,5 +1,5 @@
 import { execFile, spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { modelRenderObservation } from "./model-result.js";
 
 const PACKAGE_URL = new URL("./package.json", import.meta.url);
@@ -11,16 +11,51 @@ const MAX_BUFFER = 32 * 1024 * 1024;
 // the code so they are separable without string-matching stderr.
 export const REFUSED = 3;
 
-function readRoster() {
-  const pkg = JSON.parse(readFileSync(PACKAGE_URL, "utf8"));
-  const tools = pkg?.dsh?.foundry?.tools;
-  if (!Array.isArray(tools) || tools.length === 0) {
-    throw new Error("dsh.foundry.tools is missing from package.json");
+// The CLI ships the resources tree intact. Electron loads both a loose plugin
+// and a copy under dsh/node_modules, beside the frozen CLI. Development also
+// stages the latter under app/extra. Never search the task's working directory.
+const contractRoot = [
+  "../tool_contracts/",
+  "../foundry/resources/tool_contracts/",
+  "../foundry/_internal/foundry/resources/tool_contracts/",
+  "../../../foundry/_internal/foundry/resources/tool_contracts/",
+  "../../../../../foundry/resources/tool_contracts/",
+].map(path => new URL(path, import.meta.url)).find(url => existsSync(new URL("seat_rosters.json", url)));
+const contracts = new Map();
+
+export function readContract(name) {
+  if (!contractRoot) throw new Error("foundry tool_contracts resource tree is missing");
+  if (!contracts.has(name)) {
+    const data = JSON.parse(readFileSync(new URL(name + ".json", contractRoot), "utf8"));
+    if (data.schema_version !== 1) throw new Error("unsupported foundry contract: " + name);
+    contracts.set(name, data);
   }
-  return tools;
+  return contracts.get(name);
 }
 
-const REQUIRED = readRoster();
+export function seatTools(seat) {
+  const { seats, tools, manager_only_commands } = readContract("seat_rosters");
+  const names = seats[seat];
+  if (!Array.isArray(names) || !names.length || new Set(names).size !== names.length
+      || names.some(name => !tools[name] || manager_only_commands.includes(tools[name].command)
+        || manager_only_commands.includes(name.replaceAll("_", "-")))) {
+    throw new Error("invalid foundry tool roster: " + seat);
+  }
+  return [...names];
+}
+
+function readRoster() {
+  const { tools, profiles } = JSON.parse(readFileSync(PACKAGE_URL, "utf8")).dsh.foundry;
+  if (!Array.isArray(tools) || !tools.length || JSON.stringify(tools) !== JSON.stringify(profiles.period.tools)) {
+    throw new Error("period tool manifest drift: " + JSON.stringify(tools));
+  }
+  const required = seatTools("period");
+  if (JSON.stringify(tools) !== JSON.stringify(required)
+      || JSON.stringify(profiles.f3.tools) !== JSON.stringify(f3Allowlist())) {
+    throw new Error("foundry tool metadata drifted from package.json");
+  }
+  return required;
+}
 
 export const HOST_WRITERS = ["bash", "dsh-tool-fs", "str-replace-editor"];
 export const LINE_LEAKS = ["read_document"];
@@ -226,141 +261,33 @@ function importArgs(cmd, input) {
   return args;
 }
 
-const IMPORT_PARAMETERS = {
-  type: "object",
-  properties: {
-    dropDir: { type: "string", description: "落盘目录; foundry 按文件名 stem 认表, coa/aux/map/units 是保留名" },
-    coa: { type: "string", description: "科目表路径 (xlsx/csv/json)" },
-    named: {
-      type: "string",
-      description: "命名表描述: [{id,path}] 的 JSON, {id: path} 映射, 带 tables 键的信封, 或指向该 JSON 的文件路径; 省略则按 dropDir 的文件名认表",
-    },
-    units: { type: "string", description: "核算单元维表路径; aux 的快捷写法" },
-    aux: { type: "string", description: "辅助核算维表路径" },
-    map: { type: "string", description: "分析节点映射表路径" },
-  },
-  required: [],
-};
-
-const TOOL_SPECS = {
-  create: {
-    description: "新建期间窗口并置为 current。期间循环的第一步; 没有窗口时其余工具全部拒绝。已出稿的窗口不会被删, 但 current 会指向新窗口, 之后要读旧稿得用 query-locked 的 briefWindow 或 workpaper 的 window。stdout 是新窗口 id。",
-    parameters: { type: "object", properties: {}, required: [] },
-    argv: () => ["create"],
-  },
-  import: {
-    description: "把本期账表导入当前窗口 (Open/Imported 可用)。给 dropDir 让 foundry 按文件名认表, 或用 named 逐张点名。",
-    parameters: IMPORT_PARAMETERS,
-    argv: (input) => importArgs("import", input),
-  },
-  lock: {
-    description: "锁口径: 冻结已导入的表与哈希, 之后只读。锁后才能记录追问、出稿和重算。",
-    parameters: { type: "object", properties: {}, required: [] },
-    argv: () => ["lock"],
-  },
-  "record-questions": {
-    description: "登记本期追问清单 (Locked 状态, 只能记一次)。每条要有 id / text / required_table_ids。",
-    parameters: {
-      type: "object",
-      properties: {
-        questions: {
-          type: "string",
-          description: "追问数组的 JSON [{id,text,required_table_ids}], 或指向该 JSON 的文件路径",
-        },
-      },
-      required: ["questions"],
-    },
-    argv: (input) => ["record-questions", "--questions", input.questions],
-  },
-  "record-reference": {
-    description:
-      "登记一条外部引用 (锁后到追问期间都可以, 可多次追加)。用于行业基准、政策口径这类查到的材料: 它们能进稿帮读者判断, 但不出自本窗口的锁库。每条要有 id / text / source / at, 缺 source 或 at 会被拒。text 里不能出现 报表声称 / 我重算 / 两者一致 / 稿外追问 / not-in-this-window —— 那几个词是稿子自己的标记。出稿前登记的进结论稿的「外部引用」一节; 出稿后登记的落到底稿, 并记一版交付物。",
-    parameters: {
-      type: "object",
-      properties: {
-        references: {
-          type: "string",
-          description:
-            "引用数组的 JSON [{id,text,source,at,note?}] (单条对象也可), 或指向该 JSON 的文件路径。at 是查到的日期。",
-        },
-      },
-      required: ["references"],
-    },
-    argv: (input) => ["record-reference", "--references", input.references, "--receipt"],
-  },
-  "emit-brief": {
-    description: "生成旧版期间汇总稿和底稿：对点名事实表汇总 amount（没有该列时计数），映射表可提供既定分组。问题文字只是标题，不会被解析为筛选、占比或预算差异公式。stdout 是稿件 markdown。",
-    parameters: { type: "object", properties: {}, required: [] },
-    argv: () => ["emit-brief", "--receipt"],
-  },
-  workpaper: {
-    description: "读回底稿 (emit-brief / query-locked 写出)。省略 window 读当前窗口; 追问挂回旧窗口时给 window 读那一份。还没写出时拒绝并说明 workpaper not written。stdout 是底稿 markdown。",
-    parameters: {
-      type: "object",
-      properties: {
-        window: { type: "string", description: "窗口 id; 省略则读 current。补数据后旧稿的底稿要用它读" },
-      },
-      required: [],
-    },
-    argv: (input) => (input.window ? ["workpaper", "--window", input.window] : ["workpaper"]),
-  },
-  "launch-formulator": {
-    description: "在本窗口起 Data Formulator, 只挂锁后的只读 catalog。stdout 是 JSON {argv, env, home, url}。",
-    parameters: { type: "object", properties: {}, required: [] },
-    argv: () => ["launch-formulator"],
-  },
-  "stop-formulator": {
-    description: "停掉本窗口的 Data Formulator 并释放租约。stdout 是 JSON {stopped, window_id}。",
-    parameters: { type: "object", properties: {}, required: [] },
-    argv: () => ["stop-formulator"],
-  },
-  "query-locked": {
-    description: "读取或重算旧版锁表汇总：汇总所选事实表的 amount（没有该列时计数），可用 splitBy 做既定分组。text 仅记录问题，不生成筛选、比率、差异或任意计算表达式。窗外或未点名的表拒绝；结果保留 稿外追问 标记。stdout 是汇总文本。",
-    parameters: {
-      type: "object",
-      properties: {
-        text: { type: "string", description: "问题原话，仅作标签；不作为自然语言计算指令" },
-        tables: { type: "string", description: "本问依赖的表 id, 逗号分隔, 例如 gl,map; 必须是已点名的锁后表" },
-        splitBy: { type: "string", description: "拆分维度: unit_id 或 analysis_node; 省略则不拆" },
-        briefWindow: { type: "string", description: "结论稿窗口 id; 把重算挂回那一稿" },
-        questionId: { type: "string", description: "追问清单里的 question id; 把重算挂回那一条" },
-        briefSha: { type: "string", description: "领导手上那一版结论稿的 sha256; 把重算锚到他读的那一份" },
-      },
-      required: ["text", "tables"],
-    },
-    argv: (input) => [
-      "query-locked",
-      "--text",
-      input.text,
-      "--tables",
-      input.tables,
-      "--split-by",
-      input.splitBy ?? "",
-      "--brief-window",
-      input.briefWindow ?? "",
-      "--question-id",
-      input.questionId ?? "",
-      "--brief-sha",
-      input.briefSha ?? "",
-      "--receipt",
-    ],
-  },
-  "re-import": {
-    description: "补数据: 开一个继承本期口径的后继窗口并重导。stdout 是后继窗口 id。",
-    parameters: IMPORT_PARAMETERS,
-    argv: (input) => importArgs("re-import", input),
-  },
+const periodArgs = {
+  create: () => ["create"],
+  import: (input) => importArgs("import", input),
+  lock: () => ["lock"],
+  "record-questions": (input) => ["record-questions", "--questions", input.questions],
+  "record-reference": (input) => ["record-reference", "--references", input.references, "--receipt"],
+  "emit-brief": () => ["emit-brief", "--receipt"],
+  workpaper: (input) => (input.window ? ["workpaper", "--window", input.window] : ["workpaper"]),
+  "launch-formulator": () => ["launch-formulator"],
+  "stop-formulator": () => ["stop-formulator"],
+  "query-locked": (input) => [
+    "query-locked", "--text", input.text, "--tables", input.tables, "--split-by", input.splitBy ?? "",
+    "--brief-window", input.briefWindow ?? "", "--question-id", input.questionId ?? "",
+    "--brief-sha", input.briefSha ?? "", "--receipt",
+  ],
+  "re-import": (input) => importArgs("re-import", input),
 };
 
 export const name = "finance-skill-foundry";
 export const inject = ["tools"];
 
 function specFor(toolName) {
-  const spec = TOOL_SPECS[toolName];
+  const spec = readContract("period_tools").tools[toolName];
   if (!spec) {
     throw new Error(`unknown tool ${toolName}`);
   }
-  return spec;
+  return { ...spec, argv: periodArgs[toolName], kind: readContract("seat_rosters").tools[toolName].kind };
 }
 
 // Host metadata travels under a reserved prefix; a model's own arguments never
@@ -455,20 +382,6 @@ function presentCall(toolName, kind) {
   return () => ({ card: "generic", kind, title: `foundry ${toolName}` });
 }
 
-const CALL_KINDS = {
-  create: "edit",
-  import: "edit",
-  lock: "edit",
-  "record-questions": "edit",
-  "record-reference": "edit",
-  "emit-brief": "edit",
-  workpaper: "read",
-  "launch-formulator": "execute",
-  "stop-formulator": "execute",
-  "query-locked": "edit",
-  "re-import": "edit",
-};
-
 export function toolDefinition(toolName, spec = specFor(toolName)) {
   const rendered = new WeakMap();
   return {
@@ -520,7 +433,7 @@ export function toolDefinition(toolName, spec = specFor(toolName)) {
       }
       if (check && !result.isError) check(result);
     },
-    presentCall: presentCall(toolName, spec.kind ?? CALL_KINDS[toolName] ?? "other"),
+    presentCall: presentCall(toolName, spec.kind ?? "other"),
     execute: async (args, exec) => {
       const input = args ?? {};
       checkArgs(toolName, spec, input);
@@ -542,16 +455,18 @@ export function periodDenied(toolName) {
 
 export function toolsForProfile(profile) {
   if (profile === "f3") return f3Allowlist();
-  return REQUIRED;
+  return seatTools("period");
 }
 
-export function registerTools(available = REQUIRED, options = {}) {
-  const missing = REQUIRED.filter((toolName) => !available.includes(toolName));
+export function registerTools(available, options = {}) {
+  const required = readRoster();
+  available ??= required;
+  const missing = required.filter((toolName) => !available.includes(toolName));
   if (missing.length) {
     throw new Error(`foundry plugin startup failed; missing tools: ${missing.join(",")}`);
   }
-  const undocumented = REQUIRED.filter((toolName) => !Object.hasOwn(TOOL_SPECS, toolName));
-  const orphaned = Object.keys(TOOL_SPECS).filter((toolName) => !REQUIRED.includes(toolName));
+  const undocumented = required.filter((toolName) => !Object.hasOwn(periodArgs, toolName));
+  const orphaned = Object.keys(periodArgs).filter((toolName) => !required.includes(toolName));
   if (undocumented.length || orphaned.length) {
     throw new Error(
       `foundry plugin startup failed; tool metadata drifted from package.json: missing ${undocumented.join(",") || "(none)"}, extra ${orphaned.join(",") || "(none)"}`,
@@ -574,7 +489,7 @@ export function registerTools(available = REQUIRED, options = {}) {
  * smoke and the bundle test enumerate through here instead.
  */
 export function definitions(profile) {
-  return registerTools(REQUIRED, { profile });
+  return registerTools(undefined, { profile });
 }
 
 /**
@@ -594,11 +509,18 @@ export function officeDenied() {
 }
 
 export function f3Allowlist() {
-  return ["query-locked"];
+  const names = seatTools("f3");
+  const { tools } = readContract("f3_tools");
+  if (names.length !== Object.keys(tools).length
+      || names.some(name => tools[name]?.$ref !== "period_tools.json#/tools/" + name
+        || !Object.hasOwn(readContract("period_tools").tools, name))) {
+    throw new Error("invalid f3 tool reference");
+  }
+  return names;
 }
 
 export function f3Denied(toolName) {
-  return toolName !== "query-locked";
+  return !f3Allowlist().includes(toolName);
 }
 
 /**

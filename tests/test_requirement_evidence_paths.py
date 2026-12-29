@@ -45,6 +45,7 @@ from test_finance_requirements import (
 )
 
 ROOT = Path(__file__).resolve().parents[1]
+FINANCE_TOOLS = ROOT / 'foundry/resources/tool_contracts/finance_tools.json'
 
 
 @pytest.fixture
@@ -1875,7 +1876,7 @@ def test_scope_fields_are_asked_on_rows_because_a_script_runs_scope_is_not_read(
     assert item['row_field_gaps'] == {'currency': 'CNY', 'unit': '万元'}
     assert fixup['scope_fields_on'] == 'rows'
     assert '写在每一条结果行上' in _unanswered_message(item)
-    tools = (ROOT / 'dsh-plugin' / 'finance-tools.js').read_text(encoding='utf-8')
+    tools = FINANCE_TOOLS.read_text(encoding='utf-8')
     assert '或 finance_scope 里' not in tools
 
 
@@ -1885,7 +1886,7 @@ def test_tool_descriptions_name_every_path_that_answers_an_amount():
     outside revenue/profit/cost/expense, the finance engine's own output."""
     from foundry.finance_mcp import _tools
 
-    tools = (ROOT / 'dsh-plugin' / 'finance-tools.js').read_text(encoding='utf-8')
+    tools = FINANCE_TOOLS.read_text(encoding='utf-8')
     draft = next(tool for tool in _tools() if tool['name'] == 'save_explanation_draft')['description']
 
     assert '只由两种依据' not in tools
@@ -1894,7 +1895,6 @@ def test_tool_descriptions_name_every_path_that_answers_an_amount():
         assert 'account_total' in text
         assert 'result set' in text or '结果集' in text
         assert 'explain_variance' in text
-    assert (ROOT / 'foundry' / 'resources' / 'dsh-plugin' / 'finance-tools.js').read_text(encoding='utf-8') == tools
 
 
 def test_a_scope_granularity_is_not_a_row_filter(analysis, monthly):
@@ -2441,7 +2441,7 @@ def test_tool_descriptions_say_engine_paths_need_bound_rows():
     and say that contexts or runs on the confirmed table snapshots do not count."""
     from foundry.finance_mcp import _tools
 
-    tools = (ROOT / 'dsh-plugin' / 'finance-tools.js').read_text(encoding='utf-8')
+    tools = FINANCE_TOOLS.read_text(encoding='utf-8')
     preset = (ROOT / 'dsh-plugin' / 'presets' / 'analysis' / 'agent.cordis.yml').read_text(encoding='utf-8')
     draft = next(tool for tool in _tools() if tool['name'] == 'save_explanation_draft')['description']
 
@@ -2449,7 +2449,6 @@ def test_tool_descriptions_say_engine_paths_need_bound_rows():
     assert '在其他快照上保存财务口径或运行都不计入' in tools
     assert 'never counts (other bindings)' in draft
     assert '引擎路径交经理' in preset
-    assert (ROOT / 'foundry' / 'resources' / 'dsh-plugin' / 'finance-tools.js').read_text(encoding='utf-8') == tools
     assert (ROOT / 'foundry' / 'resources' / 'dsh-plugin' / 'presets' / 'analysis' / 'agent.cordis.yml').read_text(
         encoding='utf-8') == preset
 
@@ -2459,7 +2458,7 @@ def test_tool_descriptions_name_the_aggregate_and_price_quantity_paths_and_exact
     price-quantity bridge answers price_quantity, and float-computed run values fail like rounded ones."""
     from foundry.finance_mcp import _tools
 
-    tools = (ROOT / 'dsh-plugin' / 'finance-tools.js').read_text(encoding='utf-8')
+    tools = FINANCE_TOOLS.read_text(encoding='utf-8')
     preset = (ROOT / 'dsh-plugin' / 'presets' / 'analysis' / 'agent.cordis.yml').read_text(encoding='utf-8')
     draft = next(tool for tool in _tools() if tool['name'] == 'save_explanation_draft')['description']
 
@@ -2471,7 +2470,6 @@ def test_tool_descriptions_name_the_aggregate_and_price_quantity_paths_and_exact
     assert 'not binary floats' in draft
     assert 'drilldown_fact 只核查 finance 引擎和 structured_aggregate 的行' in tools
     assert 'drilldown_fact only verifies finance-engine and structured_aggregate rows' in draft
-    assert (ROOT / 'foundry' / 'resources' / 'dsh-plugin' / 'finance-tools.js').read_text(encoding='utf-8') == tools
     assert (ROOT / 'foundry' / 'resources' / 'dsh-plugin' / 'presets' / 'analysis' / 'agent.cordis.yml').read_text(
         encoding='utf-8') == preset
 
@@ -2634,12 +2632,11 @@ def test_bound_scopes_keyed_by_alias_match_only_when_every_one_is_in_the_require
 def test_tool_descriptions_say_every_bound_input_of_a_finance_run_must_lie_in_the_requirement_scope():
     from foundry.finance_mcp import _tools
 
-    tools = (ROOT / 'dsh-plugin' / 'finance-tools.js').read_text(encoding='utf-8')
+    tools = FINANCE_TOOLS.read_text(encoding='utf-8')
     draft = next(tool for tool in _tools() if tool['name'] == 'save_explanation_draft')['description']
 
     assert 'every bound input' in draft and 'rescope_run' in draft
     assert '每个绑定别名的口径' in tools and 'rescope_run' in tools
-    assert (ROOT / 'foundry' / 'resources' / 'dsh-plugin' / 'finance-tools.js').read_text(encoding='utf-8') == tools
 
 
 # --- review fixes, round 7 (PR #23) -----------------------------------------------------------------
@@ -3134,7 +3131,7 @@ def test_tool_descriptions_state_the_round_7_rules():
     quotient keeps 28 significant digits, and only bindings no snapshot of which the engine reads block."""
     from foundry.finance_mcp import _tools
 
-    tools = (ROOT / 'dsh-plugin' / 'finance-tools.js').read_text(encoding='utf-8')
+    tools = FINANCE_TOOLS.read_text(encoding='utf-8')
     preset = (ROOT / 'dsh-plugin' / 'presets' / 'analysis' / 'agent.cordis.yml').read_text(encoding='utf-8')
     draft = next(tool for tool in _tools() if tool['name'] == 'save_explanation_draft')['description']
 
@@ -3144,7 +3141,6 @@ def test_tool_descriptions_state_the_round_7_rules():
     assert 'A workbook bound beside a table the engine reads blocks nothing' in draft
     assert '列名都不是上述名称的表' in tools and '没有金额列的表' in preset
     assert 'engine_run_does_not_cover_requirement' in draft and 'engine_run_does_not_cover_requirement' in tools
-    assert (ROOT / 'foundry' / 'resources' / 'dsh-plugin' / 'finance-tools.js').read_text(encoding='utf-8') == tools
     assert (ROOT / 'foundry' / 'resources' / 'dsh-plugin' / 'presets' / 'analysis' / 'agent.cordis.yml').read_text(
         encoding='utf-8') == preset
 
@@ -3767,14 +3763,13 @@ def test_a_revision_that_names_no_requirements_id_keeps_its_parents_pin(tmp_path
 def test_the_draft_tools_expose_requirements_id():
     from foundry.finance_mcp import _tools
 
-    tools = (ROOT / 'dsh-plugin' / 'finance-tools.js').read_text(encoding='utf-8')
+    tools = FINANCE_TOOLS.read_text(encoding='utf-8')
     draft = next(tool for tool in _tools() if tool['name'] == 'save_explanation_draft')
 
     assert 'requirements_id' in draft['inputSchema']['properties']
     assert 'requirements_id' in draft['description']
-    section = tools[tools.index('save_explanation_draft: specTool'):tools.index('finance_background_save: specTool')]
-    assert 'requirements_id: text(' in section
-    assert (ROOT / 'foundry' / 'resources' / 'dsh-plugin' / 'finance-tools.js').read_text(encoding='utf-8') == tools
+    section = json.loads(tools)['tools']['save_explanation_draft']['parameters']['properties']['spec']
+    assert section['properties']['requirements_id']['type'] == 'string'
 
 
 def test_a_draft_policy_10_completed_on_a_revenue_account_total_is_checked_again(tmp_path):
@@ -3812,7 +3807,7 @@ def test_tool_descriptions_state_the_round_8_rules():
     whose amount column needs a field_map is the assistant's to open; a revision names requirements_id."""
     from foundry.finance_mcp import _tools
 
-    tools = (ROOT / 'dsh-plugin' / 'finance-tools.js').read_text(encoding='utf-8')
+    tools = FINANCE_TOOLS.read_text(encoding='utf-8')
     preset = (ROOT / 'dsh-plugin' / 'presets' / 'analysis' / 'agent.cordis.yml').read_text(encoding='utf-8')
     draft = next(tool for tool in _tools() if tool['name'] == 'save_explanation_draft')['description']
 
@@ -3830,7 +3825,6 @@ def test_tool_descriptions_state_the_round_8_rules():
     assert 'requirements_id names the current one' in draft
     assert 'requirements_id 为当前版本 id' in tools and 'requirements_id为当前版本id' in preset
     assert 'required_scope' in draft and 'required_scope' in tools
-    assert (ROOT / 'foundry' / 'resources' / 'dsh-plugin' / 'finance-tools.js').read_text(encoding='utf-8') == tools
     assert (ROOT / 'foundry' / 'resources' / 'dsh-plugin' / 'presets' / 'analysis' / 'agent.cordis.yml').read_text(
         encoding='utf-8') == preset
 
@@ -4180,7 +4174,7 @@ def test_the_rebind_hint_names_the_column_names_the_engine_reads():
 
     chinese = {'rows': [{'organization': '华东', '营业收入': '10', '营业成本': '6', '期间费用': '2'}]}
     english = {'rows': [{'organization': '华东', 'revenue': '10', 'cost': '6', 'expense': '2'}]}
-    tools = (ROOT / 'dsh-plugin' / 'finance-tools.js').read_text(encoding='utf-8')
+    tools = FINANCE_TOOLS.read_text(encoding='utf-8')
     draft = next(tool for tool in _tools() if tool['name'] == 'save_explanation_draft')['description']
 
     assert _engine_reads_rows(chinese, [({}, {})]) is False
@@ -4190,7 +4184,6 @@ def test_the_rebind_hint_names_the_column_names_the_engine_reads():
         assert '收入成本费用列' not in text and '收入、成本、费用列' not in text
     assert 'named amount, 金额, 发生额 or 本期金额' in draft and 'named revenue, cost or expense' in draft
     assert 'tables without an amount column such as a regional budget sheet' not in draft
-    assert (ROOT / 'foundry' / 'resources' / 'dsh-plugin' / 'finance-tools.js').read_text(encoding='utf-8') == tools
 
 
 def test_tool_descriptions_state_the_round_9_rules():
@@ -4198,14 +4191,13 @@ def test_tool_descriptions_state_the_round_9_rules():
     policies.<alias>.target_unit; the tools say both."""
     from foundry.finance_mcp import _tools
 
-    tools = (ROOT / 'dsh-plugin' / 'finance-tools.js').read_text(encoding='utf-8')
+    tools = FINANCE_TOOLS.read_text(encoding='utf-8')
     described = {tool['name']: tool['description'] for tool in _tools()}
 
     assert 'hierarchy_dimension_dropped' in described['analysis_requirements_save']
     assert 'hierarchy_dimension_dropped' in tools and '逐个键比较' in tools
     assert 'policies.<alias>.target_unit' in described['save_explanation_draft']
     assert 'policies.<别名>.target_unit' in tools and '只改 unit 标签不会换算' in tools
-    assert (ROOT / 'foundry' / 'resources' / 'dsh-plugin' / 'finance-tools.js').read_text(encoding='utf-8') == tools
 
 
 def test_the_precision_guidance_states_the_decimal_38_cap_a_run_stores():
@@ -4222,12 +4214,11 @@ def test_the_precision_guidance_states_the_decimal_38_cap_a_run_stores():
     column(32)
     with pytest.raises(FoundryError, match=r'DECIMAL\(38\)'):
         column(33)
-    tools = (ROOT / 'dsh-plugin' / 'finance-tools.js').read_text(encoding='utf-8')
+    tools = FINANCE_TOOLS.read_text(encoding='utf-8')
     draft = next(tool for tool in _tools() if tool['name'] == 'save_explanation_draft')['description']
     for text in (PRECISION_RULE, tools):
         assert '更高精度' not in text and 'DECIMAL(38)' in text
     assert 'higher precision' not in draft and 'DECIMAL(38)' in draft
-    assert (ROOT / 'foundry' / 'resources' / 'dsh-plugin' / 'finance-tools.js').read_text(encoding='utf-8') == tools
 
 
 # --- a count, minimum or maximum is not the amount an item names (issue #28) --------------------------------------

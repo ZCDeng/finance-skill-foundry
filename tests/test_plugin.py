@@ -32,7 +32,6 @@ needs_node = pytest.mark.skipif(NODE is None, reason="node is not on PATH")
 
 _STRING_RE = re.compile(r"\"(?:[^\"\\\n]|\\.)*\"|'(?:[^'\\\n]|\\.)*'|`(?:[^`\\]|\\.)*`", re.S)
 _EXPORT_RE = re.compile(r"^export (?:const|function) ([A-Za-z_$][\w$]*)", re.M)
-_SPEC_KEY_RE = re.compile(r"^  (?:\"([\w-]+)\"|([A-Za-z_$][\w$]*)): \{", re.M)
 
 
 def _xlsx(path: Path, headers: list[str], rows: list[list[object]]) -> Path:
@@ -96,15 +95,14 @@ def _norm(text: str) -> str:
 def _parity_facts(path: Path) -> dict[str, object]:
     src = path.read_text()
     masked = _mask_strings(src)
-    specs = _block_after(src, masked, "TOOL_SPECS")
-    roster = re.search(r"const tools = (.+?);", src)
-    assert roster is not None, f"{path} must read the roster from package.json, not re-declare it"
+    contracts = ROOT / "foundry/resources/tool_contracts"
+    specs = json.loads((contracts / "period_tools.json").read_text())["tools"]
+    roster = json.loads((contracts / "seat_rosters.json").read_text())["seats"]["period"]
     return {
-        "roster_expr": _norm(roster.group(1)),
+        "roster": roster,
         "spawn_options": _norm(_block_after(src, masked, "spawnSync(bin,")),
-        "tool_specs": _norm(specs),
         "check_args": _norm(_block_after(src, masked, "function checkArgs")),
-        "tool_names": [a or b for a, b in _SPEC_KEY_RE.findall(specs)],
+        "tool_names": list(specs),
         "exports": sorted(_EXPORT_RE.findall(src)),
     }
 
@@ -255,7 +253,7 @@ def test_every_roster_copy_agrees_by_name() -> None:
     assert foundry["tools"] == list(REQUIRED_TOOLS)
     assert foundry["profiles"]["period"]["tools"] == list(REQUIRED_TOOLS)
     facts = _parity_facts(INDEX_JS)
-    assert facts["roster_expr"] == "pkg?.dsh?.foundry?.tools"
+    assert facts["roster"] == list(REQUIRED_TOOLS)
     assert facts["tool_names"] == list(REQUIRED_TOOLS)
     assert "const REQUIRED = [" not in INDEX_JS.read_text()
 

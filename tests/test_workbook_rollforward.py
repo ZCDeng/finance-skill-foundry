@@ -517,6 +517,7 @@ def test_the_assistant_is_not_offered_the_roll_forward() -> None:
     profile = json.loads(Path("dsh-plugin/package.json").read_text())["dsh"]["foundry"]["profiles"]["analysis"]
     assert not [tool for tool in [*profile["tools"], *profile["childTools"]] if "rollforward" in tool]
     assert "rollforward" not in Path("dsh-plugin/finance-tools.js").read_text()
+    assert "rollforward" not in Path("foundry/resources/tool_contracts/finance_tools.json").read_text()
     from foundry.finance_mcp import TOOL_METHODS
 
     assert not [name for name in TOOL_METHODS if "rollforward" in name]
