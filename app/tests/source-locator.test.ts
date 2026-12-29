@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { locatorArgs, locatorHighlight, pathFreePayload, previewFence, taskRoot } from '../electron/source-locator.js';
-import { highlightScript } from '../electron/univer.js';
+import { locatorArgs, locatorHighlight, pathFreePayload, pageArgs, workbookPreviewPayload } from '../electron/source-locator.js';
 
 describe('source locator IPC arguments', () => {
   it('accepts a fact id or a run cell and rejects paths', () => {
@@ -32,39 +31,6 @@ describe('source locator IPC arguments', () => {
     expect(() => locatorArgs({ run_id: 'run-a', row: 0, column: ['expense'] })).toThrow(/invalid column/);
     expect(() => locatorArgs({ run_id: 'run-a', row: 0, column: 'a\nb' })).toThrow(/invalid column/);
     expect(() => locatorArgs({ run_id: { id: 'run-a' }, row: 0 })).toThrow(/invalid run id/);
-  });
-
-  it('fences Univer to digest scratch and refuses the analysis tree', () => {
-    const hash = 'c'.repeat(64);
-    const task = taskRoot('/store', 'a'.repeat(32));
-    expect(task).toBe(`/store/tasks/${'a'.repeat(32)}`);
-    const file = `${task}/artifacts/preview/${hash}/${hash}.xlsx`;
-    expect(previewFence(file, hash, task)).toEqual({
-      file,
-      allowedRoot: `${task}/artifacts/preview/${hash}`,
-    });
-    expect(() => previewFence(`${task}/analysis/datasets/ds/source.xlsx`, hash, task)).toThrow(/analysis tree/);
-    // A digest-shaped scratch that sits inside the task's analysis tree is still the analysis tree.
-    expect(() => previewFence(`${task}/analysis/artifacts/preview/${hash}/${hash}.xlsx`, hash, task)).toThrow(/analysis tree/);
-    // Another task's scratch is not this task's fence.
-    expect(() => previewFence(`/store/tasks/${'b'.repeat(32)}/artifacts/preview/${hash}/${hash}.xlsx`, hash, task)).toThrow(/digest scratch/);
-    expect(() => previewFence(`/tmp/${hash}.xlsx`, hash, task)).toThrow(/digest scratch/);
-    expect(() => previewFence(`${task}/artifacts/preview/${'d'.repeat(64)}/${hash}.xlsx`, hash, task)).toThrow(/digest scratch/);
-    expect(() => previewFence(`${task}/artifacts/preview/${hash}/deeper/${hash}.xlsx`, hash, task)).toThrow(/digest scratch/);
-    expect(() => previewFence(`${task}/artifacts/preview/${hash}/../${hash}.xlsx`, hash, task)).toThrow(/digest scratch/);
-    expect(() => previewFence(`artifacts/preview/${hash}/${hash}.xlsx`, hash, task)).toThrow(/absolute/);
-    expect(() => previewFence(file, 'not-a-digest', task)).toThrow(/not a digest/);
-  });
-
-  it('decides "inside the analysis tree" by path, not by substring', () => {
-    const hash = 'c'.repeat(64);
-    // A store whose own directory is called `analysis` is not the task's analysis tree.
-    const task = taskRoot('/store/analysis', 'a'.repeat(32));
-    const file = `${task}/artifacts/preview/${hash}/${hash}.xlsx`;
-    expect(previewFence(file, hash, task).allowedRoot).toBe(`${task}/artifacts/preview/${hash}`);
-    // And `analysis-old` beside `analysis` is not under it: the tree check is separator-aware.
-    expect(() => previewFence(`${task}/analysis-old/${hash}.xlsx`, hash, task)).toThrow(/digest scratch/);
-    expect(() => previewFence(`${task}/analysis-old/${hash}.xlsx`, hash, task)).not.toThrow(/analysis tree/);
   });
 
   it('strips filesystem paths from locator payloads returned to the renderer', () => {
@@ -136,16 +102,40 @@ describe('source locator highlight', () => {
     expect(locatorHighlight({})).toEqual({});
   });
 
-  it('writes both names into the viewer script as data, never as code', () => {
-    const script = highlightScript({ sheet: "费用'); alert(1); ('", range: 'D18' });
-    expect(script).toContain(JSON.stringify("费用'); alert(1); ('"));
-    expect(script).toContain('"D18"');
-    expect(script).toContain('getSheetByName');
-    expect(script).toContain('setActiveSheet');
-    expect(script).toContain('getRange');
-    expect(script).toContain('activate()');
-    expect(script).toContain('window.univerAPI');
-    // Balanced: the injected sheet name did not close the script early.
-    expect(() => new Function(script)).not.toThrow();
+  it('allows only bounded sheet requests, not paths or other locators', () => {
+    expect(pageArgs({sheet: '费用', focus_range: '$A$2:B3'})).toMatchObject({ sheet: '费用', focus_range: '$A$2:B3' });
+    for (const bad of [{path: '/tmp/x'}, {sheet: '../x'}, {start_row: 0}, {start_col: 16385},
+      {start_col: '1'}, {focus_range: 'B1,3'}, {dataset_id: 'x'}]) {
+      expect(() => pageArgs({sheet: '费用', ...bad})).toThrow();
+    }
+  });
+
+  it('preserves literal slash and URL cell values while excluding host metadata from workbook previews', () => {
+    const clean = workbookPreviewPayload({
+      task: 'a'.repeat(32),
+      sha256: 'c'.repeat(64),
+      excel_range: '费用!D18',
+      path: '/store/secret.xlsx',
+      origin: 'http://127.0.0.1:9081',
+      page: {
+        sheet: '费用',
+        sheets: ['费用', '总表'],
+        file: '/store/secret.xlsx',
+        prefetched: [{ sheet: '总表', cells: [] }],
+        cells: [
+          { address: 'D18', row: 18, column: 4, kind: 'text', display: '/', cached_value: null, path: '/store/secret.xlsx' },
+          { address: 'E18', row: 18, column: 5, kind: 'text', display: 'https://example.com', formula: 'HYPERLINK("https://example.com")', cached_value: 'https://example.com' },
+        ],
+      },
+    });
+    expect(JSON.stringify(clean)).not.toContain('/store');
+    expect(JSON.stringify(clean)).not.toContain('127.0.0.1');
+    const page = clean.page as Record<string, unknown>;
+    expect(page).not.toHaveProperty('file');
+    expect(page).not.toHaveProperty('prefetched');
+    expect(page.cells).toEqual([
+      { address: 'D18', row: 18, column: 4, kind: 'text', display: '/', cached_value: null },
+      { address: 'E18', row: 18, column: 5, kind: 'text', display: 'https://example.com', formula: 'HYPERLINK("https://example.com")', cached_value: 'https://example.com' },
+    ]);
   });
 });

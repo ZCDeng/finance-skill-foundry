@@ -23,7 +23,6 @@ import { type Wiring, type WiringStep, installPlugin, installPresets } from './h
 import { CHANNELS } from './ipc/contract.js';
 import { registerIpc } from './ipc/register.js';
 import { type Appearance, readAppearance } from './appearance.js';
-import { UniverPreviewHost } from './univer.js';
 
 const isDev = !app.isPackaged;
 
@@ -169,9 +168,6 @@ let harness: HarnessHost | null = null;
 let formulator: FormulatorHost | null = null;
 /** Which screen is on top. The renderer is the only source. */
 let onTop = '';
-/** The read-only workbook look, present only when this build carries the Univer bundle. */
-let preview: UniverPreviewHost | null = null;
-/** What `registerIpc` hands back: the locator scratch it fenced, to be removed on the way out. */
 let ipc: { shutdown(): void } | null = null;
 
 /** Where the header's appearance switch lands: one file in this app's folder, and the theme every page reads. */
@@ -209,7 +205,6 @@ function createWindow(): void {
     if (!window) return;
     harness?.place(window, onTop === 'workbench');
     formulator?.place(window, onTop === 'formulator');
-    preview?.place(window, onTop === 'preview');
   });
 
   if (isDev) {
@@ -316,22 +311,11 @@ void app.whenReady().then(() => {
     });
     const pane = new FormulatorHost();
     formulator = pane;
-    // The Univer bundle rides in the staged runtime beside the period bundle,
-    // so its artifacts are found the same way. Absent, the host says so on
-    // the first open rather than at boot -- a build without it is a build
-    // with one fewer button, not a broken one.
-    const look = new UniverPreviewHost({
-      bundleDir: override
-        ? path.join(override, 'node_modules', 'dsh-univer-office')
-        : stagedBundleDir(here, 'dsh-univer-office'),
-    });
-    preview = look;
     ipc = registerIpc(
       { varRoot: varRoot() },
       {
         host,
         formulator: pane,
-        preview: look,
         wiring: () => wiring,
         ready: async () => {
           await ready;
@@ -401,11 +385,6 @@ void app.whenReady().then(() => {
 async function shutDown(): Promise<void> {
   harness?.stop();
   const window = mainWindow;
-  // The gateway is a child and dies with a kill, but its page has to go first
-  // so a view is never left pointed at a server this process no longer runs.
-  if (window) preview?.close(window);
-  // The scratch copies a locator preview was fenced to are this process's to
-  // remove, and this is the last moment it can.
   ipc?.shutdown();
   if (formulator?.running() && window) {
     try {

@@ -18,11 +18,10 @@ import {
   overviewRows,
   readDeliverable,
   showTask,
-  sourceLocatorPreviewFile,
+  WorkbookPreviews,
   workbookOutputPath,
 } from '../reads.js';
-import { LocatorError, ScratchFences, locatorArgs, locatorHighlight, pathFreePayload, previewFence, taskRoot } from '../source-locator.js';
-import type { UniverPreviewHost } from '../univer.js';
+import { LocatorError, locatorArgs, locatorHighlight, pageArgs, pathFreePayload, workbookPreviewPayload } from '../source-locator.js';
 import { changeTaskLifecycle, emptyTasks, newTask, purgeTask, removeSamples, sampleNextMonth, sampleReference, sampleTask } from '../writes.js';
 import { CHANNELS, type WaitKind } from './contract.js';
 import { appendWait, waitEntry } from '../timing.js';
@@ -98,8 +97,6 @@ export function registerIpc(
   panes?: {
     host: HarnessHost;
     formulator: FormulatorHost;
-    /** The read-only workbook look. Refuses by name in a build with no Univer bundle. */
-    preview: UniverPreviewHost;
     /** How the wiring went. Read, never awaited: a failed run has no harness to wait on. */
     wiring: () => Wiring;
     /** Shared startup gate: sessions wait for plugin, presets and pane attachment. */
@@ -113,16 +110,11 @@ export function registerIpc(
   /** Where the appearance choice is kept and how it reaches the window. Absent, the switch is not offered. */
   appearance?: { folder: () => string; apply: (value: Appearance) => void },
 ): { shutdown(): void } {
-  /**
-   * The locator scratch directories this process fenced Univer to, by task.
-   * Removed on preview close, on the next locator open for the same task, and
-   * at quit through `shutdown`; never a directory the renderer named.
-   */
-  const scratch = new ScratchFences();
-  const shutdown = () => scratch.discardAll();
   // Everything this process does is the manager acting in her own window, so the
   // stamp is set once here rather than at each call site.
   binding = { ...binding, actor: 'manager' };
+  const previews = new WorkbookPreviews(binding);
+  const shutdown = () => previews.shutdown();
   /**
    * Files the manager asked to keep a second copy of, by path. Set by the
    * renderer's answer to the duplicate prompt and cleared once used, so a later
@@ -203,7 +195,7 @@ export function registerIpc(
    * `shell.openPath` is the delivery. The point of writing the close as xlsx
    * was that a finance manager reads it in the software they already sort and
    * pivot in. The in-window look (`previewOpen`, below) answers a different
-   * question, "what is in this version", on a scratch copy; it is not a
+   * question, "what is in this version", from verified bytes; it is not a
    * second Excel, and this handoff is not a stopgap for it.
    *
    * The path never crosses the boundary. The renderer passes a digest, the CLI
@@ -850,6 +842,72 @@ export function registerIpc(
       return { revealed: true as const };
     }));
 
+  // No renderer path, CLI stderr, or host-only metadata crosses either preview channel.
+  const workbookAnswer = async <T>(read: () => Promise<T>) => {
+    try {
+      return { ok: true, value: workbookPreviewPayload(await read()) };
+    } catch (error) {
+      return { ok: false, refused: error instanceof FoundryRefusal, message: '无法读取这份归档工作簿，请检查工作表或单元格范围。' };
+    }
+  };
+  ipcMain.handle(CHANNELS.previewOpen, (_event, task: unknown, sha: unknown, ext: unknown, source?: unknown) =>
+    workbookAnswer(async () => {
+      if (ext !== '.xlsx' || typeof sha !== 'string') throw new Error('invalid workbook');
+      const target = { task: taskId(task), sha256: sha };
+      if (source === undefined) return previews.open(target);
+      const { run_id, ...request } = source as Record<string, unknown>;
+      const page = pageArgs(request);
+      const opened = await previews.open({ ...target, run_id: objectId(run_id) }, page);
+      return { ...opened, excel_range: page.focus_range ? `${page.sheet}!${page.focus_range}` : undefined };
+    }));
+  ipcMain.handle(CHANNELS.previewPage, (_event, task: unknown, sha: unknown, request: unknown) =>
+    workbookAnswer(async () => previews.page(taskId(task), String(sha), pageArgs(request))));
+  ipcMain.handle(CHANNELS.previewClose, () => answer(async () => {
+    previews.close();
+    return { stopped: true };
+  }));
+
+  ipcMain.handle(
+    CHANNELS.sourceLocatorOpen,
+    async (_event, task: unknown, spec: unknown) => {
+      const outcome = await answer(async () => {
+        let id: string;
+        let args: ReturnType<typeof locatorArgs>;
+        try {
+          id = taskId(task);
+          args = locatorArgs(spec);
+        } catch {
+          throw new LocatorError('locator_error');
+        }
+        let payload: Record<string, unknown>;
+        try {
+          payload = pathFreePayload(await analysisCall(id, 'open-source-locator', ['--spec', JSON.stringify(args)]));
+        } catch (error) {
+          if (error instanceof FoundryRefusal) throw new LocatorError('locator_forbidden');
+          throw new LocatorError('locator_unavailable');
+        }
+        if (payload.status !== 'ok') return payload;
+        const locator = (payload.locator ?? {}) as Record<string, unknown>;
+        const preview = (payload.preview ?? {}) as Record<string, unknown>;
+        if (!(preview.available ?? locator.preview_available)) return payload;
+        if (locator.kind !== 'xlsx') return { ...payload, viewer: locator.kind === 'pdf' ? 'pdf' : 'snapshot' };
+        try {
+          const { sheet, range } = locatorHighlight(locator);
+          const opened = await previews.open({
+            task: id, sha256: String(locator.source_hash ?? ''), dataset_id: objectId(locator.dataset_id),
+          }, { sheet, focus_range: range });
+          return { ...payload, ...workbookPreviewPayload(opened), viewer: 'workbook' };
+        } catch (error) {
+          if (error instanceof FoundryRefusal) throw new LocatorError('locator_forbidden');
+          throw new LocatorError('preview_unavailable');
+        }
+      });
+      if (outcome.ok) return outcome;
+      const code = LOCATOR_CODES.has(outcome.message) ? outcome.message : 'locator_error';
+      return { ok: false, refused: code === 'locator_forbidden', message: code };
+    },
+  );
+
   if (!panes) return { shutdown };
   const harness = panes;
 
@@ -999,134 +1057,6 @@ export function registerIpc(
   );
 
   /**
-   * Open an authorized source cell on digest scratch.
-   *
-   * Not preview:open and not deliverable-path. The renderer names a fact or a
-   * run cell; the path never crosses the boundary, and Univer is fenced to
-   * artifacts/preview/<source_hash>/ rather than the analysis tree.
-   *
-   * A failure reaches the renderer as one of four fixed codes and nothing
-   * else: the CLI's stderr names files, and this channel is the one the
-   * renderer may call with a fact it has not been shown.
-   */
-  ipcMain.handle(
-    CHANNELS.sourceLocatorOpen,
-    async (_event, task: unknown, spec: unknown) => {
-      const outcome = await answer(async () => {
-        const window = panes?.window();
-        if (!window || !panes?.preview) throw new LocatorError('preview_unavailable');
-        let id: string;
-        let args: ReturnType<typeof locatorArgs>;
-        try {
-          id = taskId(task);
-          args = locatorArgs(spec);
-        } catch {
-          throw new LocatorError('locator_error');
-        }
-        // Whatever this task had on screen before is stale the moment a new
-        // cell is asked for; the copy goes before the CLI writes the next one.
-        scratch.discard(id);
-        let payload: Record<string, unknown>;
-        try {
-          payload = pathFreePayload(await analysisCall(id, 'open-source-locator', ['--spec', JSON.stringify(args)]));
-        } catch (error) {
-          if (error instanceof FoundryRefusal) throw new LocatorError('locator_forbidden');
-          throw new LocatorError('locator_unavailable');
-        }
-        if (String(payload.status ?? '') !== 'ok') return payload;
-        const locator = (payload.locator ?? {}) as Record<string, unknown>;
-        const preview = (payload.preview ?? {}) as Record<string, unknown>;
-        const available = Boolean(preview.available ?? locator.preview_available);
-        const kind = String(locator.kind ?? '');
-        if (!available) return payload;
-        if (kind === 'pdf') return { ...payload, viewer: 'pdf' };
-        if (kind !== 'xlsx' && kind !== 'csv') return { ...payload, viewer: 'snapshot' };
-        let fence: ReturnType<typeof previewFence>;
-        try {
-          const file = await sourceLocatorPreviewFile({ ...binding, task: id }, args as Record<string, unknown>);
-          fence = previewFence(file, String(locator.source_hash ?? ''), taskRoot(binding.varRoot, id));
-        } catch (error) {
-          if (error instanceof FoundryRefusal) throw new LocatorError('locator_forbidden');
-          throw new LocatorError('preview_unavailable');
-        }
-        scratch.fence(id, fence.allowedRoot);
-        let opened: { task: string; sha256: string };
-        try {
-          opened = await panes.preview.open(window, {
-            task: id,
-            sha256: String(locator.source_hash ?? ''),
-            file: fence.file,
-            allowedRoot: fence.allowedRoot,
-            label: String(locator.excel_range || locator.sheet || '授权预览'),
-            highlight: locatorHighlight(locator),
-          });
-        } catch {
-          scratch.discard(id);
-          throw new LocatorError('preview_unavailable');
-        }
-        return {
-          ...payload,
-          viewer: 'univer',
-          task: opened.task,
-          sha256: opened.sha256,
-        };
-      });
-      if (outcome.ok) return outcome;
-      // Only a code crosses here. `answer` already turned a `LocatorError`
-      // into its own name; anything else was thrown past the mapping above.
-      const code = LOCATOR_CODES.has(outcome.message) ? outcome.message : 'locator_error';
-      return { ok: false, refused: code === 'locator_forbidden', message: code };
-    },
-  );
-
-  /**
-   * Open one archived workbook read-only in the Univer viewer.
-   *
-   * The renderer names a task and a digest, exactly as it does to read a brief.
-   * The path comes back from the CLI, never from the wire, and the gateway is
-   * fenced to that path's own directory -- the task's artifacts -- for as long
-   * as the preview is up. That directory is chosen here and not by the host so
-   * the rule is next to the only call that can widen it.
-   */
-  ipcMain.handle(
-    CHANNELS.previewOpen,
-    (_event, task: unknown, sha: unknown, ext: unknown) =>
-      answer(async () => {
-        const window = panes.window();
-        if (!window) throw new FoundryFailure('no window to show the preview in', null);
-        const id = taskId(task);
-        const digest = String(sha ?? '');
-        const [file, detail] = await Promise.all([
-          deliverablePath({ ...binding, task: id }, digest, String(ext ?? '')),
-          showTask({ ...binding, task: id }),
-        ]);
-        return panes.preview.open(window, {
-          task: id,
-          sha256: digest,
-          file,
-          allowedRoot: path.dirname(file),
-          // The tab the operator reads: the task and the version, not the
-          // sixty-four hex characters the worker would name it after.
-          label: `${detail.task.title} · ${digest.slice(0, 12)}`,
-        });
-      }),
-  );
-
-  ipcMain.handle(CHANNELS.previewClose, () =>
-    answer(async () => {
-      const window = panes.window();
-      if (window) panes.preview.close(window);
-      // The gateway is down; the scratch copy it was fenced to goes with it.
-      scratch.discardAll();
-      return { stopped: true };
-    }),
-  );
-
-  ipcMain.handle(CHANNELS.previewStatus, () =>
-    answer(async () => ({ running: panes.preview.running() })),
-  );
-
-  /**
    * Which screen is on top.
    *
    * Both embedded pages are native views in window coordinates, so React
@@ -1158,7 +1088,6 @@ export function registerIpc(
       if (window) {
         panes.host.place(window, name === 'workbench');
         panes.formulator.place(window, name === 'formulator');
-        panes.preview.place(window, name === 'preview');
       }
       return { screen: name };
     }),

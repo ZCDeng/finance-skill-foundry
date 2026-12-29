@@ -87,11 +87,11 @@ const api = {
   formulatorStatus: () => ipcRenderer.invoke('formulator:status'),
   sourceLocatorOpen: (task: string, spec: unknown) =>
     ipcRenderer.invoke('source-locator:open', task, spec),
-  previewOpen: (task: string, sha: string, ext: string) =>
-    ipcRenderer.invoke('preview:open', task, sha, ext),
-
+  previewOpen: (task: string, sha: string, ext: string, source?: unknown) =>
+    ipcRenderer.invoke('preview:open', task, sha, ext, source),
+  previewPage: (task: string, sha: string, request: unknown) =>
+    ipcRenderer.invoke('preview:page', task, sha, request),
   previewClose: () => ipcRenderer.invoke('preview:close'),
-  previewStatus: () => ipcRenderer.invoke('preview:status'),
   harnessLayout: (layout: unknown) => ipcRenderer.invoke('harness:layout', layout),
   paneVisible: (screen: string) => ipcRenderer.invoke('pane:visible', screen),
   /**
