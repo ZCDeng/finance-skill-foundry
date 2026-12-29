@@ -30,7 +30,10 @@ class PublicReply:
             result = {"type": "result", "index": index, "state": str(item.state)}
             presented = item.metadata.get("presented") or {}
             if isinstance(presented, dict) and isinstance(presented.get("cards"), list):
-                result["cards"] = presented["cards"]
+                # Chart coordinates are browser numbers. Keep the ledger, model
+                # projection and exact display strings untouched.
+                from foundry.model_result import _dump
+                result["cards"] = json.loads(_dump(presented["cards"]))
             if item.metadata.get("filed"):
                 result["filed"] = [{k: row[k] for k in ("sha256", "ext", "seq") if k in row}
                                    for row in item.metadata["filed"] if isinstance(row, dict)]

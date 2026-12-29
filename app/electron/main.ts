@@ -1,25 +1,12 @@
-import { app, BrowserWindow, nativeTheme, session } from 'electron';
+import { app, BrowserWindow, nativeTheme, session, safeStorage } from 'electron';
 import { existsSync, mkdirSync, renameSync } from 'node:fs';
 import * as path from 'node:path';
 
 import { applyCsp, ownDocument } from './csp.js';
 import { FormulatorHost } from './formulator.js';
-import { HarnessHost } from './harness/host.js';
-import {
-  HARNESS_ENTRY,
-  companionEnv,
-  entryPath,
-  availableMethodSkillDir,
-  harnessRoot,
-  methodSkillDir,
-  formulatorBin as packedFormulatorBin,
-  foundryBin as packedFoundryBin,
-  pluginDir,
-  stagedBundleDir,
-  type Layout,
-} from './harness/resources.js';
-import { FENCE_REASON, installFence } from './harness/fence.js';
-import { type Wiring, type WiringStep, installPlugin, installPresets } from './harness/wiring.js';
+import { AgentHost } from './agent/host.js';
+import { providerStore } from './credentials.js';
+import { formulatorBin as packedFormulatorBin, foundryBin as packedFoundryBin, type Layout } from './harness/resources.js';
 import { CHANNELS } from './ipc/contract.js';
 import { registerIpc } from './ipc/register.js';
 import { type Appearance, readAppearance } from './appearance.js';
@@ -113,36 +100,6 @@ function layout(): Layout {
   };
 }
 
-/**
- * Which `foundry` this run uses.
- *
- * An explicit `FOUNDRY_BIN` first, then the one this app carries, then whatever
- * is on PATH. The last is not a fallback anyone should rely on -- it is what
- * keeps a checkout usable before `npm run foundry` has ever been run. A packaged
- * app never takes it: see `nameFormulator`.
- */
-function foundryBin(here: Layout): string {
-  if (process.env.FOUNDRY_BIN) return process.env.FOUNDRY_BIN;
-  const packed = packedFoundryBin(here);
-  return here.packaged || existsSync(packed) ? packed : 'foundry';
-}
-
-/**
- * Tell this process where the `foundry` it carries is.
- *
- * The same shape as `nameFormulator`, and for the same reason: the binary was
- * being resolved at three call sites and handed to two of them. The harness
- * child got it through `boot.ts` and `install-presets` got it as an argument,
- * while the store binding this window reads through got a `varRoot` and nothing
- * else -- so `runFoundry` fell through to its last resort and exec'd a bare
- * `foundry` off PATH. On a packaged machine there is no such program, and every
- * screen in the window rendered `spawn foundry ENOENT`: no task list, therefore
- * no task, therefore no session, therefore a harness view that was attached and
- * running and never once given a rectangle.
- *
- * Naming it on the process rather than threading it through `Binding` keeps the
- * resolution in one place and means a call site added later cannot forget it.
- */
 function nameFoundry(here: Layout): void {
   if (process.env.FOUNDRY_BIN) return;
   const packed = packedFoundryBin(here);
@@ -150,21 +107,8 @@ function nameFoundry(here: Layout): void {
   if (here.packaged && !existsSync(packed)) console.error(`[foundry] this app carries no foundry at ${packed}`);
 }
 
-/** The bundle's package name, which is also its directory inside a node_modules. */
-const BUNDLE_NAME = 'finance-skill-foundry-dsh';
-
-/**
- * How the wiring went, for the screen rather than the console.
- *
- * It used to be a `console.error` and nothing else, so a run that could not
- * install the period tools opened a window that looked fine and then failed
- * somewhere unrelated -- the harness's own dialog reporting that it could not
- * save an acknowledgement, which names nothing that is wrong.
- */
-let wiring: Wiring = { state: 'pending' };
-
 let mainWindow: BrowserWindow | null = null;
-let harness: HarnessHost | null = null;
+let harness: AgentHost | null = null;
 let formulator: FormulatorHost | null = null;
 /** Which screen is on top. The renderer is the only source. */
 let onTop = '';
@@ -203,7 +147,6 @@ function createWindow(): void {
   mainWindow.on('resize', () => {
     const window = mainWindow;
     if (!window) return;
-    harness?.place(window, onTop === 'workbench');
     formulator?.place(window, onTop === 'formulator');
   });
 
@@ -263,110 +206,19 @@ void app.whenReady().then(() => {
   const here = layout();
   nameFoundry(here);
   nameFormulator(here);
-  const override = process.env.FOUNDRY_DSH_INSTALL;
-  const entry = override ? path.join(override, HARNESS_ENTRY) : entryPath(here);
-  const bundle = override
-    ? path.join(override, 'node_modules', BUNDLE_NAME)
-    : stagedBundleDir(here, BUNDLE_NAME);
-  if (existsSync(entry)) {
-    const home = path.join(app.getPath('userData'), 'harness');
-    const bundledSkillDir = availableMethodSkillDir(here);
-    if (!bundledSkillDir) {
-      console.warn(`[harness] bundled method skills unavailable at ${methodSkillDir(here)}`);
-    }
-    const host = new HarnessHost({
-      entry,
-      root: override ?? harnessRoot(here),
-      home,
-      varRoot: varRoot(),
-      foundryBin: foundryBin(here),
-      // `nameFormulator` has already run, so this is the packed one unless the
-      // operator named their own.
-      formulatorBin: process.env.FOUNDRY_FORMULATOR_BIN,
-      bundledSkillDir: bundledSkillDir ?? undefined,
-      companionEnv: companionEnv(here),
-      figureFonts: async () => (await import('./reports/host.js')).figureFontData(),
-      onCardAction: (action) => {
-        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(CHANNELS.harnessCardAction, action);
-      },
-      onExit: () => {
-        console.warn('[harness] runtime exited unexpectedly');
-        if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(CHANNELS.harnessExited);
-      },
-    });
-    harness = host;
-    /*
-     * The fence goes up before the page is ever loaded.
-     *
-     * Installed on the default session, which is the one both embedded views
-     * use. It is keyed on the harness's own origin, so Formulator's loopback
-     * server and this app's own `file://` documents fall through untouched.
-     */
-    installFence(session.defaultSession, {
-      origin: () => host.origin(),
-      onRefused: (method) => {
-        console.warn(`[fence] refused ${method} from the embedded page`);
-        mainWindow?.webContents.send(CHANNELS.harnessRefused, FENCE_REASON[method]);
-      },
-    });
-    const pane = new FormulatorHost();
-    formulator = pane;
-    ipc = registerIpc(
-      { varRoot: varRoot() },
-      {
-        host,
-        formulator: pane,
-        wiring: () => wiring,
-        ready: async () => {
-          await ready;
-          if (wiring.state !== 'ready') throw new Error(wiring.state === 'failed' ? wiring.message : '对话服务尚未就绪');
-        },
-        window: () => mainWindow,
-        remember: (screen) => {
-          onTop = screen;
-        },
-        userData: () => app.getPath('userData'),
-      },
-      appearance,
-    );
-    // Wiring first, then the view. The order is load-bearing: the runtime reads
-    // its profile once at boot, so a plugin installed after the child has
-    // started is a plugin that composition does not have. Attaching is what
-    // starts the child, so it waits.
-    const ready = (async () => {
-      // Named per step, because which one stopped decides what is missing: the
-      // period tools, the fence presets, or the page itself.
-      let step: WiringStep = 'plugin';
-      try {
-        await installPlugin({
-          entry,
-          home,
-          pluginDir: pluginDir(here),
-          stagedBundle: bundle,
-          harnessRoot: override ?? harnessRoot(here),
-        });
-        step = 'presets';
-        await installPresets({ foundryBin: foundryBin(here), home, varRoot: varRoot() });
-        step = 'attach';
-        // Before the page is loaded. A write that lands after the first paint is
-        // a dialog the operator has already read, or a picker that has already
-        // drawn the wrong default.
-        await host.dismissDeveloperNotice();
-        await host.makePeriodTheDefault();
-        const window = mainWindow;
-        if (window) await host.attach(window);
-        wiring = { state: 'ready' };
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        wiring = { state: 'failed', step, message };
-        // Kept as well as surfaced: the screen gets one sentence, and a
-        // stack-carrying message still belongs where it can be read in full.
-        console.error(`[harness] wiring failed at ${step}:`, message);
-      }
-    })();
-  } else {
-    ipc = registerIpc({ varRoot: varRoot() }, undefined, appearance);
-  }
+  const userData = app.getPath('userData');
+  const host = new AgentHost({
+    varRoot: varRoot(), userData, providers: providerStore(userData, safeStorage),
+    publish: (id, event) => mainWindow?.webContents.send(CHANNELS.agentEvent, id, event),
+    onExit: () => mainWindow?.webContents.send(CHANNELS.harnessExited),
+  });
+  harness = host;
+  formulator = new FormulatorHost();
+  ipc = registerIpc({varRoot: varRoot()}, {
+    host, formulator, wiring: () => ({state: 'ready'}),
+    window: () => mainWindow, remember: screen => { onTop = screen; },
+    userData: () => userData,
+  }, appearance);
   createWindow();
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();

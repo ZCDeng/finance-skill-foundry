@@ -4,7 +4,8 @@ import './styles/base.css';
 
 import { Shell, type Screen } from './components/Shell.js';
 import { FoundryCommandPalette } from './components/FoundryCommandPalette.js';
-import { Workspace, type WorkspaceRect } from './components/Workspace.js';
+import { ConversationPane } from './views/conversation/ConversationPane.js';
+import { Workspace } from './components/Workspace.js';
 import { SampleBanner } from './components/SampleBanner.js';
 import {
   type AnalysisDraftRow,
@@ -174,7 +175,6 @@ export function App() {
   }, [settingsAvailable]);
   const [conversationFocus, setConversationFocus] = useState(0);
   const [conversationProblem, setConversationProblem] = useState<string | null>(null);
-  const [nativeRect, setNativeRect] = useState<WorkspaceRect | null>(null);
   const [sections, setSections] = useState<Record<string, AnalysisSection>>({});
   const analysisSection = sections[current ?? ''] ?? 'results';
   const [draftRequest, setDraftRequest] = useState({ count: 0, taskId: '', draftId: '' });
@@ -209,12 +209,7 @@ export function App() {
   const tasksRef = useRef(tasks);
   tasksRef.current = tasks;
   const conversationQueue = useRef<Promise<unknown>>(Promise.resolve());
-  const layoutRevision = useRef(0);
   const inWorkspace = screen === 'analysis' || screen === 'workbench';
-  const onWorkspaceLayout = useCallback((next: WorkspaceRect | null) => {
-    setNativeRect((held) => JSON.stringify(held) === JSON.stringify(next) ? held : next);
-  }, []);
-
   const ownsPreviewTarget = useCallback((taskId: string, sha: string) => {
     if (screenRef.current === 'tasks') return openRef.current === taskId;
     if (screenRef.current === 'deliverables') {
@@ -366,22 +361,6 @@ export function App() {
     };
   }, [api, inWorkspace, take]);
 
-  /*
-   * What the fence stopped, said in this window rather than in the page.
-   *
-   * A cancelled request surfaces inside the runtime's own UI as a call that did
-   * not arrive, which names nothing an operator can act on. Subscribed once for
-   * the life of the window and on every screen: the page keeps running when the
-   * operator is on 任务, and a refusal that arrived while they were there would
-   * otherwise be lost.
-   */
-  useEffect(() => {
-    if (!api?.onHarnessRefused) return;
-    return api.onHarnessRefused((reason) => {
-      setConversationProblem(reason);
-    });
-  }, [api]);
-
   // A runtime that dies keeps its last page in the pane; say so and offer 重新连接, which starts a new one.
   useEffect(() => {
     if (!api?.onHarnessExited) return;
@@ -409,30 +388,17 @@ export function App() {
   const ready = status?.wiring.state === 'ready';
   const failed = status?.wiring.state === 'failed';
 
-  // Hide before geometry changes, then reveal only the current, correctly bound session.
   useEffect(() => {
-    let live = true;
-    const revision = ++layoutRevision.current;
-    const show = async () => {
-      if (preview) {
-        await api?.paneVisible?.('');
-        return;
-      }
-      if (inWorkspace) {
-        if (!nativeRect || !ready || guide || conversationProblem || opening || session?.taskId !== current) {
-          await api?.paneVisible?.(''); return;
-        }
-        const layout = await api?.harnessLayout?.({ ...nativeRect, revision });
-        if (!live) return;
-        if (layout && !layout.ok) { setConversationProblem(layout.message); return; }
-        await api?.paneVisible?.('workbench');
-      } else {
-        await api?.paneVisible?.(!problem && screen === 'formulator' && formulator ? 'formulator' : '');
-      }
+    const visible = screen === 'formulator' && formulator && !problem && !preview;
+    const show = (covered = false) => {
+      void api?.paneVisible?.(visible && !covered ? 'formulator' : '');
     };
-    void show().catch((error: unknown) => { if (live) setConversationProblem(error instanceof Error ? error.message : '对话布局暂未就绪，请重试。'); });
-    return () => { live = false; };
-  }, [api, inWorkspace, nativeRect, ready, guide, conversationProblem, opening, session, current, screen, problem, formulator, preview]);
+    show();
+    if (!visible) return;
+    const cover = (event: Event) => show((event as CustomEvent).detail?.open === true);
+    window.addEventListener('foundry:workspace-native-cover', cover);
+    return () => window.removeEventListener('foundry:workspace-native-cover', cover);
+  }, [api, screen, formulator, problem, preview]);
 
   const closePreview = useCallback(() => {
     const request = ++previewRequest.current;
@@ -785,7 +751,9 @@ export function App() {
       setSession(null);
       let connected = false;
       try {
-        const result = await api.harnessOpen!('analysis', target, {
+        const result = question === undefined && draftId === undefined && !options?.submit && api.agentResume
+          ? await api.agentResume(target)
+          : await api.harnessOpen!('analysis', target, {
           verbatim: question, draftId, submit: options?.submit, requestId: options?.requestId,
         });
         if (!result.ok) throw new Error(result.message);
@@ -803,23 +771,6 @@ export function App() {
         if (!connected && currentRef.current === target) setConversationProblem(error instanceof Error ? error.message : '对话连接失败，请重试。');
         throw error;
       } finally {
-        // A background seed may have moved the one resident native view. Rebind
-        // the visible task before revealing it, even if current never changed.
-        const visibleTask = currentRef.current;
-        const visibleRow = visibleTask ? tasksRef.current.find((row) => row.id === visibleTask) : undefined;
-        if (visibleTask && visibleTask !== target && (!visibleRow || (visibleRow.lifecycle_status ?? 'active') === 'active')) {
-          try {
-            const restored = await api.harnessOpen!('analysis', visibleTask);
-            if (currentRef.current === visibleTask) {
-              if (restored.ok) {
-                setSession({ ...restored.value, intent: 'analysis', taskId: visibleTask });
-                setConversationProblem(null);
-              } else setConversationProblem(restored.message);
-            }
-          } catch (error) {
-            if (currentRef.current === visibleTask) setConversationProblem(error instanceof Error ? error.message : '对话连接失败，请重试。');
-          }
-        }
         setOpening(false);
       }
     });
@@ -1139,7 +1090,6 @@ export function App() {
           onRestore={api.taskRestore ? (id) => changeTaskLifecycle(id, 'restore') : undefined}
           onPurge={api.taskPurge ? async (id) => { await removeTasks({ purge: id }); } : undefined}
           onEmpty={api.taskEmpty ? (lifecycle, ids) => removeTasks({ empty: lifecycle, ids }) : undefined}
-          onLayout={onWorkspaceLayout}
           banner={bound?.sample ? <SampleBanner task={bound} building={referenceBusy} error={referenceError}
             onRebuild={api.taskSampleReference && !boundReadOnly ? () => void rebuildReferenceTask() : undefined}
             onReference={api.taskSampleReference ? () => void openReferenceTask().catch(() => undefined) : undefined} /> : null}
@@ -1165,7 +1115,23 @@ export function App() {
                 onClick={() => { setConversationProblem(null); void chatAnalysis().catch(() => undefined); }}>重新连接</Button></div>
             : failed ? <div className="workspace-connection"><WiringTrouble status={status} /></div>
             : !ready || opening ? <div className="workspace-connection"><Booting /></div>
-            : session?.taskId !== current ? <div className="workspace-connection"><p>连接这项任务的对话</p><Button variant="outline" onClick={() => void chatAnalysis().catch(() => undefined)}>继续分析</Button></div> : null}>
+            : session?.taskId !== current ? <div className="workspace-connection"><p>连接这项任务的对话</p><Button variant="outline" onClick={() => void chatAnalysis().catch(() => undefined)}>继续分析</Button></div> : session && current ?
+              <ConversationPane onPreview={openSource} key={session.sessionId} sessionId={session.sessionId} taskId={current}
+                onSettings={() => setScreen('settings')}
+                onSource={(locator: Record<string, unknown>) => {
+                  const spec = typeof locator.fact_id === 'string' ? {fact_id: locator.fact_id}
+                    : typeof locator.run_id === 'string' && typeof locator.row === 'number'
+                      ? {run_id: locator.run_id, row: locator.row, column: typeof locator.column === 'string' ? locator.column : undefined} : null;
+                  if (!spec || !api.sourceLocatorOpen) { setProblem('来源定位信息不完整。'); return; }
+                  void api.sourceLocatorOpen(current, spec).then(result => {
+                    if (currentRef.current !== current) return;
+                    if (!result.ok) { setProblem(result.message); return; }
+                    const {task, sha256, page, locator: source} = result.value;
+                    if (task && sha256 && page) openSource({task, sha256, page,
+                      excel_range: typeof source?.excel_range === 'string' ? source.excel_range : undefined});
+                    else setProblem('当前来源没有可预览的工作表。');
+                  });
+                }}/> : null}>
           {problem ? <Refusal message={problem} onDismiss={() => setProblem(null)} /> : null}
           {boundReadOnly ? <Empty><EmptyHeader><EmptyTitle asChild><h2>任务已停用编辑</h2></EmptyTitle><EmptyDescription>这个任务在{boundLifecycle === 'archived' ? '归档' : '回收站'}中。可以查看已生成成果，恢复任务后打开文稿、继续提问或打开数据定位。</EmptyDescription></EmptyHeader><EmptyContent><Button variant="outline" onClick={() => bound ? void changeTaskLifecycle(bound.id, 'restore') : undefined}>恢复任务</Button></EmptyContent></Empty> :
             <Analysis active={inWorkspace} embedded section={analysisSection} onSectionChange={setAnalysisSection}

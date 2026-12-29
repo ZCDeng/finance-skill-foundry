@@ -24,9 +24,10 @@ export interface Provider {
   compat: Record<string, boolean | string | number>;
   hasKey: boolean;
   hasHeaders: boolean;
+  searchUrl?: string;
 }
 export type ProviderInput = Omit<Provider, 'hasKey' | 'hasHeaders'> & {
-  apiKey?: string; headers?: Record<string, string>; defaultModel?: string;
+  apiKey?: string; searchKey?: string; headers?: Record<string, string>; defaultModel?: string;
 };
 export interface Catalogue {
   providers: Provider[];
@@ -80,7 +81,13 @@ function validate(input: ProviderInput, previous?: Stored): Provider {
     if (!ok) throw new Error('兼容设置无效。');
     return [key, value];
   }));
-  return { id: previous?.id ?? (input.id ? string(input.id) : randomUUID()), type, baseUrl,
+  const searchUrl = input.searchUrl ? string(input.searchUrl, 2048) : undefined;
+  if (searchUrl) {
+    const url = new URL(searchUrl);
+    if (url.protocol !== 'https:' || url.username || url.password || url.search || url.hash)
+      throw new Error('搜索服务需要 HTTPS 地址，密钥请单独填写。');
+  }
+  return { searchUrl, id: previous?.id ?? (input.id ? string(input.id) : randomUUID()), type, baseUrl,
     label: string(input.label), authMode: input.authMode, models, compat, hasKey: false, hasHeaders: false };
 }
 
@@ -97,7 +104,7 @@ export class ProviderStore {
     this.path = join(folder, 'providers.json');
   }
 
-  private open(row: Stored): {apiKey?: string; headers?: Record<string, string>} {
+  private open(row: Stored): {apiKey?: string; searchKey?: string; headers?: Record<string, string>} {
     if (!row.sealed) return {};
     return JSON.parse(this.vault.decryptString(Buffer.from(row.sealed, 'base64')));
   }
@@ -108,7 +115,10 @@ export class ProviderStore {
     const old = previous && previous.baseUrl === row.baseUrl && previous.type === row.type
       ? this.open(previous) : {};
     const apiKey = row.authMode === 'api_key' ? input.apiKey ?? old.apiKey : undefined;
+    const searchKey = row.searchUrl ? input.searchKey || (previous?.searchUrl === row.searchUrl ? old.searchKey : undefined) : undefined;
+    if (row.searchUrl && !searchKey) throw new Error('请填写搜索服务密钥或清空搜索地址。');
     const headers = input.headers ?? old.headers ?? {};
+    if (typeof headers !== 'object' || Array.isArray(headers)) throw new Error('请求头应为 JSON 对象。');
     for (const [name, value] of Object.entries(headers)) {
       if (!/^[a-zA-Z0-9_-]+$/.test(name) || /^(host|content-length|connection|transfer-encoding)$/i.test(name))
         throw new Error('请求头名称无效。');
@@ -116,9 +126,9 @@ export class ProviderStore {
     }
     row.hasKey = !!apiKey;
     row.hasHeaders = Object.keys(headers).length > 0;
-    if (!row.hasKey && !row.hasHeaders) return row;
+    if (!row.hasKey && !row.hasHeaders && !searchKey) return row;
     if (!this.vault.isEncryptionAvailable()) throw new Error('系统钥匙串不可用，凭证未保存。');
-    const plain = JSON.stringify({ apiKey: apiKey ? string(apiKey, 16384) : undefined, headers });
+    const plain = JSON.stringify({ searchKey: searchKey ? string(searchKey, 8192) : undefined, apiKey: apiKey ? string(apiKey, 16384) : undefined, headers });
     return { ...row, sealed: this.vault.encryptString(plain).toString('base64') };
   }
 
@@ -181,7 +191,7 @@ export class ProviderStore {
     if (!row || !model) throw new Error('请先在设置中选择模型。');
     if (row.authMode === 'api_key' && !row.hasKey) throw new Error('请先填写服务密钥。');
     const {type, baseUrl, authMode, compat} = row;
-    return {providerId:row.id, type, baseUrl, authMode, compat, ...model, ...this.open(row)};
+    return {providerId:row.id, searchUrl: row.searchUrl, type, baseUrl, authMode, compat, ...model, ...this.open(row)};
   }
 }
 

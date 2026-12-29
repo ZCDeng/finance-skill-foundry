@@ -1,4 +1,4 @@
-"""The actual registered client component exposes durable final tool text."""
+"""Run the native renderer's delivery checks against public AgentScope events."""
 import json
 from pathlib import Path
 import subprocess
@@ -7,11 +7,11 @@ import subprocess
 def test_verified_terminal_text_is_visible_outside_closed_tool_details():
     root = Path(__file__).resolve().parents[1]
     result = subprocess.run(
-        ['node', str(root / 'tests/finance_terminal_delivery_view.mjs')],
-        cwd=root, capture_output=True, text=True, timeout=30,
+        ["node", "node_modules/vitest/vitest.mjs", "run", "tests/conversation.test.tsx",
+         "--testNamePattern", "terminal delivery", "--reporter=json"],
+        cwd=root / "app", capture_output=True, text=True, timeout=60,
     )
-    assert result.returncode == 0, result.stderr
+    assert result.returncode == 0, result.stderr + result.stdout
     report = json.loads(result.stdout)
-    assert report == {'passed': True, 'checks': 17, 'provider_calls': 0}
-    assert (root / 'dsh-plugin/client.js').read_bytes() == (
-        root / 'foundry/resources/dsh-plugin/client.js').read_bytes()
+    assert report["numFailedTests"] == 0
+    assert report["numPassedTests"] >= 14

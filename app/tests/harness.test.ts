@@ -288,18 +288,14 @@ describe('the hand-off', () => {
   });
 });
 
-describe('two embedded pages, one rectangle', () => {
-  it('places both from the screen name, so a switch cannot stack them', () => {
-    // Neither page is part of the document, so React unmounting a component
-    // hides nothing. One handler decides which rectangle is real, and it places
-    // both -- a handler that only showed the incoming one would leave the
-    // outgoing page on top of it.
+describe('Formulator native view', () => {
+  it('places only Formulator as a native view', () => {
     const register = readFileSync(
       fileURLToPath(new URL('../electron/ipc/register.ts', import.meta.url)),
       'utf8',
     );
     const block = register.slice(register.indexOf('CHANNELS.paneVisible'));
-    expect(block).toContain("panes.host.place(window, name === 'workbench')");
+    expect(block).not.toContain("panes.host.place(");
     expect(block).toContain("panes.formulator.place(window, name === 'formulator')");
   });
 });
@@ -323,17 +319,14 @@ describe('wiring failures reach the screen', () => {
     const register = read('../electron/ipc/register.ts');
     const handler = register.slice(register.indexOf('CHANNELS.harnessStatus'));
     const body = handler.slice(0, handler.indexOf('ipcMain.handle', 1));
-    expect(body).toContain('harness.host.origin()');
+    expect(body).toContain('origin: null');
     expect(body).not.toContain('host.start()');
   });
 
-  it('carries the step out of the catch rather than only logging it', () => {
+  it('notifies the renderer if an established agent connection exits', () => {
     const main = read('../electron/main.ts');
-    const block = main.slice(main.indexOf('let step: WiringStep'), main.indexOf('createWindow();'));
-    expect(block).toContain("wiring = { state: 'failed', step, message }");
-    // Kept as well as surfaced: one sentence on screen, the full message where
-    // it can be read.
-    expect(block).toContain('console.error');
+    expect(main).toContain('CHANNELS.harnessExited');
+    expect(read('../electron/agent/host.ts')).toContain('if (ready) this.options.onExit()');
   });
 
   it('draws the runtime own message under the consequence, not instead of it', () => {
@@ -423,20 +416,11 @@ describe('the runtime own developer notice', () => {
     expect(readNotice(root)).toBeNull();
   });
 
-  it('answers it before the page is loaded, not after', () => {
-    // A write that lands after the first paint is a dialog the operator has
-    // already read.
-    //
-    // Presence asserted before order: `indexOf` returns -1 for a call that is
-    // not there at all, and -1 is less than every real index, so an
-    // order-only assertion passes most loudly when the line has been deleted.
+  it('opens a native conversation without injecting a developer notice', () => {
     const main = read('../electron/main.ts');
-    const block = main.slice(main.indexOf("step = 'attach'"), main.indexOf('createWindow();'));
-    const answered = block.indexOf('dismissDeveloperNotice()');
-    const attached = block.indexOf('host.attach(window)');
-    expect(answered).toBeGreaterThan(-1);
-    expect(attached).toBeGreaterThan(-1);
-    expect(answered).toBeLessThan(attached);
+    expect(main).toContain('new AgentHost(');
+    expect(main).not.toContain('host.attach(');
+    expect(main).not.toContain('dismissDeveloperNotice()');
   });
 
   it('never fails the start over it', () => {

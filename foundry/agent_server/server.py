@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+from functools import partial
 import json
 import os
 from pathlib import Path
@@ -26,7 +27,34 @@ def provider_identity(config) -> str:
     return f"{config.get('providerId') or ''}:{config.get('type') or ''}:{base}"
 
 
-def build_agent(root, session, seat, workspace, config, steering, state, slots=None):
+def search_client(config):
+    """Search is opt-in. Never forward the chat credential, files or history."""
+    from urllib.parse import urlsplit
+
+    url, key = config.get("searchUrl"), config.get("searchKey")
+    if not url or not key:
+        return None
+    parts = urlsplit(url)
+    if parts.scheme != "https" or not parts.hostname or parts.username or parts.query or parts.fragment:
+        raise ValueError("Invalid search URL")
+
+    async def search(queries):
+        import httpx
+        async with httpx.AsyncClient(follow_redirects=False, timeout=10, trust_env=False) as client:
+            async with client.stream("POST", url, headers={"Authorization": f"Bearer {key}"},
+                                     json={"queries": queries}) as result:
+                result.raise_for_status()
+                raw = bytearray()
+                async for chunk in result.aiter_bytes():
+                    if len(raw) + len(chunk) > 48_000:
+                        raise ValueError("Search response too large")
+                    raw.extend(chunk)
+                return json.loads(raw)
+
+    return search
+
+
+def build_agent(root, session, seat, workspace, config, steering, state, slots=None, publish=None):
     from foundry.tool_contracts import tools_for_seat
     from .agent import create_agent
     from .dispatcher import build_tools
@@ -41,9 +69,9 @@ def build_agent(root, session, seat, workspace, config, steering, state, slots=N
         return model
 
     mode = roster_mode(seat, config["contextWindow"])
-    delegate = agent_delegate(var_root=root, model_factory=make_model)
+    delegate = agent_delegate(var_root=root, model_factory=make_model, publish=publish)
     tools = build_tools(var_root=root, session_id=session, seat=seat, workspace=workspace,
-                        delegate=slots.wrap(delegate) if slots else delegate)
+                        delegate=slots.wrap(delegate) if slots else delegate, search=search_client(config))
     pages = None
     roster = list(tools)
     if mode == "grouped":
@@ -80,6 +108,24 @@ def register(root, data):
     return {"sessionId": sid, "seat": SEATS[data["role"]]}
 
 
+def resume_analysis(root, task_id, active):
+    """Resolve the latest root only. Never widen child or in-flight snapshots."""
+    from foundry.analysis import AnalysisStore
+    task = TaskStore(root).get(task_id)
+    if task.lifecycle_status() != "active":
+        raise FoundryError("Inactive task")
+    row = next((row for row in reversed(task.sessions()) if row["role"] == "analysis"
+                and not row.get("parent_session_id")), None)
+    if row is None:
+        return register(root, {"taskId": task.id, "role": "analysis"})
+    sid = row["session_id"]
+    if sid not in active:
+        visible = [item["id"] for item in AnalysisStore(task).published_datasets()]
+        if set(visible) != set(row.get("snapshot_ids", [])):
+            task.update_session_context(sid, snapshot_ids=visible)
+    return {"sessionId": sid, "seat": "analysis"}
+
+
 def load_session(root, sid):
     ctx = resolve_context(root, session_id=sid)
     row = next(row for row in ctx.task.sessions() if row["session_id"] == sid)
@@ -101,11 +147,62 @@ def text_input(data):
     return text
 
 
+def _next_turn_index(events) -> int:
+    turns = 0
+    open_turn = False
+    for event in events:
+        kind = event.get("type")
+        if kind in ("start", "end", "child"):
+            continue
+        if not open_turn or kind in ("user", "answer"):
+            turns += 1
+            open_turn = True
+    return turns
+
+
 class Conversations:
     def __init__(self, root):
         self.root = root
         self.active = {}
         self.endpoints = {}
+        self.listeners = set()
+        self.opening = asyncio.Lock()
+
+    async def children(self, request):
+        response = web.StreamResponse(headers={"Content-Type": "text/event-stream",
+                                               "Cache-Control": "no-store"})
+        await response.prepare(request)
+        queue = asyncio.Queue(maxsize=256)
+        self.listeners.add(queue)
+        try:
+            while True:
+                try:
+                    frame = await asyncio.wait_for(queue.get(), timeout=15)
+                except asyncio.TimeoutError:
+                    frame = b": keepalive\n\n"
+                await response.write(frame)
+        except ConnectionResetError:
+            return response
+        finally:
+            self.listeners.discard(queue)
+
+    async def publish(self, child, event, *, turn=None):
+        record = {"type": "child", "sessionId": child.session_id, "event": event}
+        if turn is not None:
+            record["turn"] = turn
+        parent = child.parent_session_id
+        frame = encode_event({"parent": parent, "record": record})
+        for queue in self.listeners:
+            if queue.full():
+                queue.get_nowait()
+            queue.put_nowait(frame)
+        def append():
+            ctx = resolve_context(self.root, session_id=parent)
+            directory = ctx.task.root / "conversations"
+            if directory.is_dir() and not directory.is_symlink():
+                with (directory / f"{parent}.children").open("a", encoding="utf-8") as stream:
+                    stream.write(json.dumps(record, ensure_ascii=False) + "\n")
+        await asyncio.to_thread(append)
 
     async def limits(self, config):
         from .endpoint_preflight import Endpoint, preflight, COMPATIBLE
@@ -132,9 +229,22 @@ class Conversations:
     async def create(self, request):
         return web.json_response(await asyncio.to_thread(register, self.root, await request.json()))
 
+    async def resume(self, request):
+        task = (await request.json())["taskId"]
+        async with self.opening:
+            result = await asyncio.to_thread(resume_analysis, self.root, task, set(self.active))
+        return web.json_response(result)
+
     async def history(self, request):
         sid = request.match_info["sid"]
-        ctx, seat, _, saved = await asyncio.to_thread(load_session, self.root, sid)
+        ctx, seat, path, saved = await asyncio.to_thread(load_session, self.root, sid)
+        children = path.with_suffix(".children")
+        if children.is_file():
+            for line in (await asyncio.to_thread(children.read_text)).splitlines():
+                try:
+                    saved["events"].append(json.loads(line))
+                except json.JSONDecodeError:
+                    continue
         from foundry.tool_contracts import finance_shortcuts
         return web.json_response({"sessionId": sid, "seat": seat, "taskId": ctx.task_id,
                                   "shortcuts": finance_shortcuts(),
@@ -221,8 +331,9 @@ class Conversations:
             if slots:
                 await slots.enter()
                 acquired = slots
+            publish = partial(self.publish, turn=_next_turn_index(saved["events"]))
             agent = await asyncio.to_thread(build_agent, self.root, ctx.session_id, seat,
-                                            workspace_for(self.root, ctx.task_id), config, steering, state, slots)
+                                            workspace_for(self.root, ctx.task_id), config, steering, state, slots, publish)
             agent.state.session_id = ctx.session_id
             if saved["pending"]:
                 trigger = answer_input(saved["pending"], data["answers"])
@@ -286,8 +397,10 @@ def create_app(root: Path, token: str):
     sessions = Conversations(root.resolve())
     base = "/api/sessions/{sid:[a-zA-Z0-9_-]+}"
     app.add_routes([web.get("/api/health", health),
+                    web.get("/api/children", sessions.children),
                     web.post("/api/preflight", probe),
                     web.post("/api/sessions", sessions.create),
+                    web.post("/api/resume", sessions.resume),
                     web.get(base, sessions.history),
                     web.post(base + "/{action:turn|answer}", sessions.turn),
                     web.post(base + "/{action:steer|stop}", sessions.control)])

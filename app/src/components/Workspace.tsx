@@ -66,7 +66,7 @@ interface Props {
   onPurge?(id: string): Promise<void>;
   /** 已归档: every one to the trash. 回收站: every one deleted for good. Answers how many went. */
   onEmpty?(lifecycle: 'archived' | 'trashed', ids: string[]): Promise<number>;
-  onLayout(rect: WorkspaceRect | null): void;
+  onLayout?(rect: WorkspaceRect | null): void;
   conversation: ReactNode;
   /** What an example task is, under the header; nothing for a real task. */
   banner?: ReactNode;
@@ -80,7 +80,6 @@ interface Notice { text: string; undo?: { id: string; to: 'active' | 'archived' 
 type Confirm = { kind: 'purge'; id: string; title: string } | { kind: 'empty'; lifecycle: 'archived' | 'trashed'; count: number; ids: string[] };
 const mediaMatches = (query: string) => typeof window.matchMedia === 'function' && window.matchMedia(query).matches;
 
-/** The native conversation gets a measured slot, independent of sidebar or zoom assumptions. */
 const lifecycleLabels: Record<TaskLifecycleFilter, string> = {
   active: '进行中',
   archived: '已归档',
@@ -88,7 +87,7 @@ const lifecycleLabels: Record<TaskLifecycleFilter, string> = {
   all: '全部',
 };
 
-export function Workspace({ active, focusConversationRequest = 0, task, tasks, lifecycleView, onLifecycleView, onPick, onNew, onMethods, onData, onHistory, onRename, onArchive, onTrash, onRestore, onPurge, onEmpty, onLayout, conversation, banner, guiding = false, children }: Props) {
+export function Workspace({ active, focusConversationRequest = 0, task, tasks, lifecycleView, onLifecycleView, onPick, onNew, onMethods, onData, onHistory, onRename, onArchive, onTrash, onRestore, onPurge, onEmpty, conversation, banner, guiding = false, children }: Props) {
   const [sidebar, setSidebar] = useState(() => mediaMatches('(min-width: 1360px)'));
   const [wide, setWide] = useState(() => mediaMatches('(min-width: 1360px)'));
   const [narrow, setNarrow] = useState(() => mediaMatches('(max-width: 1100px)'));
@@ -98,7 +97,6 @@ export function Workspace({ active, focusConversationRequest = 0, task, tasks, l
   const setFocus = (value: Focus) => setFocusByTask((held) => ({ ...held, [task?.id ?? '']: value }));
   const [chatWidth, setChatWidth] = useState(420);
   const [toolsOpen, setToolsOpen] = useState(false);
-  const [nativeCovered, setNativeCovered] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [title, setTitle] = useState('');
@@ -115,7 +113,6 @@ export function Workspace({ active, focusConversationRequest = 0, task, tasks, l
   useEffect(() => setNotice(null), [lifecycleView]);
   const renamedTask = useRef(task?.id);
   renamedTask.current = task?.id;
-  const slot = useRef<HTMLDivElement>(null);
   const drag = useRef<{ x: number; width: number } | null>(null);
   const sidebarToggle = useRef<HTMLButtonElement>(null);
   const search = useRef<HTMLInputElement>(null);
@@ -163,29 +160,7 @@ export function Workspace({ active, focusConversationRequest = 0, task, tasks, l
     return () => window.removeEventListener('keydown', escape);
   }, [overlay, toolsOpen, confirm, closeSidebar]);
 
-  useEffect(() => {
-    const cover = (event: Event) => setNativeCovered(Boolean((event as CustomEvent<{ open?: boolean }>).detail?.open));
-    window.addEventListener('foundry:workspace-native-cover', cover);
-    return () => window.removeEventListener('foundry:workspace-native-cover', cover);
-  }, []);
 
-  useLayoutEffect(() => {
-    if (!active || !task || effective === 'results' || overlay || toolsOpen || nativeCovered || dragging || confirm) {
-      onLayout(null); return;
-    }
-    let scheduled = 0;
-    const measure = () => {
-      const rect = slot.current?.getBoundingClientRect();
-      onLayout(rect && rect.width > 0 && rect.height > 0
-        ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height } : null);
-    };
-    const resize = () => { cancelAnimationFrame(scheduled); scheduled = requestAnimationFrame(measure); };
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(resize);
-    if (slot.current) observer?.observe(slot.current);
-    window.addEventListener('resize', resize);
-    measure();
-    return () => { observer?.disconnect(); window.removeEventListener('resize', resize); cancelAnimationFrame(scheduled); };
-  }, [active, task?.id, effective, overlay, toolsOpen, nativeCovered, dragging, confirm, sidebar, chatWidth, onLayout]);
 
   const openMethods = () => { setFocus(narrow ? 'results' : 'split'); onMethods(); };
   const pick = (id: string) => { onPick(id); if (!wide) closeSidebar(); setToolsOpen(false); };
@@ -341,20 +316,20 @@ export function Workspace({ active, focusConversationRequest = 0, task, tasks, l
         </header>
         {task ? banner : null}
         <div className="workspace-panes">
-          <section className="workspace-conversation" aria-label={guiding ? '使用指南' : '持续对话'} hidden={!guiding && (!task || effective === 'results')}>
-            <div className="workspace-native" ref={slot} hidden={!active}>{conversation}</div>
-          </section>
+          <section className="workspace-results fnd-hang fnd-scroll-fade" ref={canvas} aria-label="分析成果" hidden={Boolean(task) && effective === 'conversation'}>{children}</section>
           <div className="workspace-divider" role="separator" aria-label="调整对话宽度" aria-orientation="vertical"
             tabIndex={0} aria-valuemin={400} aria-valuemax={640} aria-valuenow={chatWidth} hidden={!task || effective !== 'split'}
             onKeyDown={(event) => {
               if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
-              event.preventDefault(); resized(event.key === 'Home' ? 400 : event.key === 'End' ? 640 : chatWidth + (event.key === 'ArrowRight' ? 20 : -20));
+              event.preventDefault(); resized(event.key === 'Home' ? 400 : event.key === 'End' ? 640 : chatWidth + (event.key === 'ArrowRight' ? -20 : 20));
             }} onDoubleClick={() => resized(420)}
             onPointerDown={(event) => { drag.current = { x: event.clientX, width: chatWidth }; event.currentTarget.setPointerCapture(event.pointerId); setDragging(true); }}
-            onPointerMove={(event) => { if (drag.current) resized(drag.current.width + event.clientX - drag.current.x); }}
+            onPointerMove={(event) => { if (drag.current) resized(drag.current.width - event.clientX + drag.current.x); }}
             onPointerUp={() => { drag.current = null; setDragging(false); }}
             onLostPointerCapture={() => { drag.current = null; setDragging(false); }} />
-          <section className="workspace-results fnd-hang fnd-scroll-fade" ref={canvas} aria-label="分析成果" hidden={Boolean(task) && effective === 'conversation'}>{children}</section>
+          <section className="workspace-conversation" aria-label={guiding ? '使用指南' : '持续对话'} hidden={!guiding && (!task || effective === 'results')}>
+            <div className="workspace-native" hidden={!active}>{conversation}</div>
+          </section>
         </div>
       </section>
       <AlertDialog open={Boolean(confirm)} onOpenChange={(open) => { if (!open && !confirmBusy) setConfirm(null); }}>

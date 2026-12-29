@@ -13,7 +13,7 @@ vi.mock('../electron/foundry.js', async (original) => ({
   // The reads parse JSON through their own helper; route it through the same fake exec.
   runFoundryJson: async (...args: unknown[]) => JSON.parse(await mocks.run(...args)),
 }));
-vi.mock('../electron/harness/workspace.js', () => ({ ensureTaskWorkspace: mocks.workspace }));
+vi.mock('../electron/agent/workspace.js', async (load) => ({ ...await load<typeof import('../electron/agent/workspace.js')>(), ensureTaskWorkspace: mocks.workspace }));
 vi.mock('../electron/reports/host.js', () => ({ ReportHost: class { export = mocks.reportExport; },
   fontData: async () => 'data:font/woff2;base64,AA==', figureFontData: async () => [] }));
 vi.mock('../electron/reports/dashboard-print.js', () => ({ renderSnapshot: mocks.render }));
@@ -274,7 +274,7 @@ describe('analysis IPC task and session binding', () => {
     const result = await invoke(CHANNELS.harnessOpen, 'analysis', task, { verbatim: '利润为什么下降？' });
     expect(result.ok).toBe(true);
     expect(events).toEqual(['task-show', 'create', 'record-session', 'show']);
-    expect(host.open).toHaveBeenCalledWith('analysis', '/workspace/task-a', undefined, true);
+    expect(host.open).toHaveBeenCalledWith('analysis');
     expect(mocks.run).toHaveBeenCalledWith({ varRoot: '/store', task, session: 'session-a', actor: 'manager' }, 'record-session', [
       '--role', 'analysis', '--workspace', '/workspace/task-a', '--verbatim', '利润为什么下降？',
     ]);
@@ -697,17 +697,13 @@ describe('embedded workspace IPC', () => {
     await invoke(CHANNELS.harnessOpen,'analysis',task);
     expect(host.show).toHaveBeenLastCalledWith('existing',undefined,'/workspace/task-a',undefined);
   });
-  it('takes zoom only from the owning renderer and delegates bounded geometry', async () => {
-    const sender = {getZoomFactor:()=>1.25};
-    const window = {webContents:sender};
-    const host = {layout:vi.fn(()=>true)};
-    registerIpc({varRoot:'/store'}, {host,userData:()=>'/user',window:()=>window} as any);
-    const geometry = {x:200,y:100,width:420,height:600,revision:2};
-    const handler = mocks.handlers.get(CHANNELS.harnessLayout)!;
-    expect(await handler({sender},geometry)).toEqual({ok:true,value:{accepted:true}});
-    expect(host.layout).toHaveBeenCalledWith(window,geometry,1.25);
-    expect((await handler({sender:{getZoomFactor:()=>100}},geometry)).ok).toBe(false);
-    expect(host.layout).toHaveBeenCalledOnce();
+  it('routes a native turn through the registered host without exposing a layout channel', async () => {
+    const host = {send:vi.fn().mockResolvedValue({submitted:true})};
+    registerIpc({varRoot:'/store'}, {host,userData:()=>'/user'} as any);
+    expect(mocks.handlers.has('harness:layout')).toBe(false);
+    const input = {text:'核对费用'};
+    expect(await invoke(CHANNELS.agentSend,'session',input)).toEqual({ok:true,value:{submitted:true}});
+    expect(host.send).toHaveBeenCalledWith('session',input);
   });
   it('validates task rename before the domain mutation', async () => {
     registerIpc({varRoot:'/store'});

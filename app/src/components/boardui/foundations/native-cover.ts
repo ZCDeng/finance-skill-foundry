@@ -1,14 +1,6 @@
 import { useEffect } from 'react';
 
-/**
- * Reference-counted cover lock for Electron native WebContentsView panes.
- *
- * The embedded DSH conversation pane renders as an OS-level view above DOM
- * content inside its rect. Any overlay (Modal, AlertDialog, Drawer, CommandPalette,
- * Dropdown, Popover) that can cross the pane calls `useNativeCover(isOpen)` so
- * Workspace hides the native view while at least one cover is active and restores
- * it only when the last cover closes.
- */
+/** Only Formulator still uses a native view above the renderer. */
 let activeCoverCount = 0;
 
 function notifyCover() {

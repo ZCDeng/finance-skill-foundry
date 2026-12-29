@@ -1,4 +1,4 @@
-import { contextBridge, ipcRenderer } from 'electron';
+import { contextBridge, ipcRenderer, webUtils } from 'electron';
 
 /**
  * The bridge.
@@ -97,33 +97,22 @@ const api = {
   previewPage: (task: string, sha: string, request: unknown) =>
     ipcRenderer.invoke('preview:page', task, sha, request),
   previewClose: () => ipcRenderer.invoke('preview:close'),
-  harnessLayout: (layout: unknown) => ipcRenderer.invoke('harness:layout', layout),
-  paneVisible: (screen: string) => ipcRenderer.invoke('pane:visible', screen),
-  /**
-   * A channel main pushes on (see `PUSHED` in reads.test.ts). Returns its own unsubscribe, because a
-   * renderer that re-subscribed on every effect run would stack listeners and
-   * report one refusal several times.
-   */
-  onHarnessRefused: (cb: (reason: string) => void) => {
-    const relay = (_event: unknown, reason: string) => cb(reason);
-    ipcRenderer.on('harness:refused', relay);
-    return () => {
-      ipcRenderer.off('harness:refused', relay);
-    };
+  agentResume: (task: string) => ipcRenderer.invoke('agent:resume', task),
+  agentHistory: (id: string) => ipcRenderer.invoke('agent:history', id),
+  agentSend: (id: string, input: unknown) => ipcRenderer.invoke('agent:send', id, input),
+  agentControl: (id: string, action: string, text?: string) => ipcRenderer.invoke('agent:control', id, action, text),
+  agentAttach: (task: string, files: File[]) => ipcRenderer.invoke('agent:attach', task, files.map(file => webUtils.getPathForFile(file))),
+  onAgentEvent: (cb: (id: string, event: unknown) => void) => {
+    const relay = (_e: unknown, id: string, event: unknown) => cb(id, event);
+    ipcRenderer.on('agent:event', relay);
+    return () => { ipcRenderer.off('agent:event', relay); };
   },
+  paneVisible: (screen: string) => ipcRenderer.invoke('pane:visible', screen),
   onHarnessExited: (cb: () => void) => {
     const relay = () => cb();
     ipcRenderer.on('harness:exited', relay);
     return () => {
       ipcRenderer.off('harness:exited', relay);
-    };
-  },
-  /** A click on a card in the assistant's answer, already checked by the host. */
-  onHarnessCardAction: (cb: (action: unknown) => void) => {
-    const relay = (_event: unknown, action: unknown) => cb(action);
-    ipcRenderer.on('harness:card-action', relay);
-    return () => {
-      ipcRenderer.off('harness:card-action', relay);
     };
   },
 };

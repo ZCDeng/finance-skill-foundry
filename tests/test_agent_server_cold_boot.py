@@ -46,7 +46,7 @@ def test_session_transport(tmp_path, monkeypatch):
                 )],
             )
 
-    monkeypatch.setattr(server, "build_agent", lambda *args: Question(args[-2]))
+    monkeypatch.setattr(server, "build_agent", lambda *args: Question(args[6]))
 
     async def run():
         root = tmp_path / "var"
@@ -197,6 +197,65 @@ def test_single_slot_children_defer_and_two_slots_reserve_the_foreground():
     asyncio.run(run(2))
 
 
+def test_chart_numbers_cross_sse_and_history_without_rounding_ledger():
+    from decimal import Decimal
+    from agentscope.event import ToolResultEndEvent
+    from agentscope.message import ToolResultState
+    from foundry.agent_server.protocol import PublicReply, encode_event
+
+    value = Decimal("12345678901234567890.12345678")
+    cards = [{"kind": "bridge", "bars": [{"value": value, "text": str(value)}]}]
+    result = ToolResultEndEvent(reply_id="r", tool_call_id="c", state=ToolResultState.SUCCESS,
+                                metadata={"presented": {"cards": cards}, "raw_json": "private"})
+    event, = PublicReply().events(result)
+    assert "private" not in json.dumps(event)
+    assert json.loads(encode_event(event)[6:]) == event
+    bar = event["cards"][0]["bars"][0]
+    assert isinstance(bar["value"], float) and bar["text"] == str(value)
+    assert cards[0]["bars"][0]["value"] is value
+
+
+def test_optional_search_only_sends_queries_and_its_own_credential(monkeypatch):
+    import httpx
+    import pytest
+
+    assert server.search_client({}) is None
+    assert server.search_client({"apiKey": "model", "searchUrl": "https://example.invalid"}) is None
+    with pytest.raises(ValueError):
+        server.search_client({"searchUrl": "http://example.invalid", "searchKey": "secret"})
+
+    async def handle(request):
+        assert request.headers["Authorization"] == "Bearer only-search"
+        assert json.loads(request.content) == {"queries": ["行业报告"]}
+        return httpx.Response(200, json={"items": []})
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **kw: client(transport=httpx.MockTransport(handle), **kw))
+    search = server.search_client({"apiKey": "model", "searchUrl": "https://example.invalid",
+                                   "searchKey": "only-search"})
+    assert asyncio.run(search(["行业报告"])) == {"items": []}
+
+
+def test_concurrent_desktop_resume_uses_one_root_and_keeps_child_snapshot(tmp_path):
+    async def run():
+        root = tmp_path.resolve() / 'var'
+        task = TaskStore(root).create(title="分析")
+        async with TestClient(TestServer(server.create_app(root, "test"))) as client:
+            async def resume():
+                r = await client.post('/api/resume', headers={"Authorization": "Bearer test"},
+                                      json={"taskId": task.id})
+                assert r.status == 200
+                return (await r.json())["sessionId"]
+
+            one, two = await asyncio.gather(resume(), resume())
+            assert one == two and len(task.sessions()) == 1
+            task.record_session('child', role='analysis', parent_session_id=one)
+            assert await resume() == one
+            assert task.sessions()[-1]["session_id"] == "child"
+
+    asyncio.run(run())
+
+
 def test_aborted_or_failed_stream_persists_completed_tool_state(tmp_path):
     def sse(delta, finish):
         chunk = {"id": "local", "object": "chat.completion.chunk", "model": "mock",
@@ -332,5 +391,61 @@ def test_limits_reuses_cached_slot_limiter_when_later_discovery_fails(tmp_path, 
         second = await sessions.limits(dict(config))
         third = await sessions.limits(dict(config))
         assert second is first and third is first
+
+    asyncio.run(run())
+
+
+def test_persisted_child_events_record_spawning_parent_turn(tmp_path):
+    async def run():
+        root = tmp_path.resolve() / "var"
+        task = TaskStore(root).create(title="多轮子任务")
+        calls = 0
+
+        def sse(delta, finish):
+            chunk = {"id": "local", "object": "chat.completion.chunk", "model": "mock",
+                     "created": 1, "choices": [{"index": 0, "finish_reason": finish, "delta": delta}]}
+            return web.Response(text=f"data: {json.dumps(chunk)}\n\ndata: [DONE]\n\n",
+                                content_type="text/event-stream")
+
+        async def model(request):
+            nonlocal calls
+            calls += 1
+            body = await request.json()
+            last = body["messages"][-1]
+            if calls == 1:
+                return sse({"role": "assistant", "tool_calls": [{
+                    "index": 0, "id": "call_delegate", "type": "function",
+                    "function": {"name": "analysis-delegate", "arguments": json.dumps({
+                        "mode": "spawn", "label": "核对", "prompt": "查子项",
+                    })},
+                }]}, "tool_calls")
+            if last.get("content") == "查子项":
+                return sse({"role": "assistant", "content": "第一轮子任务结果"}, "stop")
+            return sse({"role": "assistant", "content": f"答复-{calls}"}, "stop")
+
+        llm_app = web.Application()
+        llm_app.router.add_post("/v1/chat/completions", model)
+        headers = {"Authorization": "Bearer test"}
+        async with TestServer(llm_app) as llm, TestClient(TestServer(server.create_app(root, "test"))) as client:
+            info = await (await client.post("/api/sessions", headers=headers,
+                          json={"taskId": task.id, "role": "analysis"})).json()
+            sid = info["sessionId"]
+            base = f"/api/sessions/{sid}"
+            config = {"baseUrl": str(llm.make_url("/v1")), "modelId": "mock",
+                      "type": "openai_compatible", "authMode": "none", "contextWindow": 65536}
+            await (await client.post(base + "/turn", headers=headers,
+                                     json={"model": config, "text": "第一轮"})).text()
+            for _ in range(50):
+                history = await (await client.get(base, headers=headers)).json()
+                child_events = [e for e in history["events"] if e["type"] == "child"]
+                if any(e["event"]["type"] == "end" for e in child_events):
+                    break
+                await asyncio.sleep(0.02)
+            await (await client.post(base + "/turn", headers=headers,
+                                     json={"model": config, "text": "第二轮"})).text()
+            history = await (await client.get(base, headers=headers)).json()
+            child_events = [e for e in history["events"] if e["type"] == "child"]
+            assert child_events and all(e.get("turn") == 0 for e in child_events)
+            assert any(e["event"] == {"type": "text", "text": "第一轮子任务结果"} for e in child_events)
 
     asyncio.run(run())
