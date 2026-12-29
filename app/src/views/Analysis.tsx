@@ -63,7 +63,9 @@ type Props = {
   /** 成果库 asks for one draft version of a task; a new count is a new request. */
   draftRequest?: { count: number; taskId: string; draftId: string };
   /** 总览 asks for one run of a task (a line of 本月三句话 names it); a new count is a new request. */
-  runRequest?: { count: number; taskId: string; runId: string; analysisId: string };
+  runRequest?: { count: number; taskId: string; runId: string; analysisId: string; operationsView?: OperationsView };
+  /** 总览 or 指南 asks for a specific Step 5 subview (e.g. 收费明细); a new count is a new request. */
+  operationsRequest?: { count: number; taskId: string; view: OperationsView };
   /** Go to where a line of 本月三句话 is handled, as a 总览 to-do goes there: the step, then the block on it. */
   onOpenTarget?(target: string): void;
   /** 60 秒看看它能做什么 is walking this task's board. */
@@ -80,7 +82,7 @@ const PAGE_ARTICLES: Partial<Record<AnalysisSection, [article: string, label: st
 const EXAMPLES = ['本月利润为什么没有达到预算？', '哪些客户需要优先跟进回款？', '回款晚两周，现金余额会怎样？'];
 
 /** All figures are rendered as received. In particular, Decimal strings never pass through Number. */
-export function Analysis({ task, tasks, active: visible = true, embedded = false, section, onSectionChange, onPick, onNew, onChat, onLocatorPreview, draftRequest, runRequest, onOpenTarget, tour, progress }: Props) {
+export function Analysis({ task, tasks, active: visible = true, embedded = false, section, onSectionChange, onPick, onNew, onChat, onLocatorPreview, draftRequest, runRequest, operationsRequest, onOpenTarget, tour, progress }: Props) {
   const [state, setState] = useState<AnalysisState | null>(null);
   const [place, setPlace] = useState<AnalysisSection>('materials');
   // 汇报 opens on whichever of its three was last open.
@@ -123,12 +125,8 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
   // Bumped when a card in the conversation opens a run: RunPanel reads the kept run only when it mounts.
   const [runOpens, setRunOpens] = useState(0);
   const handledRunRequest = useRef(0);
-  useEffect(() => {
-    if (!runRequest || runRequest.count === handledRunRequest.current || runRequest.taskId !== task?.id) return;
-    handledRunRequest.current = runRequest.count;
-    setSelectedAnalysis(runRequest.analysisId);
-    setRunOpens((value) => value + 1);
-  }, [runRequest, task?.id]);
+  const handledOpsRequest = useRef(0);
+  const pendingRunTarget = useRef<{ taskId: string; analysisId: string; runId: string; routeStep?: boolean } | null>(null);
   // One scope per task, edited from the 资料 page and the finance settings alike.
   const analysisScope = useAnalysisScope(task?.id, task?.title ?? '', state?.datasets ?? [], scopeRefresh.version, scopeRefresh.quiet);
   // Held here, not in the workbench: it unmounts when the tab changes, and a run
@@ -160,6 +158,7 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
   }
   /** Open a step or a place in one; a name from elsewhere (总览, the guide, a card) is read as sectionOf reads it. */
   const choose = useCallback((target: string) => {
+    if (target === 'billing') setOpsView('billing');
     const next = target === 'report' ? lastReport.current : sectionOf(target);
     if (isReportView(next)) lastReport.current = next;
     setPlace(next);
@@ -192,6 +191,8 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
   useEffect(() => {
     const selection = readCopy<Selection>(`${task?.id}:selection`);
     setState(null); setDataset(null); setSelectedAnalysis(selection?.analysis ?? null); setSelectedDraft(selection?.draft ?? null);
+    setOpsView('health');
+    pendingRunTarget.current = null;
     setError(''); setNotice('');
     const pending = pendingStart.current;
     if (task && pending?.resolved && (!pending.taskId || pending.taskId === task.id)) {
@@ -354,9 +355,56 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
   const engineHealth = (view?.runs ?? []).some((run) => operational.has(run.analysis_id) && isCollectionHealthRun(run));
   const draft = view?.drafts.find((row) => row.id === selectedDraft) ?? view?.drafts.at(-1);
   selectionNow.current = { analysis: analysis?.id, draft: draft?.id };
-  // Read by the card listener, which is set up once.
+  // Read by the card listener and external requests, so async state loads never read a stale view.
+  const c2cIds = useMemo(
+    () => new Set((view?.analyses ?? []).filter((row) => isContractToCashAnalysis(row, view?.runs ?? [])).map((row) => row.id)),
+    [view?.analyses, view?.runs],
+  );
+  const viewNow = useRef(view);
+  viewNow.current = view;
   const operationalNow = useRef(operational);
   operationalNow.current = operational;
+  const c2cIdsNow = useRef(c2cIds);
+  c2cIdsNow.current = c2cIds;
+  useEffect(() => {
+    if (!operationsRequest || operationsRequest.count === handledOpsRequest.current || operationsRequest.taskId !== task?.id) return;
+    handledOpsRequest.current = operationsRequest.count;
+    setOpsView(operationsRequest.view);
+  }, [operationsRequest, task?.id]);
+  useEffect(() => {
+    if (!runRequest || runRequest.count === handledRunRequest.current || runRequest.taskId !== task?.id) return;
+    handledRunRequest.current = runRequest.count;
+    setSelectedAnalysis(runRequest.analysisId);
+    setRunOpens((value) => value + 1);
+    if (runRequest.operationsView) {
+      setOpsView(runRequest.operationsView);
+      pendingRunTarget.current = null;
+    } else if (c2cIdsNow.current.has(runRequest.analysisId)) {
+      setOpsView('c2c');
+      pendingRunTarget.current = null;
+    } else if (operationalNow.current.has(runRequest.analysisId)) {
+      setOpsView('health');
+      pendingRunTarget.current = null;
+    } else {
+      pendingRunTarget.current = { taskId: runRequest.taskId, analysisId: runRequest.analysisId, runId: runRequest.runId };
+    }
+  }, [runRequest, task?.id]);
+  useEffect(() => {
+    const pending = pendingRunTarget.current;
+    if (!pending || !view || pending.taskId !== view.task_id) return;
+    const matchedRun = view.runs.find((row) => row.id === pending.runId);
+    const matchedAnalysis = view.analyses.find((row) => row.id === pending.analysisId);
+    if (!matchedRun && !matchedAnalysis) return;
+    const isC2C = Boolean((matchedRun && isContractToCashRun(matchedRun)) || (matchedAnalysis && isContractToCashAnalysis(matchedAnalysis, view.runs)));
+    const isOps = isC2C || Boolean(matchedAnalysis && isOperationsAnalysis(matchedAnalysis, view.runs));
+    if (isOps) {
+      setOpsView(isC2C ? 'c2c' : 'health');
+      if (pending.routeStep) choose('operations');
+    } else if (pending.routeStep) {
+      choose('results');
+    }
+    pendingRunTarget.current = null;
+  }, [view, choose]);
   /** Opens the result a card, 本月三句话 or the board points at, on the step that holds it. */
   const openResult = (run: AnalysisRun) => {
     if (!task) return;
@@ -509,11 +557,17 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
       writeCopy(`${taskId}:run`, action.runId);
       if (action.analysisId) setSelectedAnalysis(action.analysisId);
       setRunOpens((value) => value + 1);
-      const isOps = Boolean(action.analysisId && operationalNow.current.has(action.analysisId));
+      const loaded = viewNow.current;
+      const known = Boolean(action.analysisId && loaded?.analyses.some((row) => row.id === action.analysisId));
+      const isC2C = Boolean(action.analysisId && c2cIdsNow.current.has(action.analysisId));
+      const isOps = isC2C || Boolean(action.analysisId && operationalNow.current.has(action.analysisId));
       if (isOps) {
-        const picked = view?.analyses.find((row) => row.id === action.analysisId);
-        if (picked && isContractToCashAnalysis(picked, view?.runs ?? [])) setOpsView('c2c');
-        else setOpsView('health');
+        setOpsView(isC2C ? 'c2c' : 'health');
+        pendingRunTarget.current = null;
+      } else if (!known && action.analysisId) {
+        pendingRunTarget.current = { taskId, analysisId: action.analysisId, runId: action.runId, routeStep: true };
+      } else {
+        pendingRunTarget.current = null;
       }
       choose(isOps ? 'operations' : 'results');
       pulseArrival();
