@@ -16,11 +16,12 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { foundrySourceHash, stampedHash } from './source-hash.mjs';
+import { machoArchs } from './check-packaged-bundle.cjs';
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const APP = join(HERE, '..');
@@ -66,6 +67,13 @@ function selfTest() {
       env: { HOME: process.env.HOME ?? '', PATH: '/usr/bin:/bin' },
     });
   }
+  const home = join(scratch, 'agent-home');
+  mkdirSync(home, { recursive: true });
+  execFileSync(BIN, ['agent-serve', '--var', join(scratch, 'agent-var'), '--self-test'], {
+    stdio: 'inherit',
+    env: { HOME: home, PATH: '/usr/bin:/bin' },
+    timeout: 60_000,
+  });
   collectionSelfTest(join(scratch, 'collection'));
   rmSync(scratch, { recursive: true, force: true });
 }
@@ -124,9 +132,34 @@ function collectionSelfTest(scratch) {
   console.log(`self-test: collection run ok (当期收缴率 ${rate})`);
 }
 
+function checkMacBundle(problems) {
+  const CPU_ARM64 = 0x0100000c;
+  let count = 0;
+  let bytes = 0;
+  for (const entry of readdirSync(STAGE, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile()) continue;
+    const path = join(entry.parentPath, entry.name);
+    bytes += statSync(path).size;
+    const archs = machoArchs(path);
+    if (archs === null && path !== BIN) continue;
+    if (archs?.length !== 1 || archs[0] !== CPU_ARM64) problems.push(`not arm64: ${path}`);
+    count++;
+  }
+  console.log(`foundry: ${count} Mach-O files, ${(bytes / 2 ** 20).toFixed(2)} MiB`);
+  if (bytes > 155 * 2 ** 20) problems.push('frozen CLI exceeds 155 MiB');
+}
+
 function check() {
   const problems = [];
   if (!existsSync(BIN)) problems.push(`no frozen CLI at extra/foundry/foundry`);
+  else if (process.platform === 'darwin') checkMacBundle(problems);
+  const cache = 'foundry/resources/tiktoken_cache';
+  for (const name of readdirSync(join(KIT, cache))) {
+    const path = join(STAGE, '_internal', cache, name);
+    if (!existsSync(path) || !readFileSync(path).equals(readFileSync(join(KIT, cache, name)))) {
+      problems.push(`missing or stale offline tokenizer resource: ${name}`);
+    }
+  }
   if (!existsSync(join(STAGE, '_internal', 'foundry', 'resources', 'formulator-plugin'))) {
     // PyInstaller's data collector skips `.py` files, and this directory holds
     // nothing else -- so a bundle built without the whole resources tree comes
@@ -167,8 +200,8 @@ console.log('building a throwaway environment …');
 // `--clear`: the build environment is throwaway, and `uv venv` refuses to
 // reuse one. Without it a second build fails on the venv it made itself,
 // which is a script that works exactly once per checkout.
-execFileSync('uv', ['venv', '--clear', '--python', '3.14', venv], { stdio: 'inherit' });
-execFileSync('uv', ['pip', 'install', '--python', python, 'pyinstaller', KIT], { stdio: 'inherit' });
+execFileSync('uv', ['venv', '--clear', '--managed-python', '--python', '3.14.2', venv], { stdio: 'inherit' });
+execFileSync('uv', ['pip', 'install', '--python', python, 'pyinstaller', `${KIT}[agent]`], { stdio: 'inherit' });
 
 /*
  * A shim rather than the installed console script: PyInstaller wants a source
@@ -187,6 +220,24 @@ writeFileSync(entry, [
   '',
 ].join('\n'));
 
+// Include the provider clients, model cards and encoding plugin without
+// duplicating their Python sources as loose data in the signed app.
+const agentArgs = [
+  '--hidden-import', 'agentscope.agent',
+  '--hidden-import', 'agentscope.skill',
+  '--hidden-import', 'aiohttp.web',
+  '--hidden-import', 'ollama',
+  '--hidden-import', 'google.genai',
+  '--hidden-import', 'grpc',
+  '--collect-data', 'agentscope',
+  '--collect-data', 'google.genai',
+  '--collect-data', 'grpc',
+  '--collect-submodules', 'tiktoken_ext',
+  '--copy-metadata', 'agentscope',
+  '--copy-metadata', 'ollama',
+  '--copy-metadata', 'google-genai',
+];
+
 console.log('freezing …');
 rmSync(STAGE, { recursive: true, force: true });
 execFileSync(
@@ -195,6 +246,8 @@ execFileSync(
     '--noconfirm',
     '--clean',
     '--onedir',
+    ...(process.platform === 'darwin' ? ['--target-arch', 'arm64', '--strip'] : []),
+    ...agentArgs,
     '--name',
     'foundry',
     // The whole tree, verbatim. `--collect-data foundry` drops `.py` files,

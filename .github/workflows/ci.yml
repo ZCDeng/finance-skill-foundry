@@ -14,6 +14,24 @@ permissions:
   contents: read
 
 jobs:
+  freeze-foundry:
+    name: Frozen CLI and offline agent (arm64)
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.14.2"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify bundled tokenizers
+        working-directory: foundry/resources/tiktoken_cache
+        run: shasum -a 256 -c SHA256SUMS
+      - name: Freeze and exercise the isolated CLI, script runner and agent
+        run: npm --prefix app run foundry && npm --prefix app run foundry:check
+
   test:
     # One job on purpose: pytest drives vitest and both tsc projects through
     # tests/test_app.py, and parity tests such as test_report_visuals need
