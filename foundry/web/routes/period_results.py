@@ -143,16 +143,17 @@ def billing(window_id: str, user: Principal = Depends(principal)):
 
 
 @router.post("/{window_id}/basis/propose")
-def propose(window_id: str, data: dict, user: Principal = Depends(principal)):
+def propose(window_id: str, data: dict, request: Request, user: Principal = Depends(principal)):
     _, service = _target(user, window_id, write=True)
     result = service.finance_basis_propose(data, by=user.id)
     from foundry.web.audit import record
     record(user, "finance-basis-propose", result["id"], {"window_id": window_id})
+    request.state.changed_task = service.task.id
     return result
 
 
 @router.post("/{window_id}/basis/confirm")
-def confirm(window_id: str, data: dict, user: Principal = Depends(principal)):
+def confirm(window_id: str, data: dict, request: Request, user: Principal = Depends(principal)):
     user.require("manager")
     _, service = _target(user, window_id, write=True)
     result = service.finance_basis_confirm(data, by=user.id)
@@ -161,6 +162,7 @@ def confirm(window_id: str, data: dict, user: Principal = Depends(principal)):
     from .collaboration import recompute_after_confirmation
     recompute_after_confirmation(user, service, window_id, result["id"])
     publish_event(user, service.task, "basis_confirmed", result)
+    request.state.changed_task = service.task.id
     return result
 
 

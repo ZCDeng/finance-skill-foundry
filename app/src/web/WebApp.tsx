@@ -133,13 +133,20 @@ function Connected({api,session}: {api: Bridge; session: Session}) {
     window.addEventListener('fnd:task-changed',changed);
     return () => { clearTimeout(timer); window.removeEventListener('fnd:task-changed',changed); };
   },[refresh]);
+  // A pending basis blocks financial reads, but approval arrives on the task stream.
+  const watchedTask = !denied && task ? task.id : undefined;
+  const basisTask = operations && topic ? period?.task_id : undefined;
   useEffect(() => {
-    if (!scope || !taskId || typeof EventSource === 'undefined') return;
-    return watchTask(taskId, () => refreshBoard(n => n + 1), () => {
+    if (!watchedTask || typeof EventSource === 'undefined') return;
+    const reconcile = () => {
       window.dispatchEvent(new Event('fnd:server-changed'));
       window.dispatchEvent(new Event('fnd:task-changed'));
-    });
-  }, [role,scope,taskId]);
+    };
+    const stop = watchTask(watchedTask, () => refreshBoard(n => n + 1), reconcile);
+    const stopBasis = basisTask && basisTask !== watchedTask
+      ? watchTask(basisTask, () => {}, reconcile) : undefined;
+    return () => { stop(); stopBasis?.(); };
+  }, [role,watchedTask,basisTask]);
   const viewerQuery = role==='viewer' && !mobile && !stale;
   const ask: Ask = useCallback(async (question,draftId,options) => {
     setAssistant(true);

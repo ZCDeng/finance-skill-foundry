@@ -80,6 +80,22 @@ def approve_card(finance, run, label):
     return finance.dashboard_save({"parent_id": board["id"], "cards": [{**board["cards"][0], "state": "accepted"}]})
 
 
+def test_basis_changes_refresh_the_monthly_task_only_after_success(workspace, monkeypatch):
+    from unittest.mock import AsyncMock
+
+    users, _ = workspace
+    window, _, _ = statement(workspace, 100)
+    changes = users["manager"].app.state.changes
+    emit = AsyncMock(wraps=changes.changed)
+    monkeypatch.setattr(changes, "changed", emit)
+    url = f"/api/period-results/{window['id']}/basis"
+    proposal = ok(users["analyst"].post(url + "/propose", json={"auto": True}))
+    assert users["analyst"].post(url + "/confirm", json={"id": proposal["id"]}).status_code == 403
+    ok(users["manager"].post(url + "/confirm", json={"id": proposal["id"]}))
+    assert [(user.id, tid, kind) for user, tid, kind in (call.args for call in emit.await_args_list)] == [
+        ("analyst", window["task_id"], "refresh"), ("manager", window["task_id"], "refresh")]
+
+
 def test_reproposal_keeps_effective_basis_until_manager_approval(workspace):
     users, _ = workspace
     w, finance, run = statement(workspace, 100)
