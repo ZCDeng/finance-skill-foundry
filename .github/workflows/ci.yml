@@ -40,7 +40,17 @@ jobs:
         run: docker compose -f deploy/compose.single.yml config -q
       - name: Verify networkless Linux worker and signed downloads
         if: matrix.shard == 0
-        run: python3 deploy/sandbox/verify.py
+        shell: bash
+        run: |
+          security=$(docker info --format '{{json .SecurityOptions}}')
+          if grep -q '"name=apparmor"' <<<"$security"; then
+            profile=deploy/sandbox/worker.apparmor
+            sudo apparmor_parser -a "$profile"
+            trap 'sudo apparmor_parser -R "$profile"' EXIT
+            python3 deploy/sandbox/verify.py --apparmor
+          else
+            python3 deploy/sandbox/verify.py
+          fi
       - name: Install Python dependencies
         run: |
           uv sync --all-extras

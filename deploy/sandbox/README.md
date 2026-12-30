@@ -8,6 +8,15 @@
 python3 deploy/sandbox/verify.py
 ```
 
+启用 AppArmor 的 Ubuntu 主机上，Docker 默认策略可能拒绝 nsjail 在私有挂载命名空间内初始化。先用 `docker info --format '{{json .SecurityOptions}}'` 核对 Docker 实际启用的策略。若包含 `name=apparmor`，使用与 DevWorker 一致的[脚本容器专用策略](worker.apparmor)。已有同名策略时先核对内容，避免替换正在使用的策略。
+
+```sh
+sudo apparmor_parser -a deploy/sandbox/worker.apparmor
+python3 deploy/sandbox/verify.py --apparmor
+```
+
+在长期部署中，加载该策略后，在 `compose.sandbox.yml` 后追加 `-f deploy/sandbox/apparmor.yml`。仅脚本容器选择该策略，仍使用原有 seccomp 过滤、非 root 身份、只读根目录、断网和空能力集。CI 的临时主机在验证结束后卸载本次加载的策略。验证失败时先输出脚本容器日志，再清理测试项目。
+
 此命令创建隔离的 Compose 测试项目，运行后只删除该项目。验证包括空脚本启动、输入只读、网络和子进程拒绝、写入超限、取消、超时、账龄脚本归档与签名下载。企业部署先运行 `python3 deploy/sandbox/prepare.py`，然后在原有 Compose 文件列表后加入 `-f deploy/compose.sandbox.yml`。各条命令从仓库根目录运行。
 
 ## 工作进程
