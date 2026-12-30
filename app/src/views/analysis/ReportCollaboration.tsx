@@ -32,6 +32,7 @@ export function ReportCollaboration({ task, draft, onApplied, onSigned, onClose 
   const seq = useRef(0);
   const latest = copy?.reviews.at(-1);
   const dirty = copy?.sections.some(s => s.edited_by);
+  const occupied = copy?.sections.some(s => s.owner);
   const changed = copy?.sections.filter(s => s.edited_by).map(s => s.title);
   const read = async () => {
     const id = ++seq.current;
@@ -45,11 +46,14 @@ export function ReportCollaboration({ task, draft, onApplied, onSigned, onClose 
   useEffect(() => {
     void webSession().then(s => setManager(s.user.role === 'manager')).catch(fail);
     void read().catch(fail);
-    const update = window.setInterval(() => {
+    const refresh = () => {
       if (!document.hidden && !current.current) void read().catch(fail);
-    }, 15000);
+    };
+    const update = window.setInterval(refresh, 15000);
+    window.addEventListener('fnd:server-changed', refresh);
     return () => {
       seq.current++;
+      window.removeEventListener('fnd:server-changed', refresh);
       window.clearInterval(update);
       window.clearTimeout(timer.current);
       const active = current.current;
@@ -125,9 +129,10 @@ export function ReportCollaboration({ task, draft, onApplied, onSigned, onClose 
           {section.owner ? <span>{section.owner} 编辑中</span> :
             section.edited_by && <span>{section.edited_by} 已保存工作稿</span>}
         </div>)}
+        {occupied && <p role="status">请等待编辑者保存并退出章节，再生成修订版、复核或签发。</p>}
         {dirty && <div className="report-view-controls">
           <span>将合并 {changed?.join('、')}</span>
-          <Button size="sm" disabled={busy} onClick={() => void act(async () => {
+          <Button size="sm" disabled={busy || occupied} onClick={() => void act(async () => {
             const next = await post<AnalysisDraft>('/revisions', { parent_id: draft });
             onApplied?.(next); onClose();
           })}>生成修订版</Button>
@@ -152,8 +157,8 @@ export function ReportCollaboration({ task, draft, onApplied, onSigned, onClose 
       </div>
       {manager && !editing && !copy.publication && !copy.successor_id && <div className="report-view-controls">
         <Button size="sm" variant="outline" disabled={busy} onClick={() => void act(() => decide('/review', { accepted: false }))}>退回修改</Button>
-        <Button size="sm" variant="outline" disabled={busy || dirty} onClick={() => void act(() => decide('/review', { accepted: true }))}>复核通过</Button>
-        <Button size="sm" disabled={busy || dirty || !latest?.accepted} onClick={() => void act(() => decide('/publish'))}>签发当前修订</Button>
+        <Button size="sm" variant="outline" disabled={busy || occupied || dirty} onClick={() => void act(() => decide('/review', { accepted: true }))}>复核通过</Button>
+        <Button size="sm" disabled={busy || occupied || dirty || !latest?.accepted} onClick={() => void act(() => decide('/publish'))}>签发当前修订</Button>
       </div>}
     </>}
     {busy && <p role="status">正在处理…</p>}

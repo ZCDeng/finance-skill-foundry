@@ -62,6 +62,27 @@ def test_expired_lease_and_legacy_revision_conflict(tmp_path, monkeypatch):
         store.save_draft({"parent_id": base["id"], "document": migrate_report_document(doc)})
 
 
+def test_abandoned_chapter_expires_without_blocking_or_losing_the_saved_work(tmp_path, monkeypatch):
+    store = AnalysisStore(TaskStore(tmp_path).create(title="协作"))
+    base = store.save_draft({"document": report_document_from_markdown_body(BODY)})
+    digest = base["content_hash"]
+    writer = WorkingCopy(store, base["id"], "writer")
+    editor = WorkingCopy(store, base["id"], "editor")
+    first, second = writer.view()["sections"]
+    held = writer.lease(first["id"], digest)
+    held["content"][1]["content"][0]["text"] = "利润调整已核实。"
+    writer.save(first["id"], digest, held["token"], 0, held["content"])
+    writer.lease(first["id"], digest, held["token"], release=True)
+    abandoned = editor.lease(second["id"], digest)
+    with pytest.raises(WindowBusy, match="保存并退出"):
+        writer.revise(digest, base["id"], "manager")
+    monkeypatch.setattr("foundry.report_collaboration.time.time", lambda: abandoned["expires"] + 1)
+    revised = writer.revise(digest, base["id"], "manager")
+    assert "利润调整已核实" in revised["body"] and "现金为 230.00" in revised["body"]
+    with pytest.raises(WindowBusy):
+        editor.save(second["id"], digest, abandoned["token"], 0, abandoned["content"])
+
+
 def _ok(response):
     assert response.status_code == 200, response.text[:240]
     return response.json()
@@ -104,10 +125,19 @@ def test_two_analysts_one_signed_revision_and_pdf(collaboration, monkeypatch):
         payload = {**bound, "token": lease["token"], "version": 0, "content": lease["content"]}
         _ok(c.post(path, json=payload))
         assert c.post(path, json=payload).status_code == 409
+    _ok(a.post(paths[0] + "/lease", json={**bound, "token": first["token"], "release": True}))
+    # Cash may still have keystrokes in its browser after an earlier autosave.
+    conflict = a.post(url + "/revisions", json={**bound, "parent_id": base["id"]})
+    assert conflict.status_code == 409 and "保存并退出" in conflict.json()["detail"]
+    assert _ok(b.get(url + "/working-copy"))["successor_id"] is None
+    other["content"][1]["content"][0]["text"] += "最后一笔已核查。"
+    _ok(b.post(paths[1], json={**bound, "token": other["token"], "version": 1, "content": other["content"]}))
+    _ok(b.post(paths[1] + "/lease", json={**bound, "token": other["token"], "release": True}))
+    assert manager.post(url + "/review", json={**bound, "accepted": True}).status_code == 409
     assert b.post(url + "/revisions", json={**bound, "parent_id": "0"*32}).status_code == 409
     next_version = _ok(a.post(url + "/revisions", json={**bound, "parent_id": base["id"]}))
     assert next_version["document"]["schema_version"] == 2
-    assert all(text in next_version["body"] for text in ("利润已核实", "现金已核实", "尚未抵销"))
+    assert all(text in next_version["body"] for text in ("利润已核实", "现金已核实", "最后一笔已核查", "尚未抵销"))
     assert store.get_draft(base["id"]) == base
     assert b.post(url + "/revisions", json={**bound, "parent_id": base["id"]}).status_code == 409
     url = prefix + next_version["id"]
@@ -120,6 +150,10 @@ def test_two_analysts_one_signed_revision_and_pdf(collaboration, monkeypatch):
     assert b.post(url + "/publish", json=signed).status_code == 403
     assert manager.post(url + "/publish", json={**signed, "published_by": "outsider"}).status_code == 422
     _ok(manager.post(url + "/review", json={**signed, "accepted": True}))
+    editing = url + "/sections/" + _ok(b.get(url + "/working-copy"))["sections"][0]["id"] + "/lease"
+    held = _ok(b.post(editing, json=signed))
+    assert manager.post(url + "/publish", json=signed).status_code == 409
+    _ok(b.post(editing, json={**signed, "token": held["token"], "release": True}))
     before = _ok(manager.post(prefix + "export", json={"id": next_version["id"], "format": "md"}))
     receipt = _ok(manager.post(url + "/publish", json=signed))
     assert receipt["published_by"] == receipt["reviewed_by"] == "director"

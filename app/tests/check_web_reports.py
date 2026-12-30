@@ -6,6 +6,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from check_web_bridge import servers, sync_playwright
+from playwright.sync_api import expect
 
 from foundry.analysis import AnalysisStore
 from foundry.render.pdf import extract_pages
@@ -41,13 +42,21 @@ def exercise(root: Path):
                 page.keyboard.press("End")
                 page.keyboard.insert_text(name + "完成核对。")
                 page.get_by_text("章节已保存到工作稿。", exact=True).wait_for()
-            for page in (cash, profit):
-                page.get_by_role("button", name="保存并退出章节").click()
+            profit.get_by_role("button", name="保存并退出章节").click()
+            create = profit.get_by_role("button", name="生成修订版")
+            expect(create).to_be_disabled()
+            expect(profit.get_by_text("请等待编辑者保存并退出章节", exact=False)).to_be_visible()
+            cash.get_by_label("编辑当前章节").locator("p").first.click()
+            cash.keyboard.press("End")
+            cash.keyboard.insert_text("尾款已核查。")
+            cash.get_by_role("button", name="保存并退出章节").click()
+            expect(create).to_be_enabled(timeout=10000)
             with profit.expect_response(lambda r: r.url.endswith("/revisions")) as response:
-                profit.get_by_role("button", name="生成修订版").click()
+                create.click()
             assert response.value.ok
             revision = response.value.json()
             assert "利润完成核对" in revision["body"] and "现金完成核对" in revision["body"]
+            assert "尾款已核查" in revision["body"]
 
             manager, csrf = login("li")
             manager.get_by_role("button", name="复核通过").click()
@@ -62,6 +71,7 @@ def exercise(root: Path):
             assert pdf.ok
             text = "".join(extract_pages(pdf.body()))
             assert "分析草稿·待复核" not in text and "利润完成核对" in text and "现金完成核对" in text
+            assert "尾款已核查" in text
             print("PASS: concurrent chapters, manager review and signed PDF")
         finally:
             browser.close()

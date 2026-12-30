@@ -14,6 +14,44 @@ from foundry.web.deps import Principal
 from foundry.period_result import PeriodResultStore
 
 
+def check_chart_permissions(origin, window, manager, analyst, viewer):
+    """Pin exactly the chart previewed, without granting access to its source rows."""
+    base = f"{origin}/api/tasks/{window['task_id']}/charts/"
+    for page in (analyst, manager):
+        page.goto(origin + "/w/east/p/2026-08/fin/custom?version=1")
+        chart = page.locator("details").filter(has=page.get_by_text("自助作图", exact=True)).last
+        chart.locator("summary").click()
+        for field, target in (("entity", "分组字段"), ("value", "数值字段")):
+            chart.get_by_role("button", name=field, exact=True).drag_to(chart.get_by_label(target))
+            expect(chart.get_by_label(target)).to_have_value(field)
+        with page.expect_response(base + "preview") as response:
+            chart.get_by_role("button", name="预览图表").click()
+        preview = response.value
+        assert preview.ok and [int(row["amount"]) for row in preview.json()["rows"]] == [340, 230]
+        expect(chart.locator("svg.fnd-rank-bars")).to_be_visible()
+        pin = chart.get_by_role("button", name="钉到看板", exact=True)
+        if page is analyst:
+            expect(pin).to_be_disabled()
+            for reader in (analyst, viewer):
+                token = reader.request.get(origin + "/api/session").json()["csrfToken"]
+                denied = reader.request.post(base + "pin", headers={"X-CSRF-Token": token},
+                                             data=preview.request.post_data_json)
+                assert denied.status == 403
+        else:
+            with page.expect_response(base + "pin") as saved:
+                pin.click()
+            assert saved.value.ok
+            record = saved.value.json()
+            view = f"{origin}/api/period-results/{window['id']}/view"
+            board = manager.request.get(view).json()["dashboard"]
+            assert board["id"] == record["dashboard_id"]
+            assert board["cards"][-1]["run_id"] == record["run_id"]
+            assert board["cards"][-1]["state"] == "pinned"
+            public = viewer.request.get(view).json()
+            assert record["run_id"] not in str(public)
+    print("PASS: drag-to-chart, analyst preview, manager-only pin, unpublished run hidden")
+
+
 def exercise(root: Path):
     accounts = {role: dict(id=role, role=role, workspace="east") for role in ("manager", "viewer", "analyst")}
     var = root / "workspaces/east/var"
@@ -93,6 +131,7 @@ def exercise(root: Path):
             notice.click()
             expect(viewer.get_by_text("本次仅使用合成套表。",exact=False).first).to_be_visible(timeout=30000)
             assert "report="+draft["id"] in viewer.url
+            check_chart_permissions(origin, window, manager, analyst, viewer)
             assert not errors, errors
             print("PASS: channel status, signed report deep link on narrow viewport")
             print("PASS: analyst read-only publication, signed topic metric, viewer board, Excel 230 with no private fields")

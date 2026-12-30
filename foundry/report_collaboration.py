@@ -134,6 +134,15 @@ class WorkingCopy:
             raise WindowBusy("此修订已有新版，请切换到最新修订。")
         assert_current(self.store, self.draft["id"])
 
+    def _ready(self, state, *, merging=False):
+        # A saved checkpoint does not mean the browser has flushed its last keystrokes.
+        # Check under the same working-copy lock as lease grants and chapter saves.
+        self._open(state)
+        if state["leases"]:
+            raise WindowBusy("仍有章节正在编辑，请等待编辑者保存并退出章节。")
+        if state["changes"] and not merging:
+            raise WindowBusy("还有已保存的章节修改，请先生成修订版再复核或签发。")
+
     def _held(self, state, key, token):
         lease = state["leases"].get(key)
         if not lease or lease["owner"] != self.owner or not token or lease["token"] != token:
@@ -194,7 +203,7 @@ class WorkingCopy:
         if parent_id != self.draft["id"]:
             raise WindowBusy("上一版与当前修订不一致。")
         with self._state(digest) as state:
-            self._open(state)
+            self._ready(state, merging=True)
             if not state["changes"]:
                 raise FoundryError("尚无已保存的章节修改。")
             document = self._merge(state)
@@ -206,7 +215,6 @@ class WorkingCopy:
             else:
                 saved = self.store.save_draft(spec)
             state["successor_id"] = saved["id"]
-            state["leases"] = {}
             return saved
 
     def comment(self, digest, text, section_id=None):
@@ -220,7 +228,10 @@ class WorkingCopy:
 
     def review(self, digest, accepted):
         with self._state(digest) as state:
-            self._open(state)
+            if accepted:
+                self._ready(state)
+            else:
+                self._open(state)
             if publication(self.store, self.draft):
                 raise WindowBusy("此修订已签发。")
             item = {"reviewed_by": self.owner, "reviewed_at": now_iso(),
@@ -230,7 +241,7 @@ class WorkingCopy:
 
     def publish(self, digest):
         with self._state(digest) as state, exclusive(self.store.task.lock_path, timeout=10):
-            self._open(state)
+            self._ready(state)
             draft = self.draft
             if publication(self.store, draft):
                 raise WindowBusy("此修订已签发。")
