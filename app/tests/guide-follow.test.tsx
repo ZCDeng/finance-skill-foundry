@@ -63,10 +63,11 @@ it('prints the figures the engine computes for the example', () => {
   expect(seen('follow-11')).toContain(`加上 ${cards} 张卡：${figures} 个关键数字`);
   expect(seen('follow-11')).toContain(`「全部认可（${accepted} 张）」`);
   expect(seen('follow-11')).toContain(`距生死线（本年账单收缴率）${EXPECTED.collection_gap} 个百分点、生死线收缴率 ${EXPECTED.break_even_collection}%`);
-  const { matched, auto_apply: auto, differs } = EXPECTED.next_month;
-  expect(seen('follow-12')).toContain(`${matched} 张表`);
-  expect(seen('follow-12')).toContain(`其中 ${auto} 张直接套用`);
-  expect(seen('follow-12')).toContain(`「${differs}」`);
+  const { matched, auto_apply: auto, closing_sheet, closing_date } = EXPECTED.next_month;
+  expect(auto).toBe(matched);
+  expect(seen('follow-12')).toContain(`${auto} 张表都能套用`);
+  expect(seen('follow-12')).toContain(`「${closing_sheet}」`);
+  expect(seen('follow-12')).toContain(closing_date);
 });
 
 it('opens the reference at the same place, and says a failed build next to the button', async () => {

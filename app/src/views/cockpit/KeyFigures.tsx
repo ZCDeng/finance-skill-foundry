@@ -24,7 +24,7 @@ export function KeyFigures({ board, view, onBoard }: { board: Dashboard | null; 
   });
   if (!shown.length) {
     return <div className="fnd-cockpit__empty">
-      <p className="fnd-muted">到第 6 步看板钉几张卡、认可后，这里就显示这个任务的关键数字。</p>
+      <p className="fnd-muted">看板卡片经经理认可后，这里会显示关键数字。</p>
       <Button type="button" variant="outline" size="sm" onClick={onBoard}>打开看板<RiArrowRightLine size={13} aria-hidden="true" /></Button>
     </div>;
   }

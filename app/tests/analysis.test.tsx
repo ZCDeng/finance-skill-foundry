@@ -22,7 +22,7 @@ vi.mock('pdfjs-dist', () => ({
 import { Analysis } from '../src/views/Analysis.js';
 import { PreferencesProvider } from '../src/components/Preferences.js';
 import { DraftBody } from '../src/views/analysis/DraftBody.js';
-import { documentFromMarkdown, documentToMarkdown } from '../electron/reports/format.js';
+import { documentFromMarkdown, documentToMarkdown } from '../src/lib/reports/format.js';
 import type { Answer, AnalysisDraft, AnalysisRevision, AnalysisRun, AnalysisState, Bridge, DatasetSnapshot, ConversationCardAction, OverviewTask, Preferences, TaskRow } from '../src/bridge.js';
 import { acrossElements } from './text-match.js';
 import { writeCopy } from '../src/views/analysis/workingCopy.js';
@@ -144,7 +144,7 @@ function deferred<T>() {
 const props = { task, tasks: [task], onPick: vi.fn(), onNew: vi.fn(), onChat: vi.fn() };
 afterEach(() => { cleanup(); delete (globalThis as unknown as { foundry?: Bridge }).foundry; vi.clearAllMocks(); vi.useRealTimers(); sessionStorage.clear(); });
 
-describe('every step: its purpose on top, 本期不做, 未经月结勾稽 and 下一步', () => {
+describe('every step: its purpose on top, 本期不做 and 下一步', () => {
   /** 总览's month-close blocks for this task: 来源 and 结构 done, 范围 done, 控制 still open. */
   const progress = { task, headline: { state: 'not_ready', text: '' }, conclusion: { level: 'not_assessable', text: '' }, todo: [],
     blocks: [['scope', 'done'], ['source', 'done'], ['structure', 'done'], ['controls', 'blocked'], ['exceptions', 'done']]
@@ -178,14 +178,12 @@ describe('every step: its purpose on top, 本期不做, 未经月结勾稽 and �
     expect(screen.queryByRole('button', { name: /^下一步/ })?.textContent).toBe('下一步：4 财务分析');
     openTab(/范围/);
     fireEvent.click(screen.getByRole('button', { name: '下一步：4 财务分析' }));
-    const flag = screen.getByText('未经月结勾稽').parentElement!;
-    expect(flag.textContent).toContain('第 3 步勾稽本期不做，这里用到的套表数字没有经过勾稽。');
+    expect(screen.queryByText('未经月结勾稽')).toBeNull();
     openTab(/勾稽/);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: '恢复这一步' })); });
     expect(preferencesSet).toHaveBeenLastCalledWith({ skipped_steps: {} });
     openTab(/财务分析/);
-    // Back on the main line, 勾稽 is still open, and the analyses still say so.
-    expect(screen.getByText('未经月结勾稽').parentElement!.textContent).toContain('第 3 步勾稽还没到「可提交经理复核」');
+    expect(screen.queryByText('未经月结勾稽')).toBeNull();
   });
 
   it('offers no 本期不做 where the choice cannot be kept, and no 下一步 after 汇报', async () => {
@@ -790,7 +788,7 @@ describe('analysis workbench', () => {
     expect((screen.getByLabelText('文稿正文') as HTMLTextAreaElement).value).toBe('经理自己的判断。');
   });
 
-  it('refreshes an active workspace on a bounded cadence without taking editor focus', async () => {
+  it('refreshes an active workspace once per server change without taking editor focus', async () => {
     vi.useFakeTimers();
     let backend = initial;
     const analysisState = vi.fn(async () => success(backend));
@@ -801,16 +799,22 @@ describe('analysis workbench', () => {
     const input = screen.getByLabelText('文稿正文');
     fireEvent.change(input, { target: { value: '仍在编辑。' } }); input.focus();
     backend = { ...initial, drafts: [...initial.drafts, { ...draft, id: '7'.repeat(32), title: '助手刚完成的报告' }] };
-    await act(async () => { await vi.advanceTimersByTimeAsync(4999); });
+    await act(async () => { await vi.advanceTimersByTimeAsync(10000); });
     expect(analysisState).toHaveBeenCalledTimes(1);
-    await act(async () => { await vi.advanceTimersByTimeAsync(1); });
+    await act(async () => {
+      window.dispatchEvent(new Event('fnd:server-changed'));
+      await vi.advanceTimersByTimeAsync(10000);
+    });
     expect(analysisState).toHaveBeenCalledTimes(2);
     expect(screen.getByRole('tab', { name: /文稿/ }).textContent).toContain('2');
     expect(screen.getByRole('button', { name: '文稿版本' }).getAttribute('title')).toContain('经营简报');
     expect((screen.getByLabelText('文稿正文') as HTMLTextAreaElement).value).toBe('仍在编辑。');
     expect(document.activeElement).toBe(input);
     rerender(<Analysis {...props} active={false} />);
-    await act(async () => { await vi.advanceTimersByTimeAsync(20000); });
+    await act(async () => {
+      window.dispatchEvent(new Event('fnd:server-changed'));
+      await vi.advanceTimersByTimeAsync(20000);
+    });
     expect(analysisState).toHaveBeenCalledTimes(2);
   });
 
@@ -1559,7 +1563,7 @@ ${canonicalAppendix} 已改写`;
   });
 
   // The page reads the task back every 5 seconds; that read used to hand the form a new proposal and wipe it.
-  it('keeps a half-answered structure form through the 5-second read-back', async () => {
+  it('keeps a half-answered structure form through one server invalidation', async () => {
     vi.useFakeTimers();
     const column = (letter: string, display: string, role: string, pair: string | null = null) => ({ letter, header: display, display, role, pair, direction: null });
     const sheet = { sheet: '02·GL科目余额表', decision: 'table', reason: null, header_row: 4, title_rows: [1, 2],
@@ -1580,13 +1584,13 @@ ${canonicalAppendix} 已改写`;
     fireEvent.click(screen.getByRole('button', { name: `去确认表结构：${source.name}` }));
     const meaning = screen.getByLabelText('02·GL科目余额表 A 列含义') as HTMLSelectElement;
     fireEvent.change(meaning, { target: { value: 'account_name' } });
-    await act(async () => { await vi.advanceTimersByTimeAsync(5000); });
+    await act(async () => { window.dispatchEvent(new Event('fnd:server-changed')); await vi.advanceTimersByTimeAsync(0); });
     expect(analysisState).toHaveBeenCalledTimes(2);
     expect((screen.getByLabelText('02·GL科目余额表 A 列含义') as HTMLSelectElement).value).toBe('account_name');
     expect(financeCall.mock.calls.filter(([, command]) => command === 'structure-proposal-list')).toHaveLength(1);
   });
 
-  it('reads the structure to-dos again on 刷新, though not on the 5-second read', async () => {
+  it('reads the structure to-dos again on 刷新, though not on a quiet server refresh', async () => {
     const financeCall = vi.fn(async (_taskId: string, command: string) => command === 'structure-proposal-list' ? success({ proposals: [] })
       : command === 'structure-confirmation-list' ? success({ confirmations: [] }) : command === 'finance-source-list' ? success({ batches: [] }) : success({}));
     mountBridge({ analysisState: async () => success({ ...initial, datasets: initial.datasets.map((row) => ({ ...row })) }), financeCall });

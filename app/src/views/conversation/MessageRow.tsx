@@ -91,6 +91,7 @@ function FinanceStageRow({proof, taskId, sessionId, onSource}: SourceProps & {se
 
 export function MessageRow({turn, running, sessionId, waiting, ...source}: MessageProps) {
   return <div className="fa-chat-turn">
+    {turn.author && <small className="fnd-muted">{turn.author}</small>}
     {turn.user && <div className="fa-chat-text fa-chat-user">{turn.user}</div>}
     {turn.tools.length > 0 && <ToolStepGroup tools={turn.tools} running={running}/>}
     {turn.tools.map(tool => tool.result && succeeded(tool) && <FoundryRow key={tool.index} data={tool.result} {...source}/>)}

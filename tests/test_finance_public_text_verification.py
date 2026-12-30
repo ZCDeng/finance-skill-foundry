@@ -6,6 +6,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
+from record_helpers import damage_record
 
 from foundry.finance_service import FinanceStore
 from test_finance_professional_protocol import _template_case
@@ -98,7 +99,7 @@ def test_fresh_identity_qualification_is_rechecked(public_proof, mutation):
         path = service.analysis._object_path('runs', run['id'])
         value = json.loads(path.read_text())
         value['result']['model_checks'][-1]['severity'] = 'error'
-        path.write_text(json.dumps(value))
+        damage_record(path, value)
     elif mutation == 'revoked_boundary':
         confirmation = manager._list('profile_confirmations')[-1]
         manager.finance_profile_revoke({'id': confirmation['id'], 'reason': '待复核'})

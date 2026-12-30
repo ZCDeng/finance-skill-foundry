@@ -1,4 +1,5 @@
 """Runtime ordering failures reproduced with independent engineering source data."""
+from record_helpers import damage_record
 from copy import deepcopy
 import hashlib
 import json
@@ -152,7 +153,7 @@ def test_invalid_requirement_fingerprint_is_not_current_authority(tmp_path):
     req['semantic_fingerprint'] = '0' * 64
     req.pop('_integrity_hash')
     req['_integrity_hash'] = _hash(req)
-    manager.analysis._object_path('requirements', req['id']).write_text(json.dumps(req))
+    damage_record(manager.analysis._object_path('requirements', req['id']), req)
     before = task_bytes(manager)
     with pytest.raises(FoundryError, match='analysis_requirements_save'):
         runtime.run_scenario({'scenario_id': scenario['id']})

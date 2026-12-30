@@ -32,19 +32,19 @@ def _digest(value):
     return hashlib.sha256(canon.encode()).hexdigest()
 
 
-def test_rosters_and_every_model_schema_match_the_pre_migration_registration():
+def test_rosters_and_every_model_schema_match_the_web_registration():
     groups = {seat: [t["name"] for t in tools_for_seat(seat)]
               for seat in ("period", "f3", "analysis", "childTools")}
-    # Hash the original ec2fe5e registrations, so editing a shared source cannot
+    # Freeze the reviewed Web registrations, so editing a shared source cannot
     # silently change both sides of the comparison (including enum order).
     baseline = {
-        "period": "2faadd1a9dc3b54f9f7b00b49c1c52d167dc817f33c68e508787ad2e0f021151",
+        "period": "81efef8aacead162d3f7c6af9d15486d817a5e8ddcbfa2459133b3687ef22e1c",
         "f3": "5a54daffc55eb86a063527ee40bc0c6cfbbb3c333b8cb21fea2d5384cf89699b",
-        "analysis": "e19eae17509003589c1df49ec05cc9d6cf7015b8b1ccd59e6668276e182af3a5",
+        "analysis": "782bc957cc68d37f8c13de0bf57645b65a6c038ede167eec59652e36498bc2ef",
     }
-    assert [len(groups[k]) for k in groups] == [11, 1, 81, 45]
-    assert sum(not t.get("builtin") for t in tools_for_seat("analysis")) == 73
-    assert _digest(groups["analysis"]) == "8ea6b3d40792ea2d236207dd1f232410ecfa541cba1c3d63167397f92ec8aa0a"
+    assert [len(groups[k]) for k in groups] == [9, 1, 92, 45]
+    assert sum(not t.get("builtin") for t in tools_for_seat("analysis")) == 84
+    assert _digest(groups["analysis"]) == "c7d4b7a2c02d58032a4d0b08fc6f7f50dd15712e0156d9491df945f4ca3a5a9c"
     assert _digest(groups["childTools"]) == "4581b268f5da5860b97d016f60fb1cb6bba6d3febfedfec228862d656f654eb5"
     for seat, digest in baseline.items():
         rows = tools_for_seat(seat)
@@ -57,7 +57,7 @@ def test_rosters_and_every_model_schema_match_the_pre_migration_registration():
     ]
     shortcuts = finance_shortcuts()
     assert len({r["id"] for r in shortcuts}) == len(shortcuts) == 22
-    assert _digest(shortcuts) == "c3510db83ee556cbe0f248efcd4a5781745b3e74e0bc6a1526e0509207079b6e"
+    assert _digest(shortcuts) == "f63d46e93873cd4c019c032113b3326d6a7098ede976f2596f2cdd02e38bebaa"
 
 
 def test_packaged_contracts_load_without_a_checkout(tmp_path):

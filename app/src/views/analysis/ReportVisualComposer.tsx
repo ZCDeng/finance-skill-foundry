@@ -3,7 +3,7 @@ import { bridge, when, type AnalysisRun, type Answer } from '../../bridge.js';
 import { Button } from '../../components/ui/button.js';
 import { Input } from '../../components/ui/input.js';
 import { Textarea } from '../../components/ui/textarea.js';
-import { normalizeReportVisual, renderReportVisualSvg, type ReportVisual } from '../../../electron/reports/visuals.js';
+import { normalizeReportVisual, renderReportVisualSvg, type ReportVisual } from '../../lib/reports/visuals.js';
 import { errorText, unwrap } from './shared.js';
 import { NativeSelect } from '../../components/ui/native-select.js';
 import { Checkbox } from '../../components/ui/checkbox.js';

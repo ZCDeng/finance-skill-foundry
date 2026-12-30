@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, NamedTuple
 
+from foundry.db import repository
 from foundry.errors import FoundryError
 from foundry.fsutil import write_json_atomic as _write_json, write_text_atomic
 from foundry.locking import exclusive
@@ -89,7 +90,9 @@ class TaskStore:
     def __init__(self, var_root: Path) -> None:
         self.var_root = Path(var_root)
         self.tasks_dir = self.var_root / "tasks"
-        self.current_path = self.var_root / "current-task"
+        self.db = repository(self.var_root)
+        from foundry.identity import pointer
+        self.current_path = pointer(self.var_root, "current-task")
         self.tasks_dir.mkdir(parents=True, exist_ok=True)
 
     def create(
@@ -99,18 +102,35 @@ class TaskStore:
         period: str | None = None,
         skill_id: str | None = None,
         make_current: bool = True,
+        kind: str = "topic",
     ) -> Task:
+        if kind not in ("monthly", "topic"):
+            raise FoundryError("task kind must be monthly or topic")
+        if kind == "monthly":
+            from foundry.period_result import valid_period
+            valid_period(period)
+            with exclusive(self.var_root / "period_results" / "monthly.lock"):
+                for existing in self.list("all"):
+                    meta = existing.meta()
+                    if meta.get("kind") == "monthly" and meta.get("period") == period:
+                        if make_current:
+                            self.set_current(existing.id)
+                        return existing
+                return self._create(title, period, skill_id, make_current, kind)
+        return self._create(title, period, skill_id, make_current, kind)
+
+    def _create(self, title, period, skill_id, make_current, kind):
         cleaned = str(title).strip()
         if not cleaned:
             raise FoundryError("task title is required")
         task_id = uuid.uuid4().hex
         task = Task(self, task_id)
         task.root.mkdir(parents=True, exist_ok=True)
-        _write_json(
-            task.meta_path,
+        task.save_meta(
             {
                 "id": task_id,
                 "title": cleaned,
+                "kind": kind,
                 "period": period,
                 "skill_id": skill_id,
                 "created_at": now_iso(),
@@ -125,13 +145,17 @@ class TaskStore:
         if not TASK_ID_RE.match(str(task_id)):
             raise FoundryError(f"not a task id: {task_id}")
         task = Task(self, str(task_id))
-        if not task.meta_path.exists():
+        if not (self.db.get("", "tasks", task.id) if self.db else task.meta_path.exists()):
             raise FoundryError(f"no such task: {task_id}")
         return task
 
     def list(self, lifecycle: str = "active") -> list[Task]:
         if lifecycle not in (*TASK_LIFECYCLE_STATUSES, "all"):
             raise FoundryError(f"task lifecycle must be one of active, archived, trashed, all: {lifecycle}")
+        if self.db:
+            rows = self.db.items("", "tasks")
+            return [Task(self, key) for key in sorted(rows, key=lambda k: rows[k]["created_at"])
+                    if lifecycle == "all" or rows[key].get("lifecycle_status", "active") == lifecycle]
         ids = sorted(
             path.name
             for path in self.tasks_dir.iterdir()
@@ -162,6 +186,12 @@ class TaskStore:
             windows = [str(row.get("window_id") or "") for row in task.windows()]
             tombstone = self.tasks_dir / f".purging-{task.id}-{uuid.uuid4().hex}"
             task.root.replace(tombstone)
+            if self.db:
+                try:
+                    self.db.purge(task.id)
+                except Exception:
+                    tombstone.replace(task.root)
+                    raise
         try:
             shutil.rmtree(tombstone)
         except OSError as exc:
@@ -234,10 +264,20 @@ class Task:
     def lock_path(self) -> Path:
         return self.root / ".lock"
 
+    def save_meta(self, metadata):
+        if self.store.db:
+            self.store.db.put("", "tasks", self.id, metadata)
+        _write_json(self.meta_path, metadata)
+
     def meta(self) -> dict[str, Any]:
+        if self.store.db:
+            row = self.store.db.get("", "tasks", self.id)
+            if not row:
+                raise FoundryError("task metadata is unavailable")
+            return {"kind": "topic", **row}
         if not self.meta_path.exists():
             raise FoundryError(f"no such task: {self.id}")
-        return json.loads(self.meta_path.read_text(encoding="utf-8"))
+        return {"kind": "topic", **json.loads(self.meta_path.read_text(encoding="utf-8"))}
 
     def lifecycle_status(self) -> str:
         status = str(self.meta().get("lifecycle_status") or "active")
@@ -250,7 +290,7 @@ class Task:
         with exclusive(self.lock_path, timeout=TASK_LOCK_TIMEOUT):
             metadata = self.meta()
             metadata["title"] = title.strip()
-            _write_json(self.meta_path, metadata)
+            self.save_meta(metadata)
             return metadata
 
     def set_lifecycle_status(self, status: str) -> dict[str, Any]:
@@ -269,7 +309,7 @@ class Task:
                 "trashed": "trashed_at",
             }[status]
             metadata[field] = now_iso()
-            _write_json(self.meta_path, metadata)
+            self.save_meta(metadata)
         current = self.store.current_path.read_text(encoding="utf-8").strip() if self.store.current_path.exists() else ""
         if status != "active" and current == self.id:
             fallback = self.store.list("active")
@@ -308,7 +348,17 @@ class Task:
     # -- sessions --------------------------------------------------------
 
     def sessions(self) -> list[dict[str, Any]]:
+        if self.store.db:
+            rows = self.store.db.items(self.id, "sessions")
+            # Timestamps can tie. The desktop registry uses append order, and
+            # resume must not select a different session by lexicographic UUID.
+            return sorted(rows.values(), key=lambda row: (row["opened_at"], row.get("registration_order", 0)))
         return _read_jsonl(self.sessions_path)
+
+    def _session_lock(self):
+        if self.store.db:
+            return self.store.db.lock("sessions/" + self.id)
+        return exclusive(self.store.var_root / ".sessions.lock", timeout=TASK_LOCK_TIMEOUT)
 
     def record_session(
         self,
@@ -332,7 +382,7 @@ class Task:
         cleaned = str(session_id).strip()
         if not cleaned:
             raise FoundryError("session id is required")
-        with exclusive(self.store.var_root / ".sessions.lock", timeout=TASK_LOCK_TIMEOUT):
+        with self._session_lock():
             owner = session_owner(self.store, cleaned)
             if owner is not None and owner.id != self.id:
                 raise FoundryError(
@@ -426,6 +476,11 @@ class Task:
             raise FoundryError(f"window {window_id} belongs to task {window.task_id}, not {self.id}")
 
     def _write_sessions(self, rows: list[dict[str, Any]]) -> None:
+        if self.store.db:
+            with self.store.db.transaction() as db:
+                for order, item in enumerate(rows, start=1):
+                    item.setdefault("registration_order", order)
+                    self.store.db.put(self.id, "sessions", item["session_id"], item, db=db)
         write_text_atomic(self.sessions_path, "".join(
             json.dumps(row, ensure_ascii=False, sort_keys=True) + "\n" for row in rows
         ))
@@ -452,7 +507,7 @@ class Task:
         separate window_id field and never masquerade as analysis datasets.
         """
         cleaned = str(session_id).strip()
-        with exclusive(self.store.var_root / ".sessions.lock", timeout=TASK_LOCK_TIMEOUT):
+        with self._session_lock():
             owner = session_owner(self.store, cleaned)
             if owner is None or owner.id != self.id:
                 raise FoundryError(f"session {cleaned} is not registered on task {self.id}")
@@ -643,6 +698,9 @@ def session_owner(store: TaskStore, session_id: str) -> Task | None:
     cleaned = str(session_id).strip()
     if not cleaned:
         return None
+    if store.db:
+        owner = store.db.owner(cleaned)
+        return store.get(owner) if owner else None
     for task in store.list("all"):
         for row in task.sessions():
             if row.get("session_id") == cleaned:

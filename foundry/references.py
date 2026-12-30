@@ -5,7 +5,6 @@ from typing import Any
 
 from foundry.errors import LockRefused
 from foundry.fsutil import write_text_atomic
-from foundry.locking import exclusive
 from foundry.tags import RESERVED_WORDS
 from foundry.task import Filed, register_window_deliverable, task_for
 from foundry.window import QUERYABLE, Window
@@ -61,7 +60,7 @@ def record_reference(
     then still has to land somewhere, so it lands where every other post-brief
     answer does, on the workpaper, and the window moves to ``FollowUp``.
     """
-    with exclusive(window.root / ".lock"):
+    with window.lifecycle_lock():
         if window.state not in QUERYABLE:
             raise LockRefused(f"references refused in state {window.state}")
         if not isinstance(entries, list) or not entries:

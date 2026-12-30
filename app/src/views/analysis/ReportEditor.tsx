@@ -36,24 +36,24 @@ import type {
   ReportNode,
   ReportProjectionMode,
   ReportSource,
-} from "../../../electron/reports/model.js";
+} from "../../lib/reports/model.js";
 import {
   reflowReportParagraphs,
   type ReportParagraphReflowResult,
-} from "../../../electron/reports/readability.js";
+} from "../../lib/reports/readability.js";
 import {
   documentFromMarkdown,
   documentToMarkdown,
   renderReportHtml,
   safeHref,
   textContent,
-} from "../../../electron/reports/format.js";
+} from "../../lib/reports/format.js";
 import "./report.css";
 import { errorText, unwrap } from './shared.js';
 import { ReportVisualComposer } from './ReportVisualComposer.js';
 import { ReportReviewAction } from './ReportReviewPanel.js';
 import { REPORT_VISUAL_EDIT_EVENT, ReportVisualNode } from './ReportVisualNode.js';
-import { normalizeReportVisual, type ReportVisual } from '../../../electron/reports/visuals.js';
+import { normalizeReportVisual, type ReportVisual } from '../../lib/reports/visuals.js';
 import { NativeSelect } from '../../components/ui/native-select.js';
 import { DisclosureSummary } from '../../components/Disclosure.js';
 import { ReportMinimap, useActiveHeading } from './ReportMinimap.js';
@@ -98,6 +98,7 @@ const ReportMetadataAttributes = Extension.create({
   name: "reportMetadataAttributes",
   addGlobalAttributes() {
     const sourceAttrs = {
+      block_id: { default: null, rendered: false, keepOnSplit: false },
       source_id: {
         default: null,
         parseHTML: (element: HTMLElement) =>
@@ -133,6 +134,7 @@ const ReportMetadataAttributes = Extension.create({
           "image",
           "reportNote",
           "reportPageBreak",
+          "reportVisual",
         ],
         attributes: sourceAttrs,
       },
@@ -205,7 +207,7 @@ function documentFromEditor(
 ): ReportDocument {
   const json = editor.getJSON() as { content?: ReportNode[] };
   return {
-    schema_version: 1,
+    schema_version: previous?.schema_version ?? 1,
     template_version: "annual-v1",
     metadata: previous?.metadata ?? {
       company: "",
@@ -225,7 +227,10 @@ function cleanEditorNodes(nodes: ReportNode[]): ReportNode[] {
 function cleanEditorNode(node: ReportNode): ReportNode {
   const next: ReportNode = { type: node.type };
   if (node.text != null) next.text = node.text;
-  const attrs = cleanEditorRecord(node.attrs);
+  const { block_id, ...rest } = node.attrs ?? {};
+  const identity = (node as ChapterBlock).block_id ?? block_id;
+  if (typeof identity === "string") (next as ChapterBlock).block_id = identity;
+  const attrs = cleanEditorRecord(rest);
   if (attrs) next.attrs = attrs;
   const marks = node.marks?.map((mark) => {
     const cleanMark: NonNullable<ReportNode["marks"]>[number] = {
@@ -353,6 +358,46 @@ function formatWarnings(warnings: string[]): string {
   return warnings.length
     ? warnings.join("；")
     : "已转换为可编辑结构，导入的审核状态和证据声明不会被信任。";
+}
+
+export type ChapterBlock = ReportNode & { block_id?: string };
+
+function editorBlocks(nodes: ChapterBlock[]) {
+  return nodes.map(({ block_id, ...node }) => block_id
+    ? { ...node, attrs: { ...node.attrs, block_id } } : node);
+}
+
+function reportExtensions() {
+  return [
+      StarterKit.configure({ heading: { levels: [1, 2, 3, 4, 5, 6] } }),
+      ReportMetadataAttributes,
+      TextAlign.configure({
+        types: ["heading", "paragraph", "tableCell", "tableHeader"],
+      }),
+      TiptapTable.configure({ resizable: true }),
+      TableRow,
+      TableHeader,
+      TableCell,
+      Image.configure({ inline: false, allowBase64: true }),
+      ReportNote,
+      ReportPageBreak,
+      ReportVisualNode,
+    ];
+}
+
+/** The shared document schema keeps tables, notes, charts and evidence anchors intact. */
+export function ChapterEditor({ content, onChange, busy }: {
+  content: ChapterBlock[]; onChange(nodes: ChapterBlock[]): void; busy: boolean;
+}) {
+  const editor = useEditor({
+    extensions: reportExtensions(),
+    content: { type: "doc", content: editorBlocks(content) },
+    immediatelyRender: false,
+    editorProps: { attributes: { class: "report-prosemirror", "aria-label": "编辑当前章节" } },
+    onUpdate: ({ editor }) => onChange(cleanEditorNodes((editor.getJSON().content ?? []) as ReportNode[])),
+  });
+  useEffect(() => { editor?.setEditable(!busy, false); }, [editor, busy]);
+  return <EditorContent editor={editor} />;
 }
 
 export function ReportEditor({
@@ -536,22 +581,8 @@ export function ReportEditor({
     };
   }, [outlineOpen]);
   const editor = useEditor({
-    extensions: [
-      StarterKit.configure({ heading: { levels: [1, 2, 3, 4, 5, 6] } }),
-      ReportMetadataAttributes,
-      TextAlign.configure({
-        types: ["heading", "paragraph", "tableCell", "tableHeader"],
-      }),
-      TiptapTable.configure({ resizable: true }),
-      TableRow,
-      TableHeader,
-      TableCell,
-      Image.configure({ inline: false, allowBase64: true }),
-      ReportNote,
-      ReportPageBreak,
-      ReportVisualNode,
-    ],
-    content: { type: "doc", content: workingDocument.content },
+    extensions: reportExtensions(),
+    content: { type: "doc", content: editorBlocks(workingDocument.content) },
     editable: !busy && mode === "edit" && !sourceMode && !visualEditor,
     immediatelyRender: false,
     editorProps: {
@@ -633,7 +664,7 @@ export function ReportEditor({
       return;
     editorReady.current = false;
     editor.commands.setContent(
-      { type: "doc", content: workingDocument.content },
+      { type: "doc", content: editorBlocks(workingDocument.content) },
       { emitUpdate: false },
     );
     const timer = window.setTimeout(() => {
@@ -991,21 +1022,6 @@ export function ReportEditor({
   useEffect(() => {
     setReflowPreview(null);
   }, [body, document, sourceMode]);
-
-  useEffect(() => {
-    window.dispatchEvent(
-      new CustomEvent("foundry:workspace-native-cover", {
-        detail: { open: Boolean(importPreview) },
-      }),
-    );
-    return () => {
-      window.dispatchEvent(
-        new CustomEvent("foundry:workspace-native-cover", {
-          detail: { open: false },
-        }),
-      );
-    };
-  }, [importPreview]);
 
   const insertImage = async (file: File | undefined) => {
     if (!file || !editor) return;
@@ -1758,7 +1774,7 @@ function reportArticleFragment(html: string): string {
   return match?.[1] ?? html;
 }
 
-function ReportReading({
+export function ReportReading({
   title,
   body,
   document,

@@ -14,7 +14,6 @@ import {
   RiPaletteLine,
   RiSettings4Line,
   RiSparklingLine,
-  RiTable2,
 } from '@remixicon/react';
 import {
   CommandPalette,
@@ -118,14 +117,6 @@ export function FoundryCommandPalette({
           成果库
         </CommandPaletteItem>
         {showLegacyTools ? <>
-          <CommandPaletteItem
-            id="nav:formulator"
-            icon={RiTable2}
-            description="打开 Data Formulator 可视化数据台"
-            onAction={() => onScreen('formulator')}
-          >
-            数据台
-          </CommandPaletteItem>
           <CommandPaletteItem
             id="nav:tasks"
             icon={RiHistoryLine}

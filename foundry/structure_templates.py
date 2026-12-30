@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import re
 import uuid
+from calendar import monthrange
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -27,7 +29,7 @@ MATCH_THRESHOLD = 0.85
 WEIGHT_CEILING = 8
 PUBLIC_FIELDS = ("id", "signature", "sheet_pattern", "weight", "disabled")
 DIGITS = re.compile(r"\d+")
-SHAPE_FIELDS = ("decision", "columns", "amount_pairs", "fill_down_columns")
+SHAPE_FIELDS = ("decision", "columns", "amount_pairs", "fill_down_columns", "basis_kind", "statement_roles")
 """What a template is allowed to remember.
 
 Everything else on a declaration belongs to one file rather than to the shape:
@@ -331,6 +333,40 @@ def live_templates(store) -> list[dict[str, Any]]:
     ]
 
 
+def _closing_month(header):
+    match = re.fullmatch(r"期末余额(\d{4}-\d{2}-\d{2})", header)
+    if not match:
+        return None
+    try:
+        end = date.fromisoformat(match[1])
+    except ValueError:
+        return ""
+    return match[1][:7] if end.day == monthrange(end.year, end.month)[1] else ""
+
+
+def _for_month(sheet, template, period):
+    """Only the single closing balance date may move. Use this file's physical column names."""
+    if not period or sheet.get("sheet") != template.get("sheet"):
+        return template
+    declaration = template["declaration"]
+    current, prior = _headers(sheet), _headers(declaration)
+    if len(current) != len(prior) or declaration.get("statement_roles"):
+        return template
+    changed = [i for i, label in enumerate(current) if label != prior[i]]
+    if len(changed) != 1:
+        return template
+    i = changed[0]
+    if _closing_month(current[i]) != period or not _closing_month(prior[i]):
+        return template
+    columns = declaration["columns"].copy()
+    old, new = columns[i], sheet["columns"][i]
+    labels = {"header", "display", "stable_name"}
+    if {k: v for k, v in old.items() if k not in labels} != {k: v for k, v in new.items() if k not in labels}:
+        return template
+    columns[i] = new
+    return {**template, "declaration": {**declaration, "columns": columns}}
+
+
 def apply_matching_templates(
     store, sheets: list[dict[str, Any]]
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -338,6 +374,7 @@ def apply_matching_templates(
     templates = live_templates(store)
     if not templates:
         return sheets, []
+    period = store.task.meta().get("period")
     prepared: list[dict[str, Any]] = []
     matches: list[dict[str, Any]] = []
     for sheet in sheets:
@@ -347,8 +384,9 @@ def apply_matching_templates(
         if sheet.get("decision") != "table" and not adoptable:
             prepared.append(sheet)
             continue
+        candidates = (_for_month(sheet, template, period) for template in templates)
         scored = sorted(
-            ((similarity(sheet, template), template) for template in templates),
+            ((similarity(sheet, template), template) for template in candidates),
             key=lambda item: (item[0], item[1].get("weight", 0)),
             reverse=True,
         )
@@ -357,6 +395,9 @@ def apply_matching_templates(
             prepared.append(sheet)
             continue
         gaps = differences(sheet, template)
+        if period and any(month is not None and month != period for month in map(_closing_month, _headers(sheet))):
+            if "columns" not in gaps:
+                gaps.append("columns")
         if adoptable:
             # Only the page she adopted before: a 对标 page that copies a data table's
             # headers is not thereby a table she chose.
@@ -389,33 +430,38 @@ def apply_matching_templates(
     return prepared, matches
 
 
+def _remembered(rows, sheet, period):
+    signature = signature_for(sheet)
+    pattern = sheet_pattern(sheet.get("sheet", ""))
+    for row in rows:
+        if row.get("sheet_pattern") != pattern:
+            continue
+        if row.get("signature") == signature:
+            return row
+        rolled = _for_month(sheet, row, period)
+        if rolled is not row and signature_for(rolled["declaration"]) == signature:
+            return row
+    return None
+
+
 def remember_declaration(store, sheets: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Keep what the manager settled, one record per shape rather than per month."""
     if not _learns(store):
         return []
     shelf = registry_for(store)
+    period = store.task.meta().get("period")
     kept: list[dict[str, Any]] = []
     for sheet in sheets:
         if sheet.get("decision") != "table":
             continue
-        signature = signature_for(sheet)
-        pattern = sheet_pattern(sheet.get("sheet", ""))
-        existing = next(
-            (
-                row
-                for row in shelf.list()
-                if row.get("signature") == signature
-                and row.get("sheet_pattern") == pattern
-            ),
-            None,
-        )
+        existing = _remembered(shelf.list(), sheet, period)
         if existing is not None:
             kept.append(_reweigh(store, existing, +1))
             continue
         kept.append(
             shelf.create(
-                signature=signature,
-                sheet_pattern=pattern,
+                signature=signature_for(sheet),
+                sheet_pattern=sheet_pattern(sheet.get("sheet", "")),
                 sheet=str(sheet.get("sheet") or ""),
                 declaration=shape_of(sheet),
                 weight=1,
@@ -435,12 +481,10 @@ def demote_declaration(store, sheets: list[dict[str, Any]]) -> None:
     if not _learns(store):
         return
     shelf = registry_for(store)
+    period = store.task.meta().get("period")
     for sheet in sheets:
-        signature = signature_for(sheet)
-        pattern = sheet_pattern(sheet.get("sheet", ""))
-        for row in shelf.list():
-            if row.get("signature") == signature and row.get("sheet_pattern") == pattern:
-                _reweigh(store, row, -1)
+        if row := _remembered(shelf.list(), sheet, period):
+            _reweigh(store, row, -1)
 
 
 def _reweigh(store, template: dict[str, Any], delta: int) -> dict[str, Any]:

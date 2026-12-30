@@ -234,9 +234,13 @@ export function ContractToCashPanel({
     [datasets],
   );
 
+  const selectedLedger = tableDatasets.find((d) => d.id === contractDatasetId);
+  const templateColumns = selectedLedger?.metadata?.kind === 'contract_ledger'
+    ? selectedLedger.metadata.contract_columns as Record<string, string> : undefined;
   useEffect(() => {
     if (!contractDatasetId && tableDatasets.length) {
-      const guess = tableDatasets.find((d) => /合同/.test(d.name)) ?? tableDatasets[0];
+      const guess = tableDatasets.filter((d) => d.metadata?.kind === 'contract_ledger').at(-1)
+        ?? tableDatasets.find((d) => /合同/.test(d.name)) ?? tableDatasets[0];
       if (guess) setContractDatasetId(guess.id);
     }
   }, [contractDatasetId, tableDatasets]);
@@ -441,7 +445,7 @@ export function ContractToCashPanel({
     if (!contractDatasetId) throw new Error('请先选择合同台账资料。');
     const win = { start: periodStart, end: periodEnd };
     const measures: Record<string, unknown> = {};
-    if (billedMode === 'same') {
+    if (billedMode === 'same' && !templateColumns) {
       if (billedCol.trim()) measures.billed = { alias: 'contracts', amount_column: billedCol.trim(), unit: outputUnit, tax_included: true, cumulative: win };
       if (collectedCol.trim()) measures.collected = { alias: 'contracts', amount_column: collectedCol.trim(), unit: outputUnit, cumulative: win };
       if (incomeCol.trim()) measures.income = { alias: 'contracts', amount_column: incomeCol.trim(), unit: outputUnit, tax_included: false, cumulative: win };
@@ -450,7 +454,7 @@ export function ContractToCashPanel({
       if (!latest) throw new Error('请先点「生成收费汇总」，再运行合同到收款。');
       measures.billed = { source_kind: 'billing_rollup', dataset_id: latest.dataset_id };
       measures.collected = { source_kind: 'billing_rollup', dataset_id: latest.dataset_id };
-    } else if (billedDatasetId) {
+    } else if (billedMode === 'dataset' && billedDatasetId) {
       measures.billed = { dataset_id: billedDatasetId, key_column: projectCol.trim() || '项目', amount_column: billedCol.trim(), unit: outputUnit, tax_included: true, cumulative: win };
     }
 
@@ -461,7 +465,7 @@ export function ContractToCashPanel({
       output_unit: outputUnit,
       contracts: {
         dataset_id: contractDatasetId,
-        columns: {
+        columns: templateColumns ?? {
           project: projectCol.trim(),
           start: startCol.trim(),
           end: endCol.trim(),
@@ -486,7 +490,7 @@ export function ContractToCashPanel({
   });
 
   const mapStatusText = singleTableMode
-    ? '不需要（四类金额都在合同台账同一行）'
+    ? templateColumns ? '仅计算合同应计费，不需要项目对照表' : '不需要（四类金额都在合同台账同一行）'
     : !mapState || mapState.status === 'none'
       ? '没有'
       : mapState.status === 'confirmed'
@@ -703,7 +707,7 @@ export function ContractToCashPanel({
         <div>
           <h4>计算设置与收费汇总</h4>
           {hasSavedSettings && !settingsOpen ? <p className="analysis-note">
-            期间 {periodStart} 至 {periodEnd} · 统计日 {asOf} · 账单来源：{billedMode === 'same' ? '合同台账同表' : billedMode === 'rollup' ? '已登记收费汇总' : '其他资料'} · 单位：{outputUnit}
+            期间 {periodStart} 至 {periodEnd} · 统计日 {asOf} · 账单来源：{billedMode === 'same' ? templateColumns ? '仅计算合同应计费' : '合同台账同表' : billedMode === 'rollup' ? '已登记收费汇总' : '其他资料'} · 单位：{outputUnit}
           </p> : null}
         </div>
         <div className="analysis-actions">
@@ -726,7 +730,7 @@ export function ContractToCashPanel({
           </FieldShell>
           <FieldShell label="账单与已收来源">
             <NativeSelect aria-label="账单与已收来源" value={billedMode} onChange={(e) => setBilledMode(e.target.value as 'same' | 'rollup' | 'dataset')} disabled={readOnly}>
-              <option value="same">同合同台账（不需要对照表）</option>
+              <option value="same">{templateColumns ? '仅计算合同应计费' : '同合同台账（不需要对照表）'}</option>
               <option value="rollup">收费明细汇总（经理按白名单生成）</option>
               <option value="dataset">其他资料表</option>
             </NativeSelect>
@@ -756,19 +760,25 @@ export function ContractToCashPanel({
           <TextField label="税率（可选，留空不比较收入）" value={taxRate} onChange={setTaxRate} placeholder="如 0.06" disabled={readOnly} />
         </div>
 
+        {templateColumns && <p className="analysis-note">已按 T3 合同台账匹配列，年化合同额按{String(selectedLedger?.metadata.unit)}读取。台账中的账单、实收、收入和应收余额仅供核对。可另选收费汇总或其他资料。</p>}
         <details className="analysis-details">
           <DisclosureSummary>列对应设置（支持原表头名）</DisclosureSummary>
           <div className="analysis-c2c-form">
+            {templateColumns ? <p>{Object.values(templateColumns).join('、')}</p> : <>
             <TextField label="项目列" value={projectCol} onChange={setProjectCol} disabled={readOnly} />
             <TextField label="合同起始日列" value={startCol} onChange={setStartCol} disabled={readOnly} />
             <TextField label="合同到期日列" value={endCol} onChange={setEndCol} disabled={readOnly} />
             <TextField label="面积列" value={areaCol} onChange={setAreaCol} disabled={readOnly} />
             <TextField label="单价列" value={priceCol} onChange={setPriceCol} disabled={readOnly} />
             <TextField label="年化合同额列" value={annualCol} onChange={setAnnualCol} disabled={readOnly} />
-            {billedMode !== 'rollup' ? <>
+            </>}
+            {templateColumns && billedMode === 'dataset' && <TextField label="账单项目列" value={projectCol} onChange={setProjectCol} disabled={readOnly} />}
+            {billedMode === 'dataset' || (!templateColumns && billedMode === 'same') ? <>
               <TextField label="账单金额列" value={billedCol} onChange={setBilledCol} disabled={readOnly} />
+              {billedMode === 'same' && <>
               <TextField label="已收金额列" value={collectedCol} onChange={setCollectedCol} disabled={readOnly} />
               <TextField label="确认收入列" value={incomeCol} onChange={setIncomeCol} disabled={readOnly} />
+              </>}
             </> : null}
           </div>
         </details>

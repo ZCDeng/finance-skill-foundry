@@ -94,7 +94,7 @@ describe('disclosures (DESIGN.md 折叠段落)', () => {
    */
   const MAY_DRAW: Record<string, string> = {
     'styles/base.css :where(a, button, input, textarea, select, summary, [tabindex]):focus-visible': 'the shared 1px focus ring',
-    // The reading view injects exported report HTML (electron/reports/format.ts); its chart-data
+    // The reading view injects exported report HTML (src/lib/reports/format.ts); its chart-data
     // <summary> is not React, so report.css redraws the quiet disclosure for it.
     'views/analysis/report.css .analysis-draft-main .report-visual-data > summary': 'exported HTML chart-data summary',
     'views/analysis/report.css .analysis-draft-main .report-visual-data > summary:hover': 'exported HTML chart-data summary',

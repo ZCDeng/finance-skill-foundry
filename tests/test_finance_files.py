@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from record_helpers import damage_record
 import json
 import zipfile
 from decimal import Decimal
@@ -229,7 +230,7 @@ def test_saved_patch_tamper_is_rejected_by_analysis_integrity(files) -> None:
     patch_path = service._path("workbook_patches", patch["id"])
     raw = json.loads(patch_path.read_text())
     raw["patch"]["cells"][0]["new_value"] = 999
-    patch_path.write_text(json.dumps(raw))
+    damage_record(patch_path, raw)
 
     with pytest.raises(FoundryError, match="integrity"):
         service.apply({"patch_id": patch["id"]})

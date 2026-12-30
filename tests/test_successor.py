@@ -4,7 +4,6 @@ import json
 from pathlib import Path
 
 from foundry.brief import emit_brief
-from foundry.launch_formulator import launch_spec, stop_lease, write_connectors
 from foundry.probe import mark_done, run_probe
 from foundry.questions import record_questions
 from foundry.window import WindowStore
@@ -85,34 +84,6 @@ def test_successor_brief_does_not_answer_prior_questions(tmp_path: Path) -> None
     a4_brief = emit_brief(a4)
     assert "A4 新问题" in a4_brief
     assert "A1 独家问题" not in a4_brief
-
-
-def test_successor_formulator_home_does_not_list_prior_window(tmp_path: Path) -> None:
-    drop = tmp_path / "drop"
-    store = WindowStore(tmp_path / "var")
-    a1 = store.create()
-    a1.import_tables(
-        coa=_xlsx(drop / "coa.xlsx", ["account_code", "account_name"], [["1001", "Cash"]]),
-        units=_xlsx(drop / "units.xlsx", ["unit_id", "unit_name"], [["OU1", "North"]]),
-        named=[{"id": "gl", "path": _xlsx(drop / "gl.xlsx", ["account_code", "amount"], [["1001", 100]])}],
-        drop_dir=drop,
-    )
-    a1.lock()
-    first_spec = launch_spec(a1)
-    write_connectors(Path(first_spec["home"]))
-    assert (store.formulator_dir / a1.id).exists()
-    stop_lease(a1)
-    a4 = store.create()
-    a4.import_tables(
-        coa=_xlsx(drop / "coa.xlsx", ["account_code", "account_name"], [["1001", "Cash"]]),
-        units=_xlsx(drop / "units.xlsx", ["unit_id", "unit_name"], [["OU1", "North"]]),
-        named=[{"id": "ar", "path": _xlsx(drop / "ar.xlsx", ["account_code", "amount"], [["1001", 9]])}],
-        drop_dir=drop,
-    )
-    a4.lock()
-    spec = launch_spec(a4)
-    assert a1.id not in spec["home"]
-    assert not (store.formulator_dir / a1.id).exists()
 
 
 def test_successor_without_prior_window_runs_fixture_loop(tmp_path: Path) -> None:

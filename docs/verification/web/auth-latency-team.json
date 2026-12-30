@@ -1,0 +1,17 @@
+{
+  "profile": "Linux team image with Redis. In-process ASGI, identical JSON endpoints, alternating calls. No network to browser.",
+  "warmup": 20,
+  "pairs": 200,
+  "unauthenticated": 401,
+  "missing_csrf": 403,
+  "GET_p95_ms": {
+    "baseline": 5.638,
+    "authenticated": 10.21,
+    "increase": 4.572
+  },
+  "POST_p95_ms": {
+    "baseline": 4.294,
+    "authenticated": 8.149,
+    "increase": 3.855
+  }
+}

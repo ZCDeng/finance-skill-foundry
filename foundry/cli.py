@@ -12,7 +12,7 @@ from foundry.brief import emit_brief
 from foundry.context import resolve_context
 from foundry.errors import REFUSED, FoundryError, LockRefused
 from foundry.harness import assert_no_escaping_symlink
-from foundry.launch_formulator import launch_formulator, purge_formulator_home, stop_formulator
+
 from foundry.host_profile import host_smoke
 from foundry.probe import mark_done, run_probe
 from foundry.query import query_locked
@@ -248,11 +248,11 @@ def _owned_windows(var: Path, task: Task) -> list[Window]:
     return owned
 
 
-def _refuse_open_formulator(windows: list[Window]) -> None:
+def _refuse_legacy_lease(windows: list[Window]) -> None:
     for window in windows:
         handles = json.loads(window.handles_path.read_text()) if window.handles_path.exists() else []
         if "formulator" in handles or window.formulator_pid_path.exists():
-            raise FoundryError("数据台还开着这项任务的数据，请先关闭数据台再永久删除。")
+            raise FoundryError("旧版窗口仍有租约，请核对原环境后再删除。")
 
 
 def _refuse_running_jobs(task: Task) -> None:
@@ -274,7 +274,7 @@ def _refuse_running_jobs(task: Task) -> None:
 
 def _refuse_purge(var: Path, task: Task) -> list[Window]:
     owned = _owned_windows(var, task)
-    _refuse_open_formulator(owned)
+    _refuse_legacy_lease(owned)
     _refuse_running_jobs(task)
     return owned
 
@@ -295,7 +295,6 @@ def _purge_task(var: Path, task_id: str) -> None:
             shutil.rmtree(leftover, ignore_errors=True)
     current = windows.current_path.read_text().strip() if windows.current_path.exists() else ""
     for window in owned:
-        purge_formulator_home(window)
         tombstone = windows.windows_dir / f".purging-{window.id}-{os.urandom(8).hex()}"
         window.root.replace(tombstone)
         shutil.rmtree(tombstone, ignore_errors=True)  # swept with the task tombstones on the next purge
@@ -328,16 +327,7 @@ def _pack_version():
         return None
 
 
-def main(argv: list[str] | None = None) -> int:
-    supplied = sys.argv[1:] if argv is None else argv
-    if supplied and supplied[0] == "agent-serve":
-        from foundry.agent_server.server import main as serve
-
-        return serve(supplied[1:])
-    if supplied and supplied[0] == "--_foundry-job-worker":
-        from foundry.analysis_jobs import worker_main
-
-        return worker_main(supplied[1:])
+def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="foundry")
     parser.add_argument("--var", required=True)
     parser.add_argument(
@@ -407,9 +397,6 @@ def main(argv: list[str] | None = None) -> int:
     )
     p_query.add_argument("--receipt", action="store_true", help=RECEIPT_HELP)
 
-    sub.add_parser("launch-formulator")
-    sub.add_parser("stop-formulator")
-    sub.add_parser("purge-formulator")
 
     p_re = sub.add_parser("re-import")
     p_re.add_argument("--coa", default="")
@@ -501,6 +488,22 @@ def main(argv: list[str] | None = None) -> int:
     finance_cli.add_parsers(sub)
     finance_mcp.add_parsers(sub)
     excel_bridge.add_parsers(sub)
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    supplied = sys.argv[1:] if argv is None else argv
+    if supplied and supplied[0] == "agent-serve":
+        from foundry.agent_server.server import main as serve
+
+        return serve(supplied[1:])
+    if supplied and supplied[0] == "--_foundry-job-worker":
+        from foundry.analysis_jobs import worker_main
+
+        return worker_main(supplied[1:])
+    from foundry import analysis_cli, analysis_jobs, billing_detail, excel_bridge, finance_cli, finance_mcp, overview
+
+    parser = build_parser()
     args = parser.parse_args(argv)
     try:
         # Refuse unknown/mismatched sessions before a store constructor can
@@ -812,15 +815,6 @@ def main(argv: list[str] | None = None) -> int:
                 filed=filed,
             )
             _say(args, answer, filed, end="\n")
-            return 0
-        if args.cmd == "launch-formulator":
-            print(json.dumps(launch_formulator(window)))
-            return 0
-        if args.cmd == "stop-formulator":
-            print(json.dumps(stop_formulator(window)))
-            return 0
-        if args.cmd == "purge-formulator":
-            purge_formulator_home(window)
             return 0
         if args.cmd == "re-import":
             task = _adopt(tasks, window, args)

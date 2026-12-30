@@ -1,3 +1,4 @@
+import { themeOf } from '../../web/analysis.js';
 import type { AnalysisRevision, AnalysisRun, AnalysisState, OverviewTask, OverviewWork } from '../../bridge.js';
 import { isWhatIf, type Dashboard } from './dashboardModel.js';
 import { runPresentationRole } from './businessResults.js';
@@ -50,15 +51,10 @@ export function sectionOf(target: string): AnalysisSection {
 
 const isOperationsRun = (run: AnalysisRun): boolean => isCollectionHealthRun(run) || isContractToCashRun(run);
 
-/**
- * 回款健康 and 合同到收款 belong to 经营分析: a version saved for either, one whose runs are theirs,
- * or a script drawn in place of 回款健康 while the workbook's structure waits. Every other analysis
- * is 财务分析's.
- */
+// Older records without a theme retain the engine scenario's fixed assignment.
 export function isOperationsAnalysis(analysis: AnalysisRevision, runs: AnalysisRun[]): boolean {
-  const kind = analysis.finance_spec?.kind;
-  return kind === 'collection_health' || kind === 'contract_to_cash' || isScriptDraft(analysis)
-    || runs.some((run) => run.analysis_id === analysis.id && isOperationsRun(run));
+  const run = runs.find(r => r.analysis_id === analysis.id);
+  return themeOf(analysis,run) === 'operations' || (!('theme' in analysis) && !!run && isOperationsRun(run));
 }
 
 export function isContractToCashAnalysis(analysis: AnalysisRevision, runs: AnalysisRun[]): boolean {
@@ -98,14 +94,6 @@ export const isSkippable = (step: Step): step is SkippableStep => (SKIPPABLE as 
 export function nextStep(step: Step, skipped: readonly Step[]): Step | null {
   const order = STEPS.map((item) => item.step);
   return order.slice(order.indexOf(step) + 1).find((item) => !skipped.includes(item)) ?? null;
-}
-
-/**
- * Whether what this step concludes rests on figures 勾稽 has not checked: 勾稽 is not done, or this period does
- * without it. Only the steps after it are concerned, and only where the task has files to check.
- */
-export function unreconciled(step: Step, states: Record<Step, StepState>): boolean {
-  return (step === 'results' || step === 'operations' || step === 'report') && states.materials !== 'not_started' && states.close !== 'done';
 }
 
 type Block = NonNullable<OverviewTask['blocks']>[number];

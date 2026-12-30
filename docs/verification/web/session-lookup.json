@@ -1,0 +1,28 @@
+{
+  "environment": "Linux ARM64 / Docker Desktop",
+  "baseline_commit": "40e357c",
+  "baseline": {
+    "backend": "baseline",
+    "tasks": 200,
+    "samples": 100,
+    "warmup": 10,
+    "median_ms": 15.612,
+    "p95_ms": 25.832
+  },
+  "postgres_before": {
+    "backend": "postgres",
+    "tasks": 200,
+    "samples": 100,
+    "warmup": 10,
+    "median_ms": 5.148,
+    "p95_ms": 25.975
+  },
+  "postgres_after": {
+    "backend": "postgres",
+    "tasks": 200,
+    "samples": 100,
+    "warmup": 10,
+    "median_ms": 1.175,
+    "p95_ms": 3.311
+  }
+}

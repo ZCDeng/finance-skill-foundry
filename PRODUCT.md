@@ -2,17 +2,17 @@
 
 # FA Foundry 产品事实
 
-本记录依据用户在本任务中已确认的产品方向，以及 2026-09-06 的代码和实施记录。用户已批准 UI 与交互方案并要求依序实施；当前结构与验证事实见本轮实施记录。
+本分支依据 [Web 升级计划](docs/plans/2026-12-29-web-app-upgrade-plan.md) 实施。当前验收范围见[实施记录](docs/plans/web-implementation.md)。
 
 ## Platform
 
 web
 
-界面由 React 渲染，交付载体为 Electron 桌面应用；原生 harness 使用独立 WebContentsView。当前验证载体为 macOS arm64。
+桌面浏览器用于分析、编辑和签发，手机与平板用于查看和汇报。
 
 ## Stack
 
-React、TypeScript、Vite、Electron；内嵌 DSH harness；Python foundry 负责正式数据、分析和成果记录。沿用现有依赖，新增依赖需要明确请求。
+React、TypeScript、Vite 与 Python ASGI 服务。单节点可使用文件存储，多人环境可使用 PostgreSQL、Redis 和对象存储。渲染容器通过 Unix 套接字接收任务。
 
 ## Users
 
@@ -28,7 +28,7 @@ React、TypeScript、Vite、Electron；内嵌 DSH harness；Python foundry 负�
 
 ## Operating Context
 
-任务代表一个业务工作目标，可以没有固定期间，也可以覆盖多个期间。资料、对话、分析版本、运行与文稿共同服务于该任务。
+工作空间拥有期间结果。月度分析按期间建立，专题可引用期间结果。资料、对话、分析版本、运行与文稿共同服务于该任务。
 
 用户在本轮明确选择“与助手持续讨论，同时查看结果”，作为日常财务分析的主要使用方式。
 
@@ -36,11 +36,11 @@ React、TypeScript、Vite、Electron；内嵌 DSH harness；Python foundry 负�
 
 ## Capabilities and Constraints
 
-- 已有 CSV、XLSX、JSON、Markdown、TXT 分析资料导入，SQL 分析、参数与假设、运行记录、归档和 SQL 方法复用。文稿支持单人可视化编辑，以及 Word、PDF、HTML、Markdown、Excel 五格式导入和导出。
+- 已有 CSV、XLSX、JSON、Markdown、TXT 分析资料导入，SQL 分析、参数与假设、运行记录、归档和 SQL 方法复用。文稿支持分章节协同编辑，以及 Word、PDF、HTML、Markdown、Excel 五格式导入和导出。
 - harness 已接入任务上下文、隔离计算、子任务及后台任务。具体可用范围依实际运行配置，不以界面入口代替能力实现。
 - 正式记录由 foundry 写入；任务工作草稿与正式存储分离。保留金额精度、来源快照、任务归属及历史版本。
 - 执行状态、可复算状态、经理阅核状态和发布状态分别记录，不能相互替代。
-- PDF 文稿导入保留原页并抽取可选文字；复杂表格和扫描页可重试本机 OCR Studio，应用不捆绑 OCR 模型。Excel 导入使用公式缓存值并提示缺失，不执行完整公式重算；尚未新增正式入账或支付执行。SQL 参数支持可选业务名称、类型、单位和约束；未标注语义的旧参数保留在高级编辑区。
+- PDF 文稿导入保留原页并抽取可选文字；复杂表格和扫描页可调用已配置的 OCR 服务，应用不捆绑 OCR 模型。Excel 导入使用公式缓存值并提示缺失，不执行完整公式重算；尚未新增正式入账或支付执行。SQL 参数支持可选业务名称、类型、单位和约束；未标注语义的旧参数保留在高级编辑区。
 - 建账与资金管理未来共享任务、资料、运行和成果基础；正式记账或资金执行需要独立领域对象及实际业务动作。
 
 文稿的 `ReportDocument` 是新版本的编辑源，后端确定性生成 Markdown 供财务校验和助手读取。导入的内容、来源声明与审核状态不会自动得到经理认可；原始文件以任务内快照保留。Word 采用语义转换，复杂版式、页眉页脚及分页位置可能损失。Markdown 对合并单元格等结构给出降级预览，历史完整版本可恢复。

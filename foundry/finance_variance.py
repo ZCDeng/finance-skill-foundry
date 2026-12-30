@@ -245,6 +245,12 @@ def explain_variance(normalized: dict, spec: dict) -> dict:
                         "contribution_alias": "profit_impact",
                     },
                     "source_rows": refs,
+                    "evidence": {
+                        "actual": (a or zero)["evidence"].get(account, []),
+                        "baseline": (b or zero)["evidence"].get(account, []),
+                        "contribution": refs,
+                        "profit_impact": refs,
+                    },
                     **(
                         variance_ratio(
                             av,

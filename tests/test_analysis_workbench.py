@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+from record_helpers import damage_record
 from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal
 from pathlib import Path
@@ -881,7 +882,7 @@ def test_saved_methods_reuse_across_tasks_without_source_data(work, tmp_path):
     source_path = work.root / "methods" / (method["id"] + ".json")
     altered = json.loads(source_path.read_text())
     altered["sql"] = "SELECT 999"
-    source_path.write_text(json.dumps(altered))
+    damage_record(source_path, altered)
     with pytest.raises(FoundryError, match="integrity"):
         other.apply_method(
             method["id"], {"actual": data["id"]}, parameters=["NewClient"]

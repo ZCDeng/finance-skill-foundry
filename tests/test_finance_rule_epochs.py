@@ -7,6 +7,7 @@ import sys
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+from record_helpers import damage_record
 from openpyxl import Workbook
 
 from foundry.errors import FoundryError
@@ -105,7 +106,7 @@ def test_malformed_task_epoch_fails_closed_in_full_and_restricted_views(tmp_path
     malformed = {key: value for key, value in event.items() if key != "_integrity_hash"}
     malformed.update(corruption)
     malformed["_integrity_hash"] = _hash(malformed)
-    path.write_text(json.dumps(malformed))
+    damage_record(path, malformed)
     restricted = FinanceStore(service.task, snapshot_ids=[], session_id="reader")
     for reader in (service, restricted):
         with pytest.raises(FoundryError, match="invalid professional rule epoch"):

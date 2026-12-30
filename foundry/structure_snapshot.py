@@ -138,6 +138,30 @@ def derive_table(data: bytes, declaration: dict[str, Any]) -> dict[str, Any]:
         for name in filled_here:
             fill_provenance.setdefault(name, []).append(number)
 
+    roles = declaration.get("statement_roles") or {}
+    values = {role: letter for letter, role in roles.items() if role in ("actual", "budget", "prior", "ytd", "current")}
+    if declaration.get("basis_kind") == "closed_statement" and values:
+        # One closing statement row can carry actual, budget and prior in
+        # adjacent columns. Retain the source row and exact column per fact.
+        labels = {"营业收入": "revenue", "主营业务收入": "revenue", "营业成本": "cost",
+                  "主营业务成本": "cost", "期间费用": "expense", "销售费用": "expense",
+                  "管理费用": "expense", "财务费用": "expense"}
+        expanded, numbers = [], []
+        for item, number in zip(rows, source_rows):
+            account = item.get("management_account") or labels.get(str(item.get("account_name") or "").strip())
+            if not account:
+                continue
+            for field, letter in values.items():
+                if item.get(field) in (None, ""):
+                    continue
+                scenario = "actual" if field in ("actual", "current", "ytd") else field
+                expanded.append({**item, "management_account": account, "scenario": scenario,
+                                 "amount": item[field], "statement_column": letter})
+                numbers.append(number)
+        if not expanded:
+            raise FoundryError("利润表需要确认管理科目或可识别的科目名称")
+        rows, source_rows = expanded, numbers
+        headers = list(dict.fromkeys([*headers, "management_account", "scenario", "amount", "statement_column"]))
     transformation = {
         "format": "xlsx",
         "numeric_parser": XLSX_SHORTEST_DOUBLE,
@@ -382,6 +406,16 @@ def _amount_for(
     debit, credit = raw.get(debit_letter), raw.get(credit_letter)
     kind = (pair.get("direction") or {}).get("kind")
 
+    if kind in ("debit_positive", "credit_positive"):
+        if debit in (None, "") and credit in (None, ""):
+            return None, None, ""
+        try:
+            net = Decimal(str(debit or 0)) - Decimal(str(credit or 0))
+        except ArithmeticError as exc:
+            raise FoundryError("借贷金额必须为数字") from exc
+        return (net if kind == "debit_positive" else -net,
+                DEBIT if kind == "debit_positive" else CREDIT,
+                debit_letter if net >= 0 else credit_letter)
     if kind == "by_populated_side":
         if debit not in (None, "") and credit in (None, ""):
             return debit, DEBIT, debit_letter

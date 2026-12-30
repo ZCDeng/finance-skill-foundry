@@ -176,7 +176,7 @@ def next_followup_id(payload: dict[str, Any]) -> str:
 def persist_schedules(window: Window, items: list[dict[str, Any]], *, replace: bool) -> str:
     """Write schedules.json and re-render workpaper.md from it.
 
-    The caller must already hold ``exclusive(window.root / ".lock")``: a
+    The caller must already hold ``window.lifecycle_lock()``: a
     read-modify-write of the item list is not safe on its own, and the follow-up
     id this appends under was allocated from the same read. ``schedules.json``
     is the dependency and goes first, so an interrupted pair leaves a workpaper

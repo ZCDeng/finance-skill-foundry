@@ -56,11 +56,11 @@ WORKBOOK_SHELL_MESSAGE = (
     "structure_proposal_list and structure_proposal_confirm, then bind the confirmed table"
 )
 SCENARIO_KINDS = frozenset({
-    "receivables_aging", "cash_13_weeks", "driver_model", "collection_health", "transaction_review", "contract_to_cash",
+    "provision_matrix", "receivables_aging", "cash_13_weeks", "driver_model", "collection_health", "transaction_review", "contract_to_cash",
 })
 
 COLLECTIONS = {
-    "contexts",
+    "contexts", "finance_basis", "provision_policies",
     "profile_confirmations",
     "rule_epochs", "transaction_reviews",
     "account_maps",
@@ -193,17 +193,40 @@ class FinanceStore:
         )
 
     def _read(self, kind, object_id):
+        if kind == "account_maps" and (self.task.store.var_root / "period_results").is_dir():
+            from foundry.account_shelf import load
+            shared = load(self.task, object_id)
+            if shared:
+                return shared
         record = self.analysis._read(self._path(kind, object_id))
         self._authorize(record.get("bindings", {}))
         return record
 
     def _write(self, collection, **fields):
+        if collection == "dashboards":
+            from foundry.finance_basis import check_cards
+            check_cards(self, fields.get("cards", []))
+            meta = self.task.meta()
+            if meta.get("kind") == "monthly" and meta.get("period_result_id"):
+                from foundry.finance_basis import current_window
+                from foundry.period_view import PeriodView
+                view = PeriodView(self, current_window(self.task))
+                if any(not view.includes(self._named_run(c["run_id"])) for c in fields["cards"]):
+                    raise FoundryError("看板卡片必须引用当前期间版本的运行")
+                fields["period_result_id"] = view.window["id"]
         record = _new(self.task, domain=f"foundry.finance.{collection}.v1", **fields)
-        return self.analysis._write(self._path(collection, record["id"]), record)
+        saved = self.analysis._write(self._path(collection, record["id"]), record)
+        if collection == "account_maps" and (self.task.store.var_root / "period_results").is_dir():
+            from foundry.account_shelf import publish
+            publish(self.task, saved)
+        return saved
 
     def _list(self, kind):
         root = self.analysis._inside(self.analysis.root / self._folder(kind))
-        records = [self.analysis._read(path) for path in root.glob("*.json")]
+        records = [self.analysis._read(path) for path in self.analysis._paths(root)]
+        if kind == "account_maps" and (self.task.store.var_root / "period_results").is_dir():
+            from foundry.account_shelf import listing
+            records = list({row["id"]: row for row in [*listing(self.task), *records]}.values())
         visible = []
         for record in records:
             bindings = record.get("bindings", {})
@@ -326,16 +349,19 @@ class FinanceStore:
         return run
 
     def list_finance_context(self):
+        from foundry.data_issues import selected_budget
         from foundry.finance_requirement_support import metric_catalog
         from foundry.source_refresh import snapshots_in_view
 
         state = self.analysis.state()
+        structure_for = self._structure_reader()
         return {
             "task_id": self.task.id,
             "domain": "foundry.finance.context.v1",
+            "budget_selection": selected_budget(self.task, self.allowed),
             # A refreshed snapshot names the prior its batch reads with to this reader (snapshots_in_view).
             "datasets": [
-                {**r, "structure_state": self.dataset_structure_state(r["id"])}
+                {**r, "structure_state": structure_for(r["id"])}
                 for r in snapshots_in_view(self.analysis, [r for r in state["datasets"]
                                                            if self.allowed is None or r["id"] in self.allowed],
                                            self.allowed)
@@ -385,6 +411,17 @@ class FinanceStore:
     def save_context(self, spec):
         bindings = spec.get("bindings", {})
         self._authorize(bindings)
+        # Resolve the manager's default only when saving a new scope. Replays and
+        # manual selections always use the snapshots already named in the scope.
+        if "selected_budget_id" in spec:
+            from foundry.data_issues import selected_budget
+
+            selected = selected_budget(self.task, self.allowed)
+            if not selected or selected["dataset_id"] != spec["selected_budget_id"]:
+                raise FoundryError("经理选定的预算已变化或不可用，请刷新后重新确认")
+            if "actual" not in bindings or bindings.get("budget", selected["dataset_id"]) != selected["dataset_id"]:
+                raise FoundryError("实际资料缺失或预算与经理选定的版本不符")
+            bindings = {**bindings, "budget": selected["dataset_id"]}
         if (
             not bindings
             or len(bindings) > 32
@@ -396,6 +433,8 @@ class FinanceStore:
             raise FoundryError(
                 "scopes and policies must be objects keyed by binding alias"
             )
+        if "selected_budget_id" in spec and "budget" not in scopes and isinstance(scopes.get("actual"), dict):
+            scopes = {**scopes, "budget": {**scopes["actual"], "scenario": "budget"}}
         if set(scopes) - set(bindings) or set(policies) - set(bindings):
             raise FoundryError("scope/policy alias is not bound")
         account_map = (
@@ -412,16 +451,25 @@ class FinanceStore:
         if spec.get("profile_confirmation_id"):
             confirmation = self._read("profile_confirmations", spec["profile_confirmation_id"])
             professional["profile_confirmation_id"] = confirmation["id"]
+        source_hashes = {}
+        budget_fields = {}
         for alias, value in bindings.items():
+            dataset = self.analysis.read_dataset(value)
+            source_hashes[alias] = dataset["source_hash"]
             assert_bindable(
                 value,
                 self.dataset_structure_state(value),
-                is_shell=self.analysis.read_dataset(value).get("kind") == "workbook",
+                is_shell=dataset.get("kind") == "workbook",
             )
-        source_hashes = {
-            alias: self.analysis.read_dataset(value)["source_hash"]
-            for alias, value in bindings.items()
-        }
+            meta = dataset.get("metadata", {})
+            if alias == "budget" and meta.get("budget_version") and meta.get("template_version"):
+                from foundry.template_finance import ACCOUNT_ALIASES
+
+                # Freeze the T4 vocabulary with the context. Earlier saved scopes retain their own semantics.
+                budget_fields["template_budget"] = {
+                    "budget": meta["budget_version"], "selection": "manager" if "selected_budget_id" in spec else "manual",
+                    "account_aliases": ACCOUNT_ALIASES,
+                }
         for alias in bindings:
             if not isinstance(scopes.get(alias, {}), dict) or not isinstance(
                 policies.get(alias, {}), dict
@@ -438,6 +486,7 @@ class FinanceStore:
             account_map_id=account_map["id"] if account_map else None,
             source_hashes=source_hashes,
             parent_id=parent.get("id"),
+            **budget_fields,
             **professional,
         )
         return {**record, "diagnostics": self._normalize(record)["diagnostics"]}
@@ -543,6 +592,12 @@ class FinanceStore:
                 policy,
                 extras,
             )
+            if alias in ("actual", "budget") and context.get("template_budget"):
+                from foundry.template_finance import management_account
+
+                aliases = context["template_budget"]["account_aliases"]
+                for fact in result["rows"]:
+                    fact["management_account"] = management_account(fact["management_account"], aliases)
             for name in extras:
                 blank = sum(1 for row in result.get("rows", []) if row.get(name) is None)
                 if blank:
@@ -597,6 +652,82 @@ class FinanceStore:
             parent_id=parent.get("id"),
         )
 
+    def _collection(self, tool, spec, *, action="run"):
+        from foundry.collection_toolkit import execute
+        from foundry.finance_basis import require_operations
+
+        if tool not in ("quality", "migration") and action == "run":
+            require_operations(self.task, allowed=self.allowed)
+        if action == "confirm":
+            self._manager_only("confirm prepayment thresholds")
+            if self.session_id or self.allowed is not None:
+                raise FoundryError("只有经理可在任务中确认阈值")
+        result = execute(self.task, tool, {**spec, "action": action}, actor=self.actor)
+        if self.session_id:
+            result.get("result", {}).pop("drill", None)
+            result.pop("files", None)
+        return result
+
+    def prepayment_threshold_confirm(self, spec):
+        return self._collection("advance", spec, action="confirm")
+
+    def prepayment_threshold_propose(self, spec):
+        return self._collection("advance", spec, action="propose")
+
+    def prepayment_run(self, spec):
+        return self._collection("advance", spec)
+
+    def collection_variance_run(self, spec):
+        return self._collection("gap", spec)
+
+    def property_stress_run(self, spec):
+        return self._collection("stress", spec)
+
+    def roll_rate_run(self, spec):
+        return self._collection("migration", spec)
+
+    def collection_effort_run(self, spec):
+        return self._collection("resources", spec)
+
+    def data_issues_read(self, spec):
+        from foundry.data_issues import list_issues
+
+        return {"issues": list_issues(self.task, allowed=self.allowed, table=spec.get("table"),
+                                      level=spec.get("level"), department=spec.get("department"))}
+
+    def data_issue_draft_note(self, spec):
+        from foundry.data_issues import decide
+
+        return decide(self.task, spec.get("issue_id"), "draft", spec.get("note"),
+                      actor=self.actor, allowed=self.allowed)
+
+    def data_issue_accept(self, spec):
+        from foundry.data_issues import decide
+
+        if self.session_id or self.allowed is not None:
+            raise FoundryError("只有经理可在任务中接受问题")
+        return decide(self.task, spec.get("issue_id"), "accept", spec.get("reason"), actor=self.actor)
+
+    def finance_basis_propose(self, spec, *, by=None):
+        from foundry.finance_basis import propose
+        return propose(self, spec, by=by)
+
+    def finance_basis_confirm(self, spec, *, by=None):
+        from foundry.finance_basis import confirm
+        return confirm(self, spec, by=by)
+
+    def provision_policy_propose(self, spec, *, by=None):
+        from foundry.provision_matrix import propose_policy
+        return propose_policy(self, spec, by=by)
+
+    def provision_policy_confirm(self, spec, *, by=None):
+        from foundry.provision_matrix import confirm_policy
+        return confirm_policy(self, spec, by=by)
+
+    def owner_aging_run(self, spec):
+        from foundry.owner_aging import OwnerAging
+        return OwnerAging(self.task).run(spec, role=self.actor)
+
     def _save_revision(self, context, operation, spec):
         if not isinstance(spec, dict):
             raise FoundryError("finance calculation spec must be an object")
@@ -606,8 +737,11 @@ class FinanceStore:
             else {}
         )
         self._authorize(parent.get("bindings", {}))
+        from foundry.finance_basis import theme_for
+        kind = self._read("scenarios", spec["scenario_id"])["kind"] if operation == "scenario" else operation
         record = _new(
             self.task,
+            theme=theme_for(kind),
             engine="finance",
             question=spec.get("question") or "财务差异分析"
             if operation == "variance"
@@ -648,6 +782,12 @@ class FinanceStore:
             )
         context = self._read("contexts", spec["context_id"])
         self._validate_adjustment_ids(spec, context)
+        metric = spec.get("metric")
+        if isinstance(metric, dict) and metric.get("kind") == "statement_read":
+            from foundry.finance_basis import statement_spec
+
+            revision = self._save_revision(context, "statement_read", statement_spec(context, metric))
+            return self.run_revision(revision)
         revision = self._save_revision(context, "metric", spec)
         return self.run_revision(revision)
 
@@ -673,7 +813,7 @@ class FinanceStore:
         if kind not in SCENARIO_KINDS:
             raise FoundryError(
                 "scenario kind must be receivables_aging, cash_13_weeks, driver_model, "
-                "collection_health, transaction_review or contract_to_cash"
+                "collection_health, transaction_review, provision_matrix or contract_to_cash"
             )
         label = _safe_text(
             spec.get("label", "财务情景"), "scenario label", required=True, maximum=200
@@ -695,8 +835,10 @@ class FinanceStore:
             from foundry.finance_scenario_service import validate_receivables_aging_configuration
 
             validate_receivables_aging_configuration(inputs)
+        from foundry.finance_basis import theme_for
         return self._write(
             "scenarios",
+            theme=theme_for(kind),
             label=label,
             kind=kind,
             context_id=context["id"],
@@ -716,6 +858,8 @@ class FinanceStore:
         if not spec.get("scenario_id"):
             raise FoundryError("finance scenario run spec requires scenario_id")
         scenario = self._read("scenarios", spec["scenario_id"])
+        from foundry.finance_basis import operation_context
+        operation_context(self, scenario)
         context = self._read("contexts", scenario["context_id"])
         from foundry.finance_scenario_service import require_runtime_requirements, scenario_configuration_error
         if scenario_configuration_error(self, scenario, context) is None:
@@ -730,6 +874,8 @@ class FinanceStore:
         only marked manager-confirmed when called from the manager window without a session.
         """
         from foundry.contract_to_cash import MEASURES, RULES
+        from foundry.finance_basis import require_operations
+        require_operations(self.task, allowed=self.allowed)
 
         if not isinstance(spec, dict):
             raise FoundryError("contract_to_cash_run spec must be an object")
@@ -827,6 +973,11 @@ class FinanceStore:
                 raise FoundryError("绑定的项目对照表快照不是经理已确认的版本；请经理在第 5 步确认后再运行")
 
         self._authorize(bindings)
+        contract_meta = self.analysis.read_dataset(bindings[contract_alias]).get("metadata", {})
+        if contract_meta.get("kind") == "contract_ledger":
+            if any(item.get("alias") == contract_alias for item in measures.values()):
+                raise FoundryError("标准合同台账中的账单、实收和收入仅供核对，请使用收费明细和月结结果")
+            contracts_clean.setdefault("columns", contract_meta["contract_columns"])
         # Flatten rules onto top-level keys so child scenarios can shallow-merge individual rules.
         merged_rules = {**(spec.get("rules") or {}), **{r: spec[r] for r in RULES if r in spec}}
         inputs = {
@@ -905,6 +1056,8 @@ class FinanceStore:
         spec = revision["finance_spec"]
         from foundry.finance_professional import rule_identity, rule_ids_for
         scenario_identity = self._read("scenarios", spec["scenario_id"]) if revision["operation"] == "scenario" else None
+        from foundry.finance_basis import operation_context, theme_for
+        stamp, basis = operation_context(self, scenario_identity)
         configuration_error = None
         requirements_snapshot = None
         if scenario_identity:
@@ -945,6 +1098,8 @@ class FinanceStore:
         }
         extra_names = _requested_extra_fields(revision["operation"], spec)
         code_identity = {"operation": revision["operation"], "spec": spec, "context": context}
+        if stamp:
+            code_identity.update(stamp)
         if extra_names:
             # Business fields used to resolve to blanks; the same spec now groups for real. Only
             # these runs change fingerprint, so an older run of the same spec is not compared with
@@ -972,7 +1127,10 @@ class FinanceStore:
                     from foundry.finance_scenario_service import calculate_scenario
 
                     scenario = self._read("scenarios", spec["scenario_id"])
-                    calculated = calculate_scenario(scenario, context, datasets, service=self)
+                    calculated = calculate_scenario(scenario, context, datasets, service=self, basis=basis)
+                elif revision["operation"] == "statement_read":
+                    from foundry.finance_basis import statement_read
+                    calculated = statement_read(spec, datasets, context)
                 elif (
                     revision["operation"] == "variance"
                     and spec.get("kind") == "price_quantity"
@@ -1084,6 +1242,8 @@ class FinanceStore:
         record = _new(
             self.task,
             engine="finance",
+            theme=theme_for((scenario_identity or {}).get("kind")),
+            **stamp,
             **requirements_snapshot,
             analysis_id=revision["id"],
             finance_context_id=context["id"],
@@ -1879,6 +2039,9 @@ class FinanceStore:
             dataset = self.analysis.read_dataset(dataset_id)
 
         fields = normalize_background(spec, parent=parent, dataset=dataset, context=context or None)
+        if fields.get("basis") == "professional_judgment" and (
+                self.session_id or (self.task.store.var_root / "period_results").is_dir()):
+            self._manager_only("record a professional judgment")
         context_bindings = self._background_scope_bindings(fields["scope"], context)
         return self._write(
             "backgrounds", **fields,
@@ -1926,6 +2089,12 @@ class FinanceStore:
             raise FoundryError("adjustment bindings are required")
         self._authorize(bindings)
         fields = normalize_adjustment(spec, context=context, bindings=bindings)
+        if spec.get("provision_run_id"):
+            origin = self._named_run(spec["provision_run_id"])
+            if (origin.get("finance_context_id") != context["id"]
+                    or origin.get("result", {}).get("scenario_kind") != "provision_matrix"):
+                raise FoundryError("调整未引用本口径的坏账准备测算")
+            fields["provision_run_id"] = origin["id"]
         reject_overlapping_save(fields, [row for row in self._list("adjustments") if row.get("context_id") == context["id"]])
         return self._write("adjustments", **fields)
 
@@ -1943,11 +2112,16 @@ class FinanceStore:
         return {"schema_version": 1, "adjustments": mark_superseded(rows)}
 
     def finance_adjustment_confirm(self, spec):
+        if self.session_id or (self.task.store.var_root / "period_results").is_dir():
+            self._manager_only("confirm management adjustments")
         from foundry.finance_adjustments import normalize_adjustment, reject_overlapping_save
 
         if not isinstance(spec, dict) or not spec.get("id"):
             raise FoundryError("finance adjustment confirm requires id")
         pending = self._read("adjustments", spec["id"])
+        if pending.get("provision_run_id"):
+            self._manager_only("confirm a provision adjustment")
+            self._refuse_child_session("confirm a provision adjustment")
         if pending.get("include_in_management_pnl") is True:
             return pending
         context = self._read("contexts", pending["context_id"])
@@ -2365,7 +2539,9 @@ class FinanceStore:
     def _control_settings(self):
         rows = self._list("control_settings")
         latest = rows[-1] if rows else {}
-        return {"require_second_review": latest.get("require_second_review") is True}
+        from foundry.workspace_policy import read
+        required = read(self.task.store.var_root, "approval")["require_second_review"]
+        return {"require_second_review": required or latest.get("require_second_review") is True}
 
     def _latest_dispositions(self):
         latest = {}
@@ -2442,6 +2618,9 @@ class FinanceStore:
         result = row.get("result") or {}
         if result.get("status") not in {"break", "error"}:
             raise FoundryError("this control has no difference to decide; run it first")
+        from foundry.identity import current as request_user
+        if user := request_user.get():
+            spec = {**spec, "decided_by_name": user.id}
         fields = clean_disposition(spec)
         if result.get("status") == "error" and fields["decision"] != "corrected":
             # A range that cannot be read is not a difference anyone can accept; the file has to be fixed.
@@ -2470,7 +2649,9 @@ class FinanceStore:
         self._manager_only("review a control decision")
         if not isinstance(spec, dict) or not spec.get("id"):
             raise FoundryError("review requires the disposition id")
-        reviewer = _safe_text(spec.get("reviewer") or "", "reviewer", maximum=80).strip()
+        from foundry.identity import current as request_user
+        user = request_user.get()
+        reviewer = user.id if user else _safe_text(spec.get("reviewer") or "", "reviewer", maximum=80).strip()
         if not reviewer:
             raise FoundryError("a review must name the reviewer")
         current = self._latest_dispositions()
@@ -2485,12 +2666,15 @@ class FinanceStore:
 
         if not (disposition.get("decided_by_name") or "").strip():
             raise FoundryError("this acceptance names no one; decide it again with a name before it can be reviewed")
-        if same_person(disposition["decided_by_name"], reviewer):
+        decider = (disposition.get("identity") or {}).get("id")
+        if (decider == reviewer if user and decider else same_person(disposition["decided_by_name"], reviewer)):
             raise FoundryError("the reviewer must be someone other than the person who accepted the difference")
         from foundry.analysis import now_iso
 
         fields = {key: value for key, value in disposition.items() if key not in {"id", "task_id", "schema_version", "created_at", "seq", "domain", "parent_id"} and not key.startswith("_")}
-        return self._write("control_dispositions", **{**fields, "parent_id": disposition["id"], "reviewer": reviewer, "reviewed_at": now_iso()})
+        return self._write("control_dispositions", **{**fields, "parent_id": disposition["id"],
+            **({"decided_identity": disposition["identity"]} if disposition.get("identity") else {}),
+            "reviewer": reviewer, "reviewed_at": now_iso()})
 
     def finance_close_status(self, spec=None):
         """The month-close control center's six blocks and its one headline (finance_close_status)."""
@@ -2512,10 +2696,11 @@ class FinanceStore:
         from foundry.structure_records import NO_TABLE, WITHDRAWN
 
         pending = []
+        structure_for = self._structure_reader()
         for row in current:
             if (row.get("source_hash") or row["id"]) in other_months:
                 continue  # its table structure is that month's to confirm
-            structure = self.dataset_structure_state(row["id"])
+            structure = structure_for(row["id"])
             # The readiness report's rules: a workbook nothing was derived from, or a withdrawn table, is not confirmed.
             if structure in {PENDING_CONFIRMATION, PENDING_ACKNOWLEDGEMENT, WITHDRAWN} or (structure == NO_TABLE and _is_workbook_shell(row)):
                 pending.append(row.get("name") or "资料")
@@ -2581,24 +2766,30 @@ class FinanceStore:
         return self.analysis.read_dataset(dataset_id)
 
     def dataset_structure_state(self, dataset_id):
+        return self._structure_reader()(dataset_id)
+
+    def _structure_reader(self):
+        """Read each authorized collection once in a single report, never across requests."""
+        from functools import cache
         from foundry.structure_records import structure_state
 
-        try:
-            dataset = self.analysis.read_dataset(dataset_id)
-        except FoundryError:
-            return NOT_APPLICABLE
-        derived = (dataset.get("transformation") or {}).get("structure")
-        if derived:
-            owning = [
-                row
-                for row in self._list("structure_confirmations")
-                if dataset_id in (row.get("snapshot_ids") or {}).values()
-            ]
-            return structure_state(None, owning, is_snapshot=True)
-        proposals = self._structure_proposals(dataset_id)
-        return structure_state(
-            latest_proposal(proposals), self._structure_confirmations(dataset_id)
-        )
+        records = cache(self._list)
+
+        def read(dataset_id, *, verified=None):
+            if verified is None:
+                try:
+                    verified = self.analysis.read_dataset(dataset_id)
+                except FoundryError:
+                    return NOT_APPLICABLE
+            if (verified.get("transformation") or {}).get("structure"):
+                owning = [row for row in records("structure_confirmations")
+                          if dataset_id in (row.get("snapshot_ids") or {}).values()]
+                return structure_state(None, owning, is_snapshot=True)
+            proposals = [row for row in records("structure_proposals") if row.get("dataset_id") == dataset_id]
+            confirmations = [row for row in records("structure_confirmations") if row.get("dataset_id") == dataset_id]
+            return structure_state(latest_proposal(proposals), confirmations)
+
+        return read
 
     def structure_propose(self, dataset_id, *, source=None):
         """Record what the engine reads in a freshly filed workbook."""
@@ -3152,6 +3343,14 @@ class FinanceStore:
 
     def _dashboard(self):
         """The task's board as last saved, or None before the first card."""
+        meta = self.task.meta()
+        if meta.get("kind") == "monthly" and meta.get("period_result_id"):
+            from foundry.finance_basis import current_window
+            from foundry.period_view import PeriodView
+            return PeriodView(self, current_window(self.task)).dashboard()
+        if self.task.store.db and self.allowed is None:
+            key = self.task.store.db.latest_dashboard_id(self.task.id)
+            return self._read("dashboards", key) if key else None
         versions = self._list("dashboards")
         return versions[-1] if versions else None
 
@@ -3166,7 +3365,7 @@ class FinanceStore:
 
         return run_of
 
-    def dashboard_read(self, spec):
+    def dashboard_read(self, spec, *, plan_recompute=True):
         if spec and not isinstance(spec, dict):
             raise FoundryError("dashboard read spec must be an object")
         current = self._dashboard()
@@ -3176,6 +3375,8 @@ class FinanceStore:
             return {"dashboard": None, **recovery}
         if self.allowed is not None:
             return {"dashboard": self._dashboard_in_view(current)}
+        if not plan_recompute:
+            return {"dashboard": current, **recovery}
         # The manager's read says how many cards have newer files to be recomputed on (dashboard_recompute).
         plans = self._dashboard_plans(current.get("cards", []), self._dashboard_runs())
         return {"dashboard": current, "recompute": {"ready": sum(len(ids) for _, ids in plans.values())}, **recovery}
@@ -3211,6 +3412,8 @@ class FinanceStore:
         Its own file: _write takes task.lock inside it."""
         from foundry.locking import exclusive
 
+        if self.task.store.db:
+            return self.task.store.db.lock("dashboard/" + self.task.id)
         return exclusive(self.analysis._inside(self.analysis.root / "dashboards.lock"), timeout=10)
 
     def _dashboard_plans(self, cards, run_of):
@@ -3226,7 +3429,9 @@ class FinanceStore:
             except FoundryError:
                 continue
             bindings = {alias: newest(value) or value for alias, value in (run.get("bindings") or {}).items()}
-            if bindings == run.get("bindings") or (card.get("recompute_failed") or {}).get("bindings") == dict(sorted(bindings.items())):
+            if not run.get("basis_outdated") and (
+                bindings == run.get("bindings") or (card.get("recompute_failed") or {}).get("bindings") == dict(sorted(bindings.items()))
+            ):
                 continue
             plans.setdefault(run["id"], (bindings, set()))[1].add(card["id"])
         return plans
@@ -3245,6 +3450,10 @@ class FinanceStore:
             raise FoundryError("the dashboard changed since it was read; read it again")
         run_of = self._dashboard_runs()
         plans = self._dashboard_plans(current["cards"], run_of)
+        from foundry.finance_basis import require_operations
+        for rid, (bindings, _) in plans.items():
+            if run_of(rid).get("theme") == "operations":
+                require_operations(self.task, bindings, allowed=self.allowed)
         if not plans:
             return {"dashboard": current, "recomputed": [], "failed": []}
         outcomes = {}
@@ -3493,6 +3702,8 @@ class FinanceStore:
         return brief(self)
 
     def month_brief_word(self, spec):
+        if (self.task.store.var_root / "period_results").is_dir():
+            self._manager_only("change monthly conclusions")
         from foundry.month_brief import word
 
         return word(self, spec)

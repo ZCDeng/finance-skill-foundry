@@ -1,6 +1,5 @@
 import { Fragment, type KeyboardEvent, type ReactNode } from 'react';
 import {
-  RiAlertLine,
   RiArrowRightLine,
   RiCheckboxBlankCircleLine,
   RiCheckboxCircleLine,
@@ -11,7 +10,7 @@ import {
 import { Button } from '../../components/ui/button.js';
 import { Tabs, TabsList, TabsTrigger } from '../../components/ui/tabs.js';
 import { SegmentedControl, SegmentedControlItem } from '../../components/boardui/base/segmented-control/segmented-control.js';
-import { REPORT_VIEWS, STEPS, STEP_INTROS, STEP_WORDS, isSkippable, unreconciled, type ReportView, type Step, type StepState } from './steps.js';
+import { REPORT_VIEWS, STEPS, STEP_INTROS, STEP_WORDS, isSkippable, type ReportView, type Step, type StepState } from './steps.js';
 
 export type OperationsView = 'health' | 'billing' | 'c2c';
 const OPERATIONS_VIEWS: { view: OperationsView; label: string }[] = [
@@ -135,8 +134,6 @@ export function StepIntro({ step, states, canSkip, onSkip, onScope }: {
           {skipped ? '恢复这一步' : '本期不做'}</Button> : null}
       </div>
     </div>
-    {unreconciled(step, states) ? <p className="analysis-step-flag"><RiAlertLine size={14} aria-hidden="true" />
-      <b>未经月结勾稽</b>第 3 步勾稽{states.close === 'skipped' ? '本期不做' : '还没到「可提交经理复核」'}，这里用到的套表数字没有经过勾稽。</p> : null}
     {(step === 'results' || step === 'operations') && states.scope !== 'done' && !skipped
       ? <p className="analysis-note analysis-step-gate">计算按第 2 步的范围算，先确认范围。<Button variant="link" size="sm" type="button" onClick={onScope}>去确认范围</Button></p> : null}
   </div>;

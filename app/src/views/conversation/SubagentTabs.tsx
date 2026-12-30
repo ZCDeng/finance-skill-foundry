@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Tab, TabList, TabPanel, Tabs } from '../../components/boardui/base/tabs/tabs.js';
-import type { AgentEvent } from '../../../electron/agent/client.js';
+import type { AgentEvent } from '../../types/agent.js';
 
 export function SubagentTabs({trails, render}: {
   trails: Map<string, AgentEvent[]>; render: (sessionId: string, events: AgentEvent[]) => ReactNode;

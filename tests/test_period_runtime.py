@@ -37,7 +37,7 @@ def test_finance_seats_exclude_unrestricted_writers_document_reads_and_cross_sea
     assert rosters["f3"] == {"query-locked"}
     assert rosters["period"] == {
         "create", "import", "lock", "record-questions", "record-reference", "emit-brief", "workpaper",
-        "launch-formulator", "stop-formulator", "query-locked", "re-import",
+        "query-locked", "re-import",
     }
     assert rosters["period"].isdisjoint(rosters["analysis"] | rosters["child"])
     for seat in ("period", "f3", "analysis", "child"):

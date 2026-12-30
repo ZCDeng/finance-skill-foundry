@@ -12,6 +12,12 @@
 .fa-chat .fa-chat-model { min-width: 0; max-width: 68%; width: auto; }
 .fa-chat-model select { text-overflow: ellipsis; width: 100%; }
 .fa-chat small, .fa-chat-menu small { color: var(--fnd-muted); font-size: var(--fnd-size-label); line-height: 18px; }
+.fa-chat-threads { display: grid; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--fnd-line); }
+.fa-chat-threads > div, .fa-chat-threads form > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.fa-chat-threads > div > :first-child { flex: 1; min-width: 0; }
+.fa-chat-threads select { text-overflow: ellipsis; }
+.fa-chat-threads form { display: grid; gap: 8px; }
+.fa-chat-threads label { display: flex; align-items: center; gap: 4px; font-size: var(--fnd-size-small); }
 .fa-chat-log { flex: 1; min-height: 0; overflow: auto; padding: 16px; overscroll-behavior: contain; }
 .fa-chat-empty { display: grid; gap: 6px; padding: 12px 0; color: var(--fnd-muted); }
 .fa-chat-empty strong { font-size: var(--fnd-size-h3); color: var(--fnd-ink); }

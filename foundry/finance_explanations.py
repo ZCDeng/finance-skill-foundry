@@ -48,6 +48,8 @@ WRITING_GUIDANCE = {
     "rules": [
         "每段只写一个主题，开头用一到两个短段说明结论和重大财务影响。",
         "把金额的 {{fact:FACT_ID}} 保留在对应金额、公式或表格位置；它是数值占位符，不是引用编号。",
+        "按问题指定的范围下钻。利润桥查利润合计行，量价桥查总差异行；用 bridge_totals 核对 run_id、row、column 后调用 drilldown_fact。分项下钻不能代替指定合计，须核实返回的来源行。",
+        "逐项核对 required_fact_ids，尤其是 required_zero_fact_ids。实算为零的贡献、交互项和残差也要绑定各自事实；缺数、未定义、无依据不能写成零。数学贡献不证明业务原因。",
         "多个驱动、条件或不确定性使用条列或比较表，条件贴近相关判断。",
         "完整公式、桥接计算和口径说明独立成段或小表，不塞进长句。",
         "来源定位使用章节末附注 [^n]；不得补造原因、行动、空值或未授权来源。",
@@ -272,7 +274,31 @@ def prepare_explanation(
                     "保存时重新准备并完整校验。最终回复原样采用保存回执 final_response，不扩写正文内容。",
                 ],
             }
+    _bridge_guidance(prepared)
     return prepared
+
+
+def _bridge_guidance(prepared: dict) -> None:
+    """Point to current bridge facts only. The actual calls and saved claims remain mandatory."""
+    required = set(prepared["required_fact_ids"])
+    totals, zeros = [], []
+    for group in prepared["evidence_groups"]:
+        if group["group_type"] not in {"profit_bridge", "price_quantity_bridge"}:
+            continue
+        for member in group["members"]:
+            if not member["fact_id"] or not member["evidence_eligibility"].get("counts_as_amount_evidence"):
+                continue
+            if member["state"] == "observed_zero" and member["fact_id"] in required:
+                zeros.append(member["fact_id"])
+            if member["source_row_count"] and (
+                member["semantic_role"] == "profit.contribution"
+                or member["column"] == "total_variance"
+            ):
+                totals.append({"run_id": group["run_id"], "row": member["row"], "column": member["column"]})
+    if totals or zeros:
+        prepared["writing_guidance"] = {
+            **prepared["writing_guidance"], "bridge_totals": totals, "required_zero_fact_ids": zeros,
+        }
 
 
 def _forecast_performance_sources(analysis, runs, *, allowed=None):
@@ -1282,12 +1308,17 @@ def validate_explanation(analysis, spec: dict, *, _requirement_recipe_report: di
         missing_required |= required_checks - set(authorship["authored_fact_ids"])
     missing_required = sorted(missing_required)
     for fact_id in missing_required:
+        fact = by_id[fact_id]
+        message = "重要结果事实尚未在说明中引用。"
+        if fact["state"] == "observed_zero" and fact["evidence_eligibility"].get("counts_as_amount_evidence"):
+            message = "该项实算为零，仍须在当前说明中单独引用对应事实。"
         issues.append(
             {
                 "code": "missing_required_fact",
                 "severity": "warning",
-                "message": "重要结果事实尚未在说明中引用。",
+                "message": message,
                 "fact_id": fact_id,
+                "fact_location": {key: fact[key] for key in ("run_id", "row", "column")},
             }
         )
     for group in prepared.get("evidence_groups", []):

@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """生成 Excel 月结财务套表"""
+from calendar import monthrange
 import sys, os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from model import *
@@ -15,6 +16,9 @@ med  = Side(style="medium", color="14304F")
 B_ALL = Border(left=thin, right=thin, top=thin, bottom=thin)
 B_TOP = Border(left=thin, right=thin, top=Side(style="thin", color="14304F"), bottom=thin)
 NUM, NUM0, PCT, PCT1, DAY = '#,##0.00;[Red]-#,##0.00', '#,##0;[Red]-#,##0', '0.00%;[Red]-0.00%', '0.0%;[Red]-0.0%', '#,##0.0'
+
+MONTH_END = monthrange(PERIOD_Y, PERIOD_M)[1]
+CLOSING_DATE = f"{PERIOD_Y}-{PERIOD_M:02d}-{MONTH_END}"
 
 wb = Workbook(); wb.remove(wb.active)
 def sheet(name, widths, freeze=None, tab=NAVY):
@@ -288,7 +292,7 @@ r = head(ws, r, ["凭证号", "日期", "摘要", "科目代码", "科目名称"
 for e in JE:
     first = True
     for code, dr, cr, tag in e["lines"]:
-        r = row(ws, r, [e["no"] if first else "", f"{PERIOD_Y}-{PERIOD_M:02d}-31" if first else "",
+        r = row(ws, r, [e["no"] if first else "", CLOSING_DATE if first else "",
                         e["summary"] if first else "", code, COA_NAME[code], dr or "", cr or "", tag or ""],
                 [None, None, None, None, NUM, NUM, None], fill="FFFFFF" if first else None)
         ws.cell(r-1, 8).alignment = Alignment("left", "center")
@@ -379,9 +383,9 @@ r = note(ws, r+1, [
 # ==================== 05 合并资产负债表 ====================
 ws = sheet("05·合并资产负债表", [40, 18, 18, 16, 11, 34], freeze="A6")
 r = title(ws, 1, "合并资产负债表", 6,
-          f"{ENTITY_SHORT}  |  {PERIOD_Y}年{PERIOD_M}月31日  |  单位：元")
+          f"{ENTITY_SHORT}  |  {PERIOD_Y}年{PERIOD_M}月{MONTH_END}日  |  单位：元")
 r += 1
-r = head(ws, r, ["项　目", f"期末余额\n{PERIOD_Y}-{PERIOD_M:02d}-31", f"年初余额\n{PERIOD_Y}-01-01",
+r = head(ws, r, ["项　目", f"期末余额\n{CLOSING_DATE}", f"年初余额\n{PERIOD_Y}-01-01",
                  "变动额", "变动率", "说　明"], h=32)
 BS_MEMO = {
     "货币资金": "无受限资金；净现金状态",
@@ -522,7 +526,7 @@ r = note(ws, r+1, [
 # ==================== 07 AR 账龄及减值 ====================
 ws = sheet("07·AR账龄及减值", [26, 18, 11, 14, 18, 18, 14, 30], freeze="A6")
 r = title(ws, 1, "应收账款账龄结构与预期信用损失", 8,
-          f"{ENTITY_SHORT}  |  {PERIOD_Y}年{PERIOD_M}月31日  |  单位：万元  |  账面余额含增值税")
+          f"{ENTITY_SHORT}  |  {PERIOD_Y}年{PERIOD_M}月{MONTH_END}日  |  单位：万元  |  账面余额含增值税")
 r += 1
 r = band(ws, r, "一、按账龄组合计量的预期信用损失", 8)
 r = head(ws, r, ["账　龄", "账面余额", "占比", "预期信用\n损失率", "坏账准备", "账面价值",
@@ -583,7 +587,7 @@ mv = [("年初余额", AR_GROSS_O, AR_PROV_O, "上年末数"),
       ("本期收回", -(AR_ADD_YTD - (AR_GROSS - AR_GROSS_O) - AR_WRITEOFF_YTD), 0, "现金回收"),
       ("本期计提信用减值", 0, PL_YTD["impair"]["信用减值损失"], "计入信用减值损失"),
       ("本期核销", -AR_WRITEOFF_YTD, -AR_WRITEOFF_YTD, "经审批核销，不涉及现金"),
-      ("期末余额", None, None, f"{PERIOD_Y}-{PERIOD_M:02d}-31")]
+      ("期末余额", None, None, CLOSING_DATE)]
 gg, pp = 0, 0
 for n, g, p, memo in mv:
     if n == "期末余额": g, p = AR_GROSS, AR_PROV
@@ -663,7 +667,7 @@ r = note(ws, r+1, [
 # ==================== 09 AP 账龄与供应商 ====================
 ws = sheet("09·AP账龄与供应商", [26, 16, 12, 14, 14, 14, 14, 32], freeze="A6")
 r = title(ws, 1, "应付账款账龄、供应商结构与账期执行", 8,
-          f"{ENTITY_SHORT}  |  {PERIOD_Y}年{PERIOD_M}月31日  |  单位：万元")
+          f"{ENTITY_SHORT}  |  {PERIOD_Y}年{PERIOD_M}月{MONTH_END}日  |  单位：万元")
 r += 1
 r = band(ws, r, "一、应付账款账龄结构", 8)
 r = head(ws, r, ["账　龄", "期末余额", "占比", "年初余额", "变动额", "", "", "说　明"], h=26)
@@ -708,7 +712,7 @@ ap_purch = int(round(AP_CREDIT_COST_YTD * 1.075))
 for n, v, memo in [("年初余额", BSD_O["应付账款"], "上年末数"),
                    ("本期新增（采购及分包计提）", ap_purch, "含税口径"),
                    ("本期支付", -(ap_purch - (AP_TOTAL - BSD_O["应付账款"])), "银行转账及票据结算"),
-                   ("期末余额", AP_TOTAL, f"{PERIOD_Y}-{PERIOD_M:02d}-31")]:
+                   ("期末余额", AP_TOTAL, CLOSING_DATE)]:
     r = row(ws, r, [n, w(v), "", "", "", "", "", memo], [NUM, None, None, None, None, None, None],
             bold=(n in ("年初余额", "期末余额")), fill=GREY if n in ("年初余额", "期末余额") else None)
     ws.cell(r-1, 8).alignment = Alignment("left", "center"); ws.cell(r-1, 8).font = Font(FONT, 8.5, color="6B7B8C")

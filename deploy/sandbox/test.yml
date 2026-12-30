@@ -1,0 +1,15 @@
+services:
+  verify:
+    build:
+      context: ..
+      dockerfile: deploy/api.Dockerfile
+      target: worker-tests
+    network_mode: none
+    user: "1000:1000"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      FOUNDRY_SCRIPT_SOCKET: /run/foundry-script/worker.sock
+      FOUNDRY_LOCAL: "1"
+    volumes:
+      - scripts:/run/foundry-script:ro

@@ -21,8 +21,11 @@ import { errorText } from './shared.js';
  * source as it does on the board. The assistant may have reworded a line: the figures and links are the rule's, word
  * for word, and the rule's own line is a click away. It opens expanded or folded as 设置 says.
  */
-export function MonthBrief({ taskId, refreshKey, board, runs, analyses, datasets, superseded, readOnly = false, onOpen, onOpenResult }: {
+export function MonthBrief({ taskId, refreshKey, board, runs, analyses, datasets, superseded, readOnly = false, expanded, waiting, onOpen, onOpenResult, supplied }: {
   taskId: string;
+  supplied?: Brief;
+  expanded?: boolean;
+  waiting?: string[];
   /** Read again when this changes: the files, runs, drafts or board the lines are picked from. Anything else that
    * changes the task says so on TASK_CHANGED_EVENT, and the lines are read again then too. */
   refreshKey: string;
@@ -38,7 +41,9 @@ export function MonthBrief({ taskId, refreshKey, board, runs, analyses, datasets
   onOpenResult(run: AnalysisRun): void;
 }) {
   const { preferences } = usePreferences();
-  const [brief, setBrief] = useState<Brief | null>(null);
+  const [loaded, setBrief] = useState<Brief | null>(null);
+  const brief = supplied ?? loaded;
+  const [reading, setReading] = useState(false);
   const [error, setError] = useState('');
   const [original, setOriginal] = useState(false);
   // A confirmation, a disposition or the assistant's new wording changes the lines without a new file or run.
@@ -51,29 +56,32 @@ export function MonthBrief({ taskId, refreshKey, board, runs, analyses, datasets
   // A new task starts blank: no line of the last one stays up while this one is read.
   useEffect(() => { setBrief(null); setOriginal(false); }, [taskId]);
   useEffect(() => {
+    if (supplied) return;
     let live = true;
     const api = bridge();
     if (!api?.financeCall) return;
+    setReading(true);
     void (async () => {
       const answer = await api.financeCall!(taskId, 'month-brief') as Answer<Brief>;
       if (!live) return;
       // An answer without lines (a service from before the brief) shows nothing rather than half a block.
       if (answer.ok) { setBrief(Array.isArray(answer.value?.lines) ? answer.value : null); setError(''); } else setError(answer.message);
-    })().catch((failure: unknown) => { if (live) setError(errorText(failure)); });
+    })().catch((failure: unknown) => { if (live) setError(errorText(failure)); }).finally(() => { if (live) setReading(false); });
     return () => { live = false; };
-  }, [taskId, refreshKey, changes]);
+  }, [taskId, refreshKey, changes, supplied]);
   const replaced = useMemo(() => new Set(superseded), [superseded]);
   // A quiet note in its place: the brief only gathers what the pages below already say, and they carry their own alerts.
-  if (!brief) return error ? <p className="analysis-note">{`本月三句话暂时读不出：${error}`}</p> : null;
+  if (!brief) return expanded ? <><h2>本月三句话</h2><p>{error || (reading ? '正在核对本期摘要…' : '还没有可展示的摘要。')}</p></> : error ? <p className="analysis-note">{`本月三句话暂时读不出：${error}`}</p> : null;
   const contextOf = (run: AnalysisRun): FigureSourceContext => ({ run, analysis: analyses.find((row) => row.id === run.analysis_id), datasets, superseded: replaced });
   const sources: Sources = { cards: board?.cards ?? [], runs, contextOf, onOpen, onOpenResult };
   const worded = brief.worded && !original ? brief.worded.lines : {};
-  return <details className="analysis-details analysis-brief fnd-fold-inset" open={preferences.brief_open}>
+  return <details className="analysis-details analysis-brief fnd-fold-inset" open={expanded ?? preferences.brief_open}>
     <DisclosureSummary>本月三句话</DisclosureSummary>
     <ol className="analysis-brief__lines">
       {brief.lines.map((line) => <li key={line.key} data-failed={line.failed ? '' : undefined}>
         <span className="analysis-brief__label">{line.label}</span>
         <p>{partsOf(line, worded[line.key]).map((part, index) => <BriefWords key={index} part={part} sources={sources} />)}
+          {line.key === 'waiting' && waiting?.filter(t => !line.text.includes(t)).map((t,i) => <span key={i}> · {t}</span>)}
           {line.ask && !readOnly ? <> <AskLink ask={line.ask} label="让助手做回款健康分析" /></> : null}</p>
       </li>)}
     </ol>
@@ -81,7 +89,7 @@ export function MonthBrief({ taskId, refreshKey, board, runs, analyses, datasets
       {brief.worded ? <>{original ? '这是规则写的原句。' : `措辞由${brief.worded.by === 'assistant' ? '助手' : '你'}改过，数和能点开的部分没改。`}
         <Button variant="link" size="sm" type="button" onClick={() => setOriginal((value) => !value)}>{original ? '看改过的措辞' : '看原句'}</Button></>
         : '数字按规则从看板、风险雷达和月结待办里挑，点开看来源。'}
-      {readOnly ? null : <AskLink ask="month-brief" label="让助手改措辞" />}
+      {readOnly || supplied ? null : <AskLink ask="month-brief" label="让助手改措辞" />}
     </p>
   </details>;
 }

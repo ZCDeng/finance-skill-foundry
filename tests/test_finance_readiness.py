@@ -595,3 +595,22 @@ def test_dataset_add_names_a_missing_file_as_missing(tmp_path):
     _task_obj, analysis, _store = _task(tmp_path)
     with pytest.raises(FoundryError, match="not found: gone.csv"):
         analysis.add_dataset(tmp_path / "run_outputs" / "gone.csv", name="gone")
+
+
+def test_readiness_checks_each_structure_collection_once_per_report(tmp_path, monkeypatch):
+    from collections import Counter
+
+    _, analysis, store = _task(tmp_path)
+    for name in ("service_ledger.csv", "service_budget.csv"):
+        analysis.add_dataset(_write_csv(tmp_path / name, _csv_rows(name)), name=name)
+    calls = Counter()
+    original = store._list
+
+    def counted(kind):
+        calls[kind] += 1
+        return original(kind)
+
+    monkeypatch.setattr(store, "_list", counted)
+    for count in (1, 2):
+        store.finance_readiness({})
+        assert calls["structure_proposals"] == calls["structure_confirmations"] == count

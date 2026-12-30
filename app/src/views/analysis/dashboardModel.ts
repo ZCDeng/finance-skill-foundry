@@ -98,7 +98,7 @@ export type CarryAttempt = {
 /** A card before it is saved: the backend gives it an id and records who pinned it. */
 export type CardDraft = Pick<DashboardCard, 'kind' | 'title' | 'state' | 'run_id' | 'select'> & { template?: TemplateId | null };
 
-export type Dashboard = { id: string; parent_id: string | null; created_at: string; cards: DashboardCard[] };
+export type Dashboard = { id: string; seq?: number; parent_id: string | null; created_at: string; cards: DashboardCard[] };
 
 /** Pins a draft to the task's board and says how it went, in a sentence for the manager. */
 export type PinBoard = { pin(draft: CardDraft): Promise<string> };

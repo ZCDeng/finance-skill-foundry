@@ -1,0 +1,8 @@
+**
+!build/sandbox/*.tar.gz
+!foundry/__init__.py
+!foundry/runner.py
+!foundry/runner_entry.py
+!foundry/compute/__init__.py
+!foundry/compute/script_worker.py
+!foundry/compute/linux_sandbox.py

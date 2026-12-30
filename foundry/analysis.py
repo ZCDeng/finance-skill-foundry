@@ -20,8 +20,10 @@ from typing import Any, Callable
 import duckdb
 from openpyxl import Workbook
 from openpyxl.comments import Comment
+from openpyxl.styles import Font
 
 from foundry.analysis_data import MAX_SOURCE_BYTES, SUPPORTED, json_value, parse_source
+from foundry.analysis_visibility import PrivateAnalysis, check_access, stamp_thread
 from foundry.analysis_sql import CONFIG, execute_sql, method_template, validate_relationship_contract
 from foundry.analysis_parameters import normalize_parameter_metadata, method_parameters
 from foundry.analysis_period import bind_period, normalize_period_binding, resolve_period
@@ -30,7 +32,7 @@ from foundry.fsutil import write_json_atomic
 from foundry.locking import exclusive
 from foundry.task import Task, now_iso
 from foundry.sheet import survives_a_cell, put_number
-from foundry.report_documents import report_document_excel_rows
+from foundry.report_documents import negative_figure, report_document_excel_rows
 
 ID = re.compile(r"^[0-9a-f]{32}$")
 ALIAS = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
@@ -127,8 +129,13 @@ BASIS = {
 
 
 def _bytes(value: Any) -> bytes:
+    return _json_bytes(json_value(value))
+
+
+def _json_bytes(value: Any) -> bytes:
+    """Canonical encoding for values already decoded from JSON or PostgreSQL JSONB."""
     return json.dumps(
-        json_value(value),
+        value,
         ensure_ascii=False,
         sort_keys=True,
         separators=(",", ":"),
@@ -415,12 +422,14 @@ def _repair_budget(receipt: dict, history: list[dict]) -> dict:
 
 
 def _new(task: Task, **fields) -> dict:
+    from foundry.identity import stamp
     return {
         "id": uuid.uuid4().hex,
         "task_id": task.id,
         "schema_version": 1,
         "created_at": now_iso(),
         **json_value(fields),
+        **stamp(fields.get("session_id")),
     }
 
 
@@ -511,6 +520,10 @@ def _empty_script_result() -> dict:
 class AnalysisStore:
     def __init__(self, task: Task):
         self.task = task
+        # Rows fetched by _paths belong to this task and are immutable. Consume once
+        # through _read so visibility and integrity checks still run for every row.
+        self._prefetched = {}
+        self._collections = {}
         self.root = task.root / "analysis"
         if self.root.is_symlink():
             raise FoundryError("analysis root cannot use symbolic links")
@@ -543,17 +556,26 @@ class AnalysisStore:
     def _read(self, path: Path) -> dict:
         self._inside(path)
         try:
-            record = json.loads(path.read_text(encoding="utf8"))
+            if self.task.store.db:
+                from foundry.db import coordinates
+                record = self._prefetched.pop(path, None)
+                if record is None:
+                    record = self.task.store.db.get(self.task.id, *coordinates(path.relative_to(self.root)))
+                if record is None:
+                    raise ValueError("record not found")
+            else:
+                record = json.loads(path.read_text(encoding="utf8"))
         except (OSError, ValueError) as exc:
             raise FoundryError(f"analysis object is unavailable: {path.name}") from exc
         check = dict(record)
         digest = check.pop("_integrity_hash", None)
         if (
             not digest
-            or digest != _hash(check)
+            or digest != _hash_bytes(_json_bytes(check))
             or record.get("task_id") != self.task.id
         ):
             raise FoundryError("analysis object integrity check failed")
+        check_access(self.task, path.parent.name, record)
         return record
 
     def _write(self, path: Path, record: dict) -> dict:
@@ -568,8 +590,18 @@ class AnalysisStore:
         if path.exists():
             raise FoundryError("immutable analysis object already exists")
         record = json_value(record)
-        record["seq"] = self._next_seq()
-        record["_integrity_hash"] = _hash(record)
+        stamp_thread(self.task, path.parent.name, record)
+        # Give source-free work (including narrative drafts) an immutable
+        # owner at commit time. Never relabel imported snapshots or runs.
+        if path.parent.name in {"drafts", "requirements", "completions"} or path.name == "meta.json":
+            meta = self.task.meta()
+            if meta.get("kind") == "monthly" and meta.get("period_result_id"):
+                record.setdefault("period_result_id", meta["period_result_id"])
+        if self.task.store.db:
+            self.task.store.db.save_analysis(self.task.id, path.relative_to(self.root), record)
+        else:
+            record["seq"] = self._next_seq()
+            record["_integrity_hash"] = _hash(record)
         write_json_atomic(path, record)
         return record
 
@@ -598,12 +630,27 @@ class AnalysisStore:
         its record and takes the ones read now: records are immutable, so listing again with it reads only those
         committed since."""
         root = self._inside(self.root / kind)
-        paths = root.glob("*.json") if root.exists() else []
+        paths = self._paths(root)
         read = {} if read is None else read
         for path in paths:
             if path not in read:
-                read[path] = self._read(path)
+                try:
+                    read[path] = self._read(path)
+                except PrivateAnalysis:
+                    continue
         return sorted(read.values(), key=lambda r: (r.get("seq", 0), r["created_at"], r["id"]))
+
+    def _paths(self, root, *, datasets=False):
+        if self.task.store.db:
+            collection = str(root.relative_to(self.root))
+            records = self._collections.get(collection)
+            if records is None:
+                records = self.task.store.db.items(self.task.id, collection)
+            paths = {(root / key / "meta.json" if datasets else root / (key + ".json")): row
+                     for key, row in records.items()}
+            self._prefetched.update(paths)
+            return paths.keys()
+        return root.glob("*/meta.json" if datasets else "*.json")
 
     def _get_method(self, method_id: str) -> dict:
         _assert_id(method_id)
@@ -620,9 +667,11 @@ class AnalysisStore:
     def _methods(self) -> list[dict]:
         # Only explicitly saved, sanitized methods cross task boundaries. This
         # lookup never reads another task's snapshots, revisions, or run outputs.
+        store = self.task.store
+        tasks = (store.get(tid) for tid in store.db.method_tasks()) if store.db else store.list("all")
         methods = [
             method
-            for task in self.task.store.list("all")
+            for task in tasks
             for method in AnalysisStore(task)._list("methods")
         ]
         return sorted(
@@ -634,7 +683,7 @@ class AnalysisStore:
         """Every published dataset record of the task, oldest first, without reading its rows."""
         root = self._inside(self.root / "datasets")
         datasets = (
-            [record for path in root.glob("*/meta.json")
+            [record for path in self._paths(root, datasets=True)
              if self._dataset_published(record := self._read(path))]
             if root.exists()
             else []
@@ -647,11 +696,25 @@ class AnalysisStore:
         run on files it may read as it reads them (analysis_in_view, run_in_view), and runs are read against the
         latest of those versions as it reads it (as analysis_requirements_list names its current one); the caller
         filters the rest. ``cache`` as for run_in_view, so the drafts and receipts of the same read share it."""
+        if self.task.store.db:
+            # Keep one consistent database snapshot per read. Normal permission,
+            # integrity and publication checks still execute on every fetched row.
+            reader = AnalysisStore(self.task)
+            reader._collections = self.task.store.db.collections(self.task.id, (
+                "requirements", "revisions", "runs", "datasets", "dataset_display_names",
+                "drafts", "evidence_checks", "completions", "source_batches",
+            ))
+            return reader._state(allowed, cache)
+        return self._state(allowed, cache)
+
+    def _state(self, allowed, cache):
         from foundry.result_semantics import declared_runs
 
         requirements = self._list("requirements")
         shown = requirements
         analyses, runs = self._list("revisions"), self._list("runs")
+        from foundry.finance_basis import read_themes
+        analyses, runs = read_themes(self, analyses, runs)
         if allowed is not None:
             from foundry.finance_requirements import requirements_readable, requirements_version_view
 
@@ -674,10 +737,11 @@ class AnalysisStore:
         from foundry.finance_controls import superseded_snapshots
 
         datasets = self.published_datasets()
+        names = self._display_names() if datasets else {}
         return {
             "schema_version": 1,
             "task_id": self.task.id,
-            "datasets": [self.dataset_display_view(row) for row in datasets],
+            "datasets": [self.dataset_display_view(row, names=names) for row in datasets],
             # Snapshots a newer file or a published source refresh has replaced: a result that read one is out of
             # date until it is calculated again. The rule the controls and the close status use.
             "superseded_datasets": sorted(superseded_snapshots(
@@ -704,6 +768,7 @@ class AnalysisStore:
         name: str,
         metadata: dict | None = None,
         allow_duplicate: bool = False,
+        close_result: bool = False,
         allowed: set[str] | None = None,
     ) -> dict:
         """File these bytes as a dataset. ``allowed``, a session's snapshot ceiling, keeps the earlier uploads it
@@ -736,17 +801,17 @@ class AnalysisStore:
                 # marked as the same upload, rather than filing a second one she
                 # then has to tell apart.
                 return {**existing, "duplicate_of": existing["id"]}
+        extra: dict[str, Any] = {}
+        if suffix == ".xlsx":
+            from foundry.workbook_health import check_workbook
+            extra["workbook_health"] = check_workbook(data)
+            if close_result:
+                from foundry.period_result import require_health
+                require_health(extra["workbook_health"], path.name)
         parsed = parse_source(data, suffix, metadata)
         for paragraph in parsed.get("paragraphs", []):
             paragraph["source_hash"] = source_hash
         encoded = _bytes(parsed)
-        extra: dict[str, Any] = {}
-        if suffix == ".xlsx":
-            # Hints only, read before the lock: check_workbook never raises, so
-            # nothing it finds can refuse or delay the import beyond its own scan.
-            from foundry.workbook_health import check_workbook
-
-            extra["workbook_health"] = check_workbook(data)
         record = _new(
             self.task,
             name=name,
@@ -760,18 +825,25 @@ class AnalysisStore:
             metadata=metadata,
             transformation=parsed["transformation"],
             source_file="source" + suffix,
+            # Sessions deduplicate only against their own snapshot ceiling. A
+            # hidden upload may have the same bytes, even under another name.
+            **({"duplicate_allowed": True} if self.task.store.db and (allow_duplicate or allowed is not None) else {}),
             **extra,
         )
         folder = self._inside(self.root / "datasets" / record["id"])
         with exclusive(self.task.lock_path, timeout=10):
+            if not allow_duplicate:
+                existing = self._same_source(source_hash, allowed)
+                if existing is not None:
+                    return {**existing, "duplicate_of": existing["id"]}
             self._inside(folder)
             folder.mkdir(parents=True, exist_ok=False)
             (folder / record["source_file"]).write_bytes(data)
             (folder / "data.json").write_bytes(encoded)
+            from foundry.compute.snapshots import archive_dataset
+            archive_dataset(getattr(self.task.store, "archive_root", self.task.store.var_root), record, data, encoded)
             # Commit metadata last: readers never observe a partially imported dataset.
-            record["seq"] = self._next_seq()
-            record["_integrity_hash"] = _hash(record)
-            write_json_atomic(folder / "meta.json", record)
+            record = self._write_locked(folder / "meta.json", record)
         return record
 
     def _same_source(self, source_hash: str, allowed: set[str] | None = None) -> dict | None:
@@ -783,14 +855,14 @@ class AnalysisStore:
         snapshot ceiling) is no part of what the session reads: its bytes are
         filed as the session's own, exactly as when no one holds them.
         """
-        for row in self.state()["datasets"]:
+        for row in self.published_datasets():
             if allowed is not None and row["id"] not in allowed:
                 continue
             if row.get("source_hash") != source_hash:
                 continue
             if (row.get("transformation") or {}).get("structure"):
                 continue
-            return row
+            return self.dataset_display_view(row)
         return None
 
     def derive_table_snapshot(self, source_dataset_id: str, declaration: dict) -> dict:
@@ -851,9 +923,9 @@ class AnalysisStore:
             destination.mkdir(parents=True, exist_ok=False)
             (destination / record["source_file"]).write_bytes(data)
             (destination / "data.json").write_bytes(encoded)
-            record["seq"] = self._next_seq()
-            record["_integrity_hash"] = _hash(record)
-            write_json_atomic(destination / "meta.json", record)
+            from foundry.compute.snapshots import archive_dataset
+            archive_dataset(getattr(self.task.store, "archive_root", self.task.store.var_root), record, data, encoded)
+            record = self._write_locked(destination / "meta.json", record)
         return record
 
     def read_dataset(self, dataset_id: str) -> dict:
@@ -878,10 +950,14 @@ class AnalysisStore:
                 "dataset integrity check failed: missing or invalid snapshot"
             ) from exc
 
-    def dataset_display_view(self, dataset: dict) -> dict:
+    def _display_names(self):
+        # Ordered by immutable revision sequence. Keep the latest title per
+        # dataset for this one read, never across requests or workspaces.
+        return {r["dataset_id"]: r for r in self._list("dataset_display_names")}
+
+    def dataset_display_view(self, dataset: dict, *, names=None) -> dict:
         """Display labels never replace the source name used by financial lineage."""
-        records = self._list("dataset_display_names")
-        latest = next((row for row in reversed(records) if row["dataset_id"] == dataset["id"]), None)
+        latest = (self._display_names() if names is None else names).get(dataset["id"])
         if latest is None:
             return dataset
         return {**dataset, "display_name": latest["display_name"], "display_name_revision": latest["id"]}
@@ -915,6 +991,8 @@ class AnalysisStore:
         (_author_ceiling); the manager's is saved as before."""
         if not isinstance(spec, dict):
             raise FoundryError("analysis spec must be an object")
+        from foundry.finance_basis import analysis_stamp
+        stamp = analysis_stamp(self.task, spec.get("theme", "finance"))
         question = _safe_text(
             spec.get("question"), "question", required=True, maximum=20000
         )
@@ -932,6 +1010,8 @@ class AnalysisStore:
             if not isinstance(alias, str) or not ALIAS.fullmatch(alias):
                 raise FoundryError(f"invalid dataset alias: {alias}")
             self.read_dataset(dataset_id)
+        if stamp["theme"] == "operations":
+            stamp = analysis_stamp(self.task, "operations", bindings)
         aggregate_plan = None
         if structured:
             from foundry.analysis_aggregate import validate_aggregate_plan
@@ -994,6 +1074,7 @@ class AnalysisStore:
         )
         record = _new(
             self.task,
+            **stamp,
             **({"engine": engine, "aggregate_plan": aggregate_plan} if structured else {}),
             question=question,
             sql=sql,
@@ -1016,7 +1097,11 @@ class AnalysisStore:
         return self._write(self._object_path("revisions", record["id"]), record)
 
     def get_analysis(self, analysis_id: str) -> dict:
-        return self._get("revisions", analysis_id)
+        revision = self._get("revisions", analysis_id)
+        if "theme" in revision:
+            return revision
+        from foundry.finance_basis import read_themes
+        return read_themes(self, [revision], [])[0][0]
 
     def get_run(self, run_id: str) -> dict:
         run = self._get("runs", run_id)
@@ -1024,6 +1109,9 @@ class AnalysisStore:
             path = self._inside(self.root / output["artifact_path"])
             if not path.is_file() or _hash_bytes(path.read_bytes()) != output["sha256"]:
                 raise FoundryError("run output integrity check failed")
+        if "theme" not in run or run.get("finance_basis_id"):
+            from foundry.finance_basis import read_themes
+            return read_themes(self, [], [run])[1][0]
         return run
 
     def verified_run(self, run_id: str, allowed: set[str] | None, cache: dict) -> dict:
@@ -1363,10 +1451,13 @@ class AnalysisStore:
             return FinanceStore(
                 self.task, snapshot_ids=allowed, session_id=session_id, context_revision=context_revision
             ).run_revision(analysis)
+        from foundry.finance_basis import analysis_stamp
+        stamp = analysis_stamp(self.task, analysis.get("theme", "finance"), analysis["bindings"], allowed=allowed)
         if analysis.get("engine") in {"python", "shell"}:
             return self.run_script(
                 {
                     "code": analysis["code"],
+                    "theme": stamp["theme"],
                     "language": analysis["engine"],
                     "bindings": analysis["bindings"],
                     "question": analysis["question"],
@@ -1433,7 +1524,7 @@ class AnalysisStore:
                 result = {"error": str(exc), "deterministic": True,
                           "duration_seconds": time.monotonic() - started}
         else:
-            result = execute_sql(datasets, analysis)
+            result = execute_sql(datasets, analysis, var_root=self.task.store.var_root)
         succeeded = "error" not in result
         output_hash = _hash(result["result"]) if succeeded else None
         # The earlier runs are read under the lock the run is committed under: none lands between the two, so a reader
@@ -1457,6 +1548,7 @@ class AnalysisStore:
             record = _new(
                 self.task,
                 analysis_id=analysis_id,
+                **stamp,
                 **({"engine": "structured_aggregate", "aggregate_plan": analysis["aggregate_plan"],
                     "finance_scope": analysis["aggregate_plan"].get("scope", {})}
                    if structured else {}),
@@ -2442,6 +2534,11 @@ class AnalysisStore:
                 limitations=limitations,
             ),
         )
+        if parent and (document or {}).get("schema_version") == 2:
+            from foundry.report_collaboration import assert_current
+            with exclusive(self.task.lock_path, timeout=10):
+                assert_current(self, parent["id"])
+                return self._write_locked(self._object_path("drafts", record["id"]), record)
         return self._write(self._object_path("drafts", record["id"]), record)
 
     def add_report_source(self, path: Path, *, name: str | None = None) -> dict:
@@ -2522,6 +2619,7 @@ class AnalysisStore:
         content_mode: str | None = None,
         projection_hash: str | None = None,
         allowed: set[str] | None = None,
+        _projection: dict | None = None,
     ) -> dict:
         if format not in REPORT_EXPORT_FORMATS:
             raise FoundryError("report export format must be md, xlsx, docx, pdf or html")
@@ -2533,7 +2631,11 @@ class AnalysisStore:
         elif content_mode not in {"management", "audit"}:
             raise FoundryError("report export mode must be management or audit")
         template_version = (draft.get("document") or {}).get("template_version")
-        projection = None
+        projection = _projection
+        if projection is not None and (projection["projection_hash"] != projection_hash
+                                       or projection["draft_id"] != draft_id
+                                       or projection["content_hash"] != draft["content_hash"]):
+            raise FoundryError("report receipt does not match the rendered projection")
         if projection_hash is not None and allowed is not None:
             # A session's receipt names a projection the server reads for it, never one it only asserts: an asserted
             # hash could take the archive name of another export and break it. (The CLI files only the desktop's.)
@@ -2591,9 +2693,10 @@ class AnalysisStore:
                         projection_hash=projection_hash,
                         template_version=template_version,
                         source_sha256=digest,
+                        **({"review_marker": projection["marker"], "review_status": projection["review_status"],
+                            "publication_status": projection["publication_status"]} if projection else {}),
                     )
-                    manifest["_integrity_hash"] = _hash(manifest)
-                    write_json_atomic(manifest_path, manifest)
+                    manifest = self._write_locked(manifest_path, manifest)
                 finally:
                     temporary.unlink(missing_ok=True)
         return {
@@ -2604,7 +2707,7 @@ class AnalysisStore:
             "sha256": digest,
             "content_hash": draft["content_hash"],
             **({"content_mode": content_mode, "projection_hash": projection_hash} if content_mode and projection_hash else {}),
-            "publication_status": draft["publication_status"],
+            "publication_status": manifest.get("publication_status", draft["publication_status"]),
         }
 
     def projection_for_draft(self, draft_id: str, mode: str = "management", *, allowed: set[str] | None = None,
@@ -2614,7 +2717,8 @@ class AnalysisStore:
         from foundry.financial_evidence import consistency_dataset_ids, recipe_dataset_ids
         from foundry.report_projection import build_report_projection
 
-        draft = self.draft_in_view(self.get_draft(draft_id), allowed, cache=cache)
+        from foundry.report_collaboration import projection_identity
+        draft = projection_identity(self, self.draft_in_view(self.get_draft(draft_id), allowed, cache=cache))
         dataset_ids: set[str] = set()
         runs: dict[str, dict] = {}
         for run_id in draft.get("run_ids", []) or []:
@@ -2782,6 +2886,10 @@ class AnalysisStore:
                             structured_sheet = workbook.create_sheet(sheet_name)
                             for row in rows:
                                 _append_excel(structured_sheet, row)
+                                if sheet_name == "财务表格" and row[3] == "tableCell":
+                                    if negative_figure(str(row[4])):
+                                        structured_sheet.cell(structured_sheet.max_row, 5).font = Font(
+                                            name="IBM Plex Mono", color="FF94463D")
                     from foundry.report_estimates import ESTIMATE_LABEL, estimated_cells
 
                     # Cells the server's requirement check stored on this draft found estimated or declared.
@@ -2891,9 +2999,11 @@ class AnalysisStore:
                         content_hash=draft["content_hash"],
                         content_mode=projection["content_mode"],
                         projection_hash=projection["projection_hash"],
+                        review_marker=projection["marker"],
+                        publication_status=projection["publication_status"],
+                        review_status=projection["review_status"],
                     )
-                    manifest["_integrity_hash"] = _hash(manifest)
-                    write_json_atomic(manifest_path, manifest)
+                    manifest = self._write_locked(manifest_path, manifest)
                 finally:
                     temporary.unlink(missing_ok=True)
             digest = _hash_bytes(path.read_bytes())
@@ -2906,7 +3016,7 @@ class AnalysisStore:
             "content_hash": draft["content_hash"],
             "content_mode": projection["content_mode"],
             "projection_hash": projection["projection_hash"],
-            "publication_status": draft["publication_status"],
+            "publication_status": projection["publication_status"],
         }
 
     def save_method(self, analysis_id: str, name: str) -> dict:
@@ -3057,10 +3167,13 @@ class AnalysisStore:
         result_role = _result_role(spec.get("result_role"), default=default_result_role)
         scope = _scope_metadata(spec.get("scope"))
         period_binding = normalize_period_binding(spec.get("period_binding"), engine=language)
+        from foundry.finance_basis import analysis_stamp
+        stamp = analysis_stamp(self.task, spec.get("theme", "finance"), bindings, allowed=allowed)
         topic = _script_topic(spec.get("topic"))
         revision = _new(
             self.task,
             question=spec.get("question", "脚本分析"),
+            **stamp,
             engine=language,
             **({"topic": topic} if topic else {}),
             code=code,
@@ -3204,6 +3317,7 @@ class AnalysisStore:
         record = _new(
             self.task,
             analysis_id=revision["id"],
+            **stamp,
             **requirements_snapshot,
             **declaration,
             result_role=result_role,

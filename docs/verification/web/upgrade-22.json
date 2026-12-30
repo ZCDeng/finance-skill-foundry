@@ -1,0 +1,313 @@
+{
+  "date": "2026-12-31",
+  "environment": "local, synthetic only",
+  "base": "40e357c29cc687b59c403dc770c93ba9429c7eda",
+  "production_changed": false,
+  "source_files": 1319,
+  "source_manifest_sha256": "43c67f3f12c5d7fd2221fc9a21190ad8df553b68718a35ae5d3532b27f4452eb",
+  "changed_since_shards_started": [
+    "app/src/views/analysis/BillingPanel.tsx",
+    "app/src/views/guide/articles.ts",
+    "app/src/web/WebApp.tsx",
+    "app/tests/billing-panel.test.tsx",
+    "app/tests/guide-follow.test.tsx",
+    "app/tests/periodWindow.test.tsx",
+    "foundry/period_result.py",
+    "foundry/period_view.py",
+    "foundry/resources/demo_pack/expected.json",
+    "foundry/resources/demo_pack/pack.json",
+    "foundry/resources/demo_pack/华宸物业_2026年09月_月结财务套表_GL-AP-AR-CF.xlsx",
+    "foundry/resources/demo_pack/演示说明.md",
+    "foundry/structure_templates.py",
+    "foundry/web/routes/period_results.py",
+    "tests/fixtures/demo_pack/build.py",
+    "tests/fixtures/demo_pack/build_demo.py",
+    "tests/test_demo_pack.py",
+    "tests/test_integrations.py",
+    "tests/test_period_view.py",
+    "tests/test_sample_reference.py",
+    "tests/test_structure_templates.py",
+    "tests/test_web_scope_policy.py"
+  ],
+  "gaps": [
+    "W7",
+    "W7b",
+    "W7c",
+    "W7d",
+    "W7e",
+    "W8b",
+    "W8c",
+    "W8d",
+    "W8e",
+    "W8f",
+    "W10c",
+    "W11",
+    "W14",
+    "W15",
+    "W16",
+    "W20",
+    "W21",
+    "W23",
+    "W24",
+    "W25",
+    "W26",
+    "W27"
+  ],
+  "backend": {
+    "original_inventory": 7369,
+    "added_cases": [
+      "tests/test_demo_pack.py::test_september_uses_real_month_end_dates",
+      "tests/test_integrations.py::test_new_example_replaces_only_the_version_zero_choice",
+      "tests/test_structure_templates.py::test_only_the_matching_month_end_may_roll_over"
+    ],
+    "inventory": 7372,
+    "shards": {
+      "0": {
+        "passed": 1851,
+        "skipped": 3,
+        "junit_sha256": "ba596efd889665178994eb5c18a366135bdf4b38e7c80476604c487753633c64",
+        "exceptions": {
+          "tests/test_sandbox_leases.py::test_real_linux_refusals[import socket; socket.socket()]": "skipped",
+          "tests/test_sandbox_leases.py::test_real_linux_refusals[import os; os.fork()]": "skipped",
+          "tests/test_sandbox_leases.py::test_real_linux_refusals[open('large', 'wb').write(b'x' * 16777217)]": "skipped"
+        }
+      },
+      "1": {
+        "passed": 1368,
+        "failure": 1,
+        "skipped": 2,
+        "junit_sha256": "a091dc571278011d91cf86d501ad0e55afd3c8ed942dbdb675bd51b0ce9fac91",
+        "exceptions": {
+          "tests/test_finance_readable_receipt.py::test_production_sdk_next_model_tool_result_keeps_raw_native_authority[repair-and-qualification]": "failure",
+          "tests/test_script_worker.py::test_real_worker_and_limits": "skipped",
+          "tests/test_script_worker.py::test_worker_does_not_archive_partial_results": "skipped"
+        }
+      },
+      "2": {
+        "passed": 2350,
+        "failure": 1,
+        "junit_sha256": "3df2ed5bebd5a526fc2b4e80a420ee7a88f24993e48f540b305bf76ad7397839",
+        "exceptions": {
+          "tests/test_sample_reference.py::test_the_next_month_route_adopts_what_the_practice_task_confirmed": "failure"
+        }
+      },
+      "3": {
+        "passed": 1792,
+        "skipped": 1,
+        "junit_sha256": "a019d6a8e01d187d360290d6aa461abb58d6441c94fa1c5e12fa62c04be3dd6b",
+        "exceptions": {
+          "tests/test_analysis_workbook_import.py::test_user_property_workbooks_register_readonly_in_tmp": "skipped"
+        }
+      }
+    },
+    "postgres_rechecks": {
+      "recheck1": {
+        "passed": 44,
+        "junit_sha256": "2619f54afd40d08fef0644262309e74d25ae9ed9c7facf9c7fd15cb88575097f",
+        "exceptions": {}
+      },
+      "recheck2": {
+        "passed": 128,
+        "junit_sha256": "81ee1409de114fd6fc7ea333a69648d50bfd1a149c7b3c89bf4e7000bcee7e9e",
+        "exceptions": {}
+      },
+      "recheck3": {
+        "failure": 1,
+        "junit_sha256": "f739bde86e738473adbdda0e3033d97f26e126dc362825b2f57c05430a694e7c",
+        "exceptions": {
+          "tests/test_finance_readable_receipt.py::test_production_sdk_next_model_tool_result_keeps_raw_native_authority[repair-and-qualification]": "failure"
+        }
+      },
+      "recheck4": {
+        "passed": 47,
+        "junit_sha256": "69914b7cda0728a7c119bf0fe0a743320303bc9f03aabcf8d5c61b8c65254964",
+        "exceptions": {}
+      },
+      "recheck5": {
+        "failure": 1,
+        "junit_sha256": "82866c0c995aba5f41d8128d4020f6f7fc4e5c93f1ef2842d5ae43c9e222cf1d",
+        "exceptions": {
+          "tests/test_finance_readable_receipt.py::test_production_sdk_next_model_tool_result_keeps_raw_native_authority[repair-and-qualification]": "failure"
+        }
+      },
+      "recheck6": {
+        "passed": 1,
+        "junit_sha256": "9af1ab27f16251ab0cdad967aa1e798547e2608fdd484767c99c2d3cfd3654ca",
+        "exceptions": {}
+      },
+      "recheck7": {
+        "passed": 319,
+        "junit_sha256": "c9c3fe434dc2fd262372e59f9adbe3a086cf38442dfa3990d67db74f4ff43cba",
+        "exceptions": {}
+      }
+    },
+    "linux_worker": {
+      "passed": 23,
+      "junit_sha256": "c3cb28efe216b5062059252bd0ed513021dbf3003506dd7858744435de3f621f",
+      "exceptions": {}
+    },
+    "distinct_latest_outcomes": {
+      "passed": 7371,
+      "skipped": 1
+    },
+    "remaining": {
+      "tests/test_analysis_workbook_import.py::test_user_property_workbooks_register_readonly_in_tmp": "skipped"
+    }
+  },
+  "frontend": {
+    "vitest": 1307,
+    "files": 98,
+    "log_sha256": "0d85479c5370367918e4e62d1ad873789c5ba59f6263f935a6ccc9cfd06af0b6",
+    "pytest_release_checks": {
+      "passed": 5
+    },
+    "typescript": "passed",
+    "vite": "passed",
+    "asset": "assets/index-Bh--Ryhs.js",
+    "asset_sha256": "37d052154500c79a6416e495e58218deaedba9ab8dd5481289b21227d676d177"
+  },
+  "team": {
+    "reference_created": true,
+    "reference_seconds": 185.433,
+    "controls": 83,
+    "pass": 79,
+    "break": 4,
+    "datasets": 42,
+    "drafts": 1,
+    "pages": 2,
+    "pdf_bytes": 568875,
+    "role_widths": {
+      "analyst": 1280,
+      "manager": 1440,
+      "viewer": 390,
+      "admin": 1280
+    },
+    "pdf_sha256": "292cc2f6b2de545e654e016863ffef567424cbab38cf9670f1922614d60d29d6"
+  },
+  "collaboration": {
+    "replicas": 2,
+    "chat": {
+      "viewer_turn_ms": 262,
+      "frames": 4,
+      "resumed_frames": 2
+    },
+    "clients": [
+      "analyst",
+      "viewer"
+    ],
+    "samples_ms": [
+      229,
+      265,
+      251,
+      216,
+      216,
+      216,
+      216,
+      200,
+      201,
+      217,
+      199,
+      200,
+      200,
+      183,
+      202,
+      215,
+      217,
+      304,
+      347,
+      219
+    ],
+    "p95_ms": 304,
+    "reconnect_ms": 7854,
+    "subscriptions": {
+      "viewer": 2,
+      "analyst": 2
+    },
+    "different_cards_committed": true,
+    "stale_write": 409,
+    "unauthorized_approval": 403,
+    "revoked_session": 401,
+    "private_thread_isolated": true,
+    "audit_verified": true
+  },
+  "collection": {
+    "rows": {
+      "property": 45880,
+      "receivable": 4849944,
+      "receipt": 4238604
+    },
+    "import_seconds": 68.468,
+    "compute_seconds": [
+      6.842,
+      5.871,
+      6.046
+    ],
+    "median_seconds": 6.046,
+    "peak_worker_bytes": 1936916480,
+    "limit_seconds": 15,
+    "within_limits": true,
+    "host": "macOS-27.4-arm64-arm-64bit-Mach-O",
+    "result_identical_to": "receivables-485w-final.json"
+  },
+  "migration": {
+    "import_seconds": 82.454,
+    "rows": {
+      "property": 45880,
+      "receivable": 4849944,
+      "receipt": 4238604
+    },
+    "preparation_seconds": 32.274,
+    "bills": 2116800,
+    "compute_seconds": [
+      7.448,
+      7.772,
+      6.096
+    ],
+    "median_seconds": 7.448,
+    "peak_worker_bytes": 1630601216,
+    "limit_seconds": 15,
+    "host": "macOS-27.4-arm64-arm-64bit-Mach-O",
+    "within_limits": true,
+    "months": 60,
+    "last_month": "2026-08",
+    "restored": "85803366.48",
+    "ledger": "85803366.48",
+    "backtest_groups": 9
+  },
+  "positioning": {
+    "first_draft": {
+      "status": "measured",
+      "receipt": "complete",
+      "facts": 4,
+      "quality": "pass"
+    },
+    "september": {
+      "matched": 10,
+      "applied": 10,
+      "remaining": []
+    },
+    "trace": {
+      "n": 8,
+      "traced": 8,
+      "published_facts": 12,
+      "published_traced": 12,
+      "simulated_signer": true
+    },
+    "external_report": {
+      "n": 5,
+      "detected": 5
+    },
+    "billing": {
+      "n": 3,
+      "detected": 3
+    },
+    "quality": {
+      "status": "unavailable",
+      "reason": "未指定真实模型配置",
+      "validated": {
+        "main": 30,
+        "holdout": 8
+      }
+    }
+  }
+}

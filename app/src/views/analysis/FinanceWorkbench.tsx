@@ -86,9 +86,10 @@ export function calculationBlocker(kind: Calculation, state: {
 /** How the last finance operation ended: its name, the sentence shown for it, and when. */
 export type FinanceOutcome = { label: string; result: 'ok' | 'error'; message: string; at: string };
 
-export function FinanceWorkbench({ taskId, datasets, runs, busy, scope: analysisScope, comparesBudget = false, openRequest = { count: 0 }, running = '', outcome, onRunning, onOutcome, onRefresh, onScope, children }: {
+export function FinanceWorkbench({ page, taskId, datasets, runs, busy, scope: analysisScope, comparesBudget = false, openRequest = { count: 0 }, running = '', outcome, onRunning, onOutcome, onRefresh, onScope, children }: {
   taskId: string; datasets: DatasetSnapshot[]; runs: AnalysisRun[]; busy: boolean;
   /** The analysis compares against a budget (a variance, or a budget file bound): 计算预算差异 leads. */
+  page?: import('../../web/menu.js').PageId;
   comparesBudget?: boolean;
   /** The task's one scope, edited on 范围 alone; here it is read, and saved with the calculation. */
   scope: AnalysisScope;
@@ -104,8 +105,14 @@ export function FinanceWorkbench({ taskId, datasets, runs, busy, scope: analysis
 }) {
   const scope = analysisScope.scope;
   const [finance, setFinance] = useState<FinanceContextState | null>(null);
-  const [actual, setActual] = useState(datasets[0]?.id ?? '');
-  const [budget, setBudget] = useState('');
+  const defaultActual = datasets.find(source => source.kind !== 'workbook' && !source.metadata?.budget_version
+    && source.metadata?.kind !== 'contract_ledger')?.id ?? datasets[0]?.id ?? '';
+  const [actual, setActual] = useState(defaultActual);
+  // Undefined follows the manager. An explicit blank, like a loaded scope, stays pinned.
+  const [manualBudget, setBudget] = useState<string>();
+  const selectedBudget = (page === 'fin/variance' || comparesBudget || !page) && manualBudget === undefined
+    ? finance?.budget_selection : null;
+  const budget = manualBudget ?? (selectedBudget && selectedBudget.dataset_id !== actual ? selectedBudget.dataset_id : '');
   // The budget side's scenario key: 'budget' unless a saved scope named it otherwise.
   const [budgetScenario, setBudgetScenario] = useState('budget');
   const [comparePeriod, setComparePeriod] = useState('');
@@ -113,7 +120,7 @@ export function FinanceWorkbench({ taskId, datasets, runs, busy, scope: analysis
   const [mapName, setMapName] = useState('管理科目映射');
   const [mapRows, setMapRows] = useState('[{"account_code":"6001","management_account":"revenue"},{"account_code":"6401","management_account":"cost"},{"account_code":"6601","management_account":"expense"}]');
   const [accountMapId, setAccountMapId] = useState('');
-  const [scenarioKind, setScenarioKind] = useState<'receivables_aging' | 'cash_13_weeks'>('receivables_aging');
+  const [scenarioKind, setScenarioKind] = useState<'receivables_aging' | 'cash_13_weeks'>(page === 'ops/cash' ? 'cash_13_weeks' : 'receivables_aging');
   const [scenarioLabel, setScenarioLabel] = useState('基准情景');
   const [scenarioPrimary, setScenarioPrimary] = useState('actual');
   const [scenarioSecondary, setScenarioSecondary] = useState('');
@@ -128,13 +135,13 @@ export function FinanceWorkbench({ taskId, datasets, runs, busy, scope: analysis
   const [boundaryScenarioId, setBoundaryScenarioId] = useState('');
   const [boundaryPreview, setBoundaryPreview] = useState<{ scenario_id: string; period: string; boundaries: Record<string, { value: string; source_rows: unknown[] }> } | null>(null);
   const hasSuccessfulResults = runs.some((row) => row.execution_status === 'succeeded' || row.execution_status === 'success');
-  const settings = useSettingsPanel(!hasSuccessfulResults);
+  const settings = useSettingsPanel(!hasSuccessfulResults || page === 'fin/map' || !!page?.startsWith('ops/'));
   const setSetupOpen = settings.setOpen;
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   // A remount (tab change, new task) must not replay a request it did not see.
   const seenRequest = useRef(openRequest.count);
-  useEffect(() => { setActual((value) => value || datasets[0]?.id || ''); }, [datasets]);
+  useEffect(() => { setActual((value) => value || defaultActual); }, [defaultActual]);
   useEffect(() => { if (hasSuccessfulResults) setSetupOpen(false); }, [hasSuccessfulResults]);
   useEffect(() => {
     if (openRequest.count === seenRequest.current) return;
@@ -241,16 +248,19 @@ export function FinanceWorkbench({ taskId, datasets, runs, busy, scope: analysis
       const savedRequirements = await analysisScope.save();
       if (!savedRequirements) throw new Error('分析范围尚未保存，不能开始计算。');
       const actualScope = engineScope(editableScope(savedRequirements.scope));
-      const bindings = { actual, ...(budget ? { budget } : {}) };
-      const scopes = { actual: actualScope, ...(budget ? { budget: { ...actualScope, scenario: budgetScenario, ...(comparePeriod ? { period: comparePeriod } : {}) } } : {}) };
+      const budgetId = runAfter === 'pnl' && selectedBudget ? '' : budget;
+      const bindings = { actual, ...(budgetId ? { budget: budgetId } : {}) };
+      const scopes = { actual: actualScope, ...(budgetId ? { budget: { ...actualScope, scenario: budgetScenario, ...(comparePeriod ? { period: comparePeriod } : {}) } } : {}) };
       // A form refilled from a saved scope keeps what it does not show: each alias's
       // policies (field map, target unit) while that alias still binds the same dataset.
       const base = loaded.current?.id === contextId ? loaded.current : null;
       const policies = Object.fromEntries(Object.entries(base?.policies ?? {})
         .filter(([alias]) => (bindings as Record<string, string>)[alias] === base?.bindings?.[alias]));
       const context = unwrap(await api.financeCall(taskId, 'finance-context-save', {
+        expected_version: finance?.contexts.at(-1)?.id ?? null,
         name: `${actualScope.period || '本期'}${actualScope.organization ? ` ${actualScope.organization}` : ''} 经营范围`,
         bindings, scopes, ...(accountMapId ? { account_map_id: accountMapId } : {}),
+        ...(selectedBudget && budgetId ? { selected_budget_id: budgetId } : {}),
         ...(Object.keys(policies).length ? { policies } : {}),
         ...(base ? { parent_id: base.id } : {}),
         ...(base?.reporting_profile ? { reporting_profile: base.reporting_profile } : {}),
@@ -350,7 +360,7 @@ export function FinanceWorkbench({ taskId, datasets, runs, busy, scope: analysis
   const locked = busy || Boolean(running) || analysisScope.loading || analysisScope.saving || analysisScope.conflicts.length > 0 || Boolean(analysisScope.error);
   const disabled = locked || !actual;
   const transient = busy || Boolean(running) || analysisScope.loading || analysisScope.saving;
-  const lead = leadingCalculation({ comparesBudget });
+  const lead = leadingCalculation({ comparesBudget: comparesBudget || page === 'fin/variance' });
   const second: Calculation = lead === 'bridge' ? 'pnl' : 'bridge';
   // A file that names its month must not be calculated across every month it holds.
   const blockers: Record<Calculation, string> = Object.fromEntries((['pnl', 'bridge'] as const).map((kind) => [kind, calculationBlocker(kind, {
@@ -398,18 +408,21 @@ export function FinanceWorkbench({ taskId, datasets, runs, busy, scope: analysis
     {error && <p role="alert" className="analysis-message analysis-message--error">{error}</p>}
   </>;
   // 考核调整 changes the next management P&L, so it sits with the result, before the group; 归档图 is 汇报's.
-  return <>{contextId ? <FinanceAdjustmentPanel taskId={taskId} contextId={contextId} busy={locked} onRefresh={onRefresh} /> : null}
-  <SettingsGroup note="选实际资料（和预算资料），按第 2 步的范围算损益表或预算差异；也能看和改计算定义。">{status}<SettingsPanel state={settings} scrollIntoView label="范围与计算" summary="选好实际资料（和预算资料），确认范围后计算">
+  return <>{contextId && (!page || page === 'fin/adjust') ? <FinanceAdjustmentPanel taskId={taskId} contextId={contextId} busy={locked} onRefresh={onRefresh} /> : null}
+  <SettingsGroup note="选实际资料（和预算资料），按报告口径算损益表或预算差异；也能看和改计算定义。">{status}<SettingsPanel state={settings} scrollIntoView label="范围与计算" summary="选好实际资料（和预算资料），确认范围后计算">
     <fieldset className="analysis-fieldset" disabled={locked}><div className="analysis-edit-grid">
       <SearchableSelect label="实际资料" value={actual} options={datasetOptions(datasets)} onChange={(value) => {
         setActual(value);
         if (budget === value) setBudget('');
       }} placeholder="搜索资料名称或来源" />
       <SearchableSelect label="预算资料（可选）" value={budget} options={datasetOptions(datasets.filter((source) => source.id !== actual))}
-        onChange={setBudget} placeholder="搜索预算资料" allowEmptyLabel="暂不选择" />
+        onChange={(value) => { setBudget(value); setBudgetScenario('budget'); }} placeholder="搜索预算资料" allowEmptyLabel="暂不选择" />
       {finance?.contexts.length ? <SearchableSelect label="已保存的范围" value={contextId} options={contextOptions(finance)}
         onChange={setContextId} placeholder="搜索范围名称或期间" /> : null}
     </div>
+    {selectedBudget && <p className="analysis-note">{budget
+      ? `新范围默认使用经理选定的「${selectedBudget.budget}」，可手动改选。已保存的范围仍使用原预算。`
+      : '当前实际资料与经理选定的预算相同，请更换实际资料。'}</p>}
     <PeriodPending scope={analysisScope} announce={false} />
     {/* The scope is set on 范围 alone; here it is only read, so there is one place to change it. */}
     <div className="analysis-scope-line" role="group" aria-label="计算用的范围">
@@ -467,7 +480,7 @@ export function FinanceWorkbench({ taskId, datasets, runs, busy, scope: analysis
     {reasonLines.filter((line) => line.quiet).map((line) => <span key={line.id} id={line.id} className="sr-only">{line.text}</span>)}
     {analysisScope.error ? <p className="analysis-message analysis-message--error">{analysisScope.error}</p> : null}
     {advancedChildren ? <section className="analysis-finance-definition" aria-label="计算定义">{advancedChildren}</section> : null}
-    {contextId && <details className="analysis-details analysis-scenario-panel"><DisclosureSummary>情景测算</DisclosureSummary>
+    {contextId && (!page || page.startsWith('ops/')) && <details open={!!page} className="analysis-details analysis-scenario-panel"><DisclosureSummary>情景测算</DisclosureSummary>
       <fieldset className="analysis-fieldset" disabled={locked}><div className="analysis-edit-grid">
         <FieldShell label="情景类型"><NativeSelect aria-label="情景类型" value={scenarioKind} onChange={(event) => setScenarioKind(event.target.value as typeof scenarioKind)}>
           <option value="receivables_aging">应收账龄</option><option value="cash_13_weeks">13 周现金</option></NativeSelect></FieldShell>

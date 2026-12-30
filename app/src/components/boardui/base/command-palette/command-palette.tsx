@@ -18,7 +18,6 @@ import type { Key, MenuItemProps as AriaMenuItemProps } from "react-aria-compone
 import { RiArrowDownLine, RiArrowUpLine, RiCloseCircleFill, RiCornerDownLeftLine, RiSearchLine } from "@remixicon/react";
 import { Kbd } from "@/components/boardui/base/kbd/kbd.js";
 import { useDirection } from "@/components/boardui/foundations/direction.js";
-import { useNativeCover } from "@/components/boardui/foundations/native-cover.js";
 import { ScrollFade, useScrollFade } from "@/components/boardui/foundations/scroll-fade.js";
 import { useTemplateCopy } from "@/components/boardui/foundations/template-copy.js";
 import { cx } from "@/utils/cx.js";
@@ -124,7 +123,6 @@ export function CommandPalette({
   const [uncontrolledInput, setUncontrolledInput] = useState("");
   const isOpen = controlledOpen ?? uncontrolledOpen;
   const inputValue = controlledInput ?? uncontrolledInput;
-  useNativeCover(isOpen);
 
   // The list frame eases between heights; the highlight is one element that
   // glides between rows. Both are written straight to the DOM, so a keystroke

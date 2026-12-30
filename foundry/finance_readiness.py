@@ -285,6 +285,7 @@ def _authorized_tables(store, diagnostics: list[dict]):
     tables = []
     states: dict[str, str] = {}
     pending = False
+    structure_for = store._structure_reader()
     for record in records:
         try:
             dataset = store.analysis.read_dataset(record["id"])
@@ -295,7 +296,7 @@ def _authorized_tables(store, diagnostics: list[dict]):
             continue
         if dataset.get("kind") == "background" or _is_internal_snapshot(dataset):
             continue
-        structure = store.dataset_structure_state(record["id"])
+        structure = structure_for(record["id"], verified=dataset)
         states[record["id"]] = structure
         if _is_workbook_shell(dataset) and structure != NOT_APPLICABLE:
             # Once a workbook has been read, the tables it produced answer for
@@ -530,6 +531,7 @@ def dataset_currency(analysis, dataset_ids: list[str], *, task_period: Any = Non
             "name": str(dataset.get("name") or ""),
             "kind": dataset.get("kind"),
             "source_hash": dataset.get("source_hash"),
+            "close_status": (dataset.get("metadata") or {}).get("close_status"),
             "standardized": (dataset.get("transformation") or {}).get("basis") == "source_refresh_batch",
             **_currency(dataset, _snapshot_period(dataset), task_period=period_text, superseded=superseded),
         }

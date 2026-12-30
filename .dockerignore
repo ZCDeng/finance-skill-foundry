@@ -1,0 +1,13 @@
+.git
+.venv
+**/__pycache__
+app/node_modules
+app/dist-*
+app/release
+app/extra
+var
+build
+.omx
+.pytest_cache
+*.egg-info
+.env*

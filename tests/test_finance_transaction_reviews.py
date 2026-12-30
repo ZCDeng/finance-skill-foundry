@@ -4,6 +4,7 @@ import json
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
+from record_helpers import damage_record
 
 from foundry.errors import FoundryError
 from foundry.finance_service import FinanceStore
@@ -221,7 +222,7 @@ def test_malformed_latest_event_fails_closed_before_snapshot_filtering(tmp_path,
         record['checklist']['boundaries'] = 'true'
     record.pop('_integrity_hash')
     record['_integrity_hash'] = _hash(record)
-    service._path('transaction_reviews', record['id']).write_text(json.dumps(record))
+    damage_record(service._path('transaction_reviews', record['id']), record)
     allowed = service.analysis.draft_snapshots(service.analysis.get_draft(draft['id']))
     for reader in (service, FinanceStore(service.task, snapshot_ids=allowed)):
         with pytest.raises(FoundryError):

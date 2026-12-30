@@ -1,12 +1,7 @@
-"""The desktop app's own suite, run from the one place that runs everything.
-
-Node tests that only run when someone remembers to `cd app && npm test` are node
-tests that stop running. Keep the renderer, Electron and package gates together.
-"""
+"""Run the browser suite and check that the renderer has no filesystem access."""
 
 from __future__ import annotations
 
-import json
 import shutil
 import subprocess
 import time
@@ -94,92 +89,22 @@ def test_app_suite_runs() -> None:
 
 @needs_app
 def test_app_typechecks() -> None:
-    """Both projects, because they compile under different settings.
-
-    The renderer is ESM with the DOM lib; the electron half is CommonJS without
-    it. A file that passes one can fail the other, and only the electron project
-    emits, so a break there is a build that ships nothing.
-    """
-    for project in ("tsconfig.json", "tsconfig.electron.json"):
-        result, log_path = _run_logged(f"tsc-{project.replace('/', '-')}", [NPX, "tsc", "-p", project, "--noEmit"])
-        output = result.stdout + result.stderr
-        assert result.returncode == 0, f"{project}: full tsc log: {log_path}\n{_summarize_output(output)}"
+    result, log_path = _run_logged("tsc-web", [NPX, "tsc", "-p", "tsconfig.json", "--noEmit"])
+    assert result.returncode == 0, f"full tsc log: {log_path}\n{_summarize_output(result.stdout + result.stderr)}"
 
 
-def test_the_app_is_a_caller_not_a_mutator() -> None:
-    """KTD2, asserted from this side of the language boundary too.
-
-    The app's own suite checks its imports. This checks the claim the plan makes
-    about the whole product: nothing under `app/` opens the catalog, and the
-    only names it uses to reach the store are subcommands the CLI declares.
-    """
+def test_the_app_is_a_caller_not_a_mutator():
     import re
-
-    # Imports, not prose. These files talk about DuckDB and about not reading
-    # `var/`, and an assertion that matched the word would forbid saying so.
-    imports = re.compile(r"""^\s*(?:import[^\n]*from\s*['"]([^'"]+)['"]|const[^\n]*=\s*require\(['"]([^'"]+)['"]\))""", re.M)
-    banned = {"node:fs", "node:fs/promises", "fs", "duckdb"}
-
-    # Only the CLI boundary faces the store. Reports and user settings have
-    # their own legitimate file I/O in other modules.
-    for name in ("foundry.ts", "reads.ts", "ipc/register.ts"):
-        path = APP / "electron" / name
-        for match in imports.finditer(path.read_text(encoding="utf-8")):
-            module = match.group(1) or match.group(2)
-            assert module not in banned, f"{path} imports {module}"
-
-    # And the claim the ban was standing in for: nothing anywhere under
-    # `electron/` builds a path into the store. The var root is a string the CLI
-    # is handed, never a directory this process walks.
-    store = re.compile(r"""['"][^'"]*\bvar\b[^'"]*/(?:windows|tasks|current)""")
-    sources = [path for path in (APP / "electron").rglob("*.ts") if not path.name.endswith(".test.ts")]
-    assert sources, "no electron sources found"
-    for path in sources:
-        assert not store.search(path.read_text(encoding="utf-8")), f"{path} names a path inside the store"
+    imports = re.compile(r"""(?:from\s*|(?:import|require)\s*\(\s*)['"]((?:node:)?fs(?:/promises)?|duckdb|electron)['"]""")
+    sources = list((APP / "src").rglob("*.ts")) + list((APP / "src").rglob("*.tsx"))
+    assert sources
+    assert not [str(p) for p in sources if ".test." not in p.name and imports.search(p.read_text())]
 
 
-def test_every_command_the_app_calls_exists_on_the_cli(capsys: pytest.CaptureFixture[str]) -> None:
-    """A view that names a subcommand the CLI does not have fails at runtime only.
-
-    The app reaches the store by naming subcommands in strings, and no
-    typechecker on that side can hold them to the argparse table. Read the table
-    itself rather than probing by invocation: `deliverable-text` exits 2 for a
-    missing `--sha` as readily as an unknown command would, so an exit code
-    cannot tell the two apart.
-    """
-    import re
-
-    from foundry.cli import main
-
-    with pytest.raises(SystemExit):
-        main(["--var", "/unused", "--help"])
-    helped = capsys.readouterr().out
-    block = helped.split("{", 1)[1].split("}", 1)[0]
-    available = {name.strip() for name in block.split(",") if name.strip()}
-    assert "task-show" in available, helped
-
-    text = (APP / "electron" / "reads.ts").read_text(encoding="utf-8")
-    named = set(re.findall(r"runFoundry(?:Json)?(?:<[^>]*>)?\(\s*[^,]+,\s*'([a-z-]+)'", text))
-    named |= set(re.findall(r"'([a-z-]+)',?$", text.split("export const READS")[1].split("} as const")[0], re.M))
-    assert named, "no subcommand names found in reads.ts"
-    unknown = sorted(name for name in named if name not in available)
-    assert not unknown, f"reads.ts names commands the CLI does not have: {unknown}"
-
-
-def test_desktop_package_requires_both_frozen_services_without_a_node_runtime_stage() -> None:
-    scripts = json.loads((APP / "package.json").read_text(encoding="utf-8"))["scripts"]
-    assert "harness" not in scripts and "harness:check" not in scripts
-    for target in ("package", "package:signed", "dist"):
-        commands = scripts[target].split(" && ")
-        assert commands[:3] == ["npm run foundry:check", "npm run formulator:check", "npm run formulator:gate"]
-        assert "npm run clean:electron" in commands
-        assert commands.index("npm run clean:electron") < commands.index("npm run build")
-        assert "--arm64" in commands[-1]
-    builder = (APP / "electron-builder.yml").read_text(encoding="utf-8")
-    assert "afterPack: scripts/check-packaged-bundle.cjs" in builder
-    assert "extra/dsh" not in builder and "dsh-plugin" not in builder
-    workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
-    assert "npm run harness" not in workflow and "--max-old-space-size=6144" not in workflow
+def test_web_release_is_linux_only():
+    workflow = (ROOT / ".github/workflows/ci.yml").read_text()
+    assert "ubuntu-latest" in workflow and "macos-" not in workflow
+    assert "docker compose" in workflow
     assert "shasum -a 256 -c SHA256SUMS" in workflow
 
 

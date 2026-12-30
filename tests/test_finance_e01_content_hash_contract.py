@@ -11,7 +11,7 @@ import pytest
 from foundry.analysis import _hash
 from foundry.errors import FoundryError
 from foundry.finance_completion import COMPLETION_POLICY_VERSION, completion_input_key
-from foundry.fsutil import write_json_atomic
+from record_helpers import damage_record
 from test_finance_m05_completion_closure import authoring_spec, source_bound_case
 
 
@@ -117,7 +117,7 @@ def _rebind_historical(path, mutate):
     record.pop("_integrity_hash", None)
     mutate(record)
     record["_integrity_hash"] = _hash(record)
-    write_json_atomic(path, record)
+    damage_record(path, record)
     return record
 
 
@@ -173,7 +173,7 @@ def test_authorship_disk_rewrite_is_rejected_by_reader_or_semantics(tmp_path):
     path = service.analysis._object_path("drafts", saved["id"])
     raw = json.loads(path.read_text())
     raw["required_check_authorship"]["authored_fact_ids"] = []
-    path.write_text(json.dumps(raw))
+    damage_record(path, raw)
     with pytest.raises(FoundryError, match="integrity"):
         service.analysis.get_draft(saved["id"])
 
@@ -194,7 +194,7 @@ def test_receipt_cannot_be_rebound_to_another_draft(tmp_path):
     path = service.analysis._object_path("completions", left["completion"]["id"])
     raw = json.loads(path.read_text())
     raw["draft_id"] = second["id"]
-    path.write_text(json.dumps(raw))
+    damage_record(path, raw)
     with pytest.raises(FoundryError, match="integrity"):
         service.analysis._get("completions", left["completion"]["id"])
 

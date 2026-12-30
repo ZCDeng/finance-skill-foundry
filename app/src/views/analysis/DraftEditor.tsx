@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import { RiArchiveLine, RiListCheck2, RiMessage3Line } from '@remixicon/react';
-import { bridge, when, type Answer, type AnalysisDraft, type AnalysisRun, type DatasetSnapshot, type FinanceDrilldown } from '../../bridge.js';
+import { bridge, isWebBridge, when, type Answer, type AnalysisDraft, type AnalysisRun, type DatasetSnapshot, type FinanceDrilldown } from '../../bridge.js';
 import { TechnicalInfo } from './TechnicalInfo.js';
 import { RunStatus, draftStateText, textValue } from './presentation.js';
 import { ClaimBindingRepair } from './ClaimBindingRepair.js';
 import { RevisionDiff } from './RevisionDiff.js';
 import { PdfComparison, ReportEditor, type ReportDraftDocument } from './ReportEditor.js';
+import { ReportCollaboration } from './ReportCollaboration.js';
+import { request } from '../../web/api.js';
 import { ReportReviewAction, type ReportReviewPdf } from './ReportReviewPanel.js';
-import { documentFromMarkdown, documentToMarkdown } from '../../../electron/reports/format.js';
+import { documentFromMarkdown, documentToMarkdown } from '../../lib/reports/format.js';
 import { RequirementsPanel } from './RequirementsPanel.js';
 import type { AnalysisScope } from './scope.js';
 import { Button } from '../../components/ui/button.js';
@@ -75,6 +77,16 @@ export function DraftEditor({ taskId, draft, drafts, busy, runs, datasets, analy
   const [scopeJson, setScopeJson] = useState('');
   const [backgroundMessage, setBackgroundMessage] = useState('');
   const [toolError, setToolError] = useState('');
+  const [collaborating, setCollaborating] = useState(false);
+  const [signedBy, setSignedBy] = useState<string | null>(null);
+  useEffect(() => {
+    if (!draft?.id || !isWebBridge() || collaborating) return;
+    let current = true;
+    void request<{ published_by: string | null }>(`/api/tasks/${taskId}/reports/${draft.id}/status`)
+      .then(value => { if (current) setSignedBy(value.published_by); })
+      .catch(() => { if (current) setSignedBy(null); });
+    return () => { current = false; };
+  }, [draft?.id, taskId, collaborating]);
   const [requirementsOpen, setRequirementsOpen] = useState(!draft);
   // A reading suggestion's paragraph to show; seq lets the same paragraph be located twice in a row.
   const [locating, setLocating] = useState<{ position: number; seq: number } | null>(null);
@@ -368,6 +380,9 @@ export function DraftEditor({ taskId, draft, drafts, busy, runs, datasets, analy
       onChange={(claims) => { setRecovery({ ...recovery, claims }); markQualityStale(); setReview('unreviewed'); }} />}
     <div className="analysis-draft-navigation" data-expanded={bridge()?.financeCall && requirementsOpen ? 'true' : undefined}>
     {versionPicker && <div className="analysis-version-picker">{versionPicker}</div>}
+    {draft && isWebBridge() && !collaborating && <Button type="button" variant="outline" size="sm"
+      disabled={busy || changed} title={changed ? '请先保存当前整稿修改' : undefined}
+      onClick={() => { setReportMode('read'); setCollaborating(true); }}>章节协作与签发</Button>}
     {bridge()?.financeCall && <details className="analysis-details analysis-requirements" open={requirementsOpen}
       onToggle={(event) => setRequirementsOpen((event.currentTarget as HTMLDetailsElement).open)}>
       <DisclosureSummary>本次分析要求</DisclosureSummary>
@@ -376,9 +391,11 @@ export function DraftEditor({ taskId, draft, drafts, busy, runs, datasets, analy
         onDiscuss={onDiscussRequirements} />
     </details>}
     </div>
+    {draft && collaborating && <ReportCollaboration key={`collaboration-${draft.id}`} task={taskId} draft={draft.id}
+      onApplied={onAppliedDraft} onSigned={setSignedBy} onClose={() => setCollaborating(false)} />}
     <ReportEditor key={`${draft?.id ?? 'new'}`} taskId={taskId} draftId={draft?.id} contextId={contextId} title={title} body={body} appendix={reading.appendix}
       toolbarLabel={draft ? '文稿' : '写下判断与建议'}
-      status={draft ? `${draftStateText(draft)} · 检查：${qualityShortLabel(qualityState)}` : undefined}
+      status={draft ? `${signedBy && !changed ? '已签发 · ' + signedBy : draftStateText(draft)} · 检查：${qualityShortLabel(qualityState)}` : undefined}
       saveAction={changed ? <Button type="button" size="sm" title={materialityError || undefined}
         disabled={busy || !title.trim() || !body.trim() || Boolean(materialityError)}
         onClick={() => onSave(spec('draft'))}>保存文稿新版</Button> : undefined}
@@ -391,7 +408,7 @@ export function DraftEditor({ taskId, draft, drafts, busy, runs, datasets, analy
       archiveAction={<Button variant="outline" size="sm" type="button" title={materialityError || undefined}
         disabled={busy || !title.trim() || !body.trim() || Boolean(materialityError)}
         onClick={() => onSave(spec('archived'))}><RiArchiveLine size={14} aria-hidden />归档此版</Button>}
-      limitations={limitations} review={review} document={document} runs={runs} busy={busy} initialMode={reportMode} mode={reportMode} onMode={setReportMode} onTitle={setTitle}
+      limitations={limitations} review={review} document={document} runs={runs} busy={busy || collaborating} initialMode={reportMode} mode={collaborating ? 'read' : reportMode} onMode={setReportMode} onTitle={setTitle}
       onBody={onBodyChange} onDocument={onDocumentChange} onLimitations={setLimitations} onReview={setReview} onExport={(format, mode) => onExport(format, changed ? spec('draft') : undefined, mode)}
       onAppliedDraft={onAppliedDraft} />
     {draft && parentDraft && draftRuns[0] && <RevisionDiff current={draftRuns[0]} previous={previousRun} comparison={comparison}
@@ -443,7 +460,7 @@ function scopeToFields(scope: Record<string, unknown>): Record<string, string> {
   return Object.fromEntries(['ledger', 'organization', 'period', 'currency', 'unit'].map((key) => [key, scope[key] == null ? '' : textValue(scope[key])])) as Record<string, string>;
 }
 
-function currentBackgroundScope(fields: Record<string, string>, extraJson: string): Record<string, unknown> {
+export function currentBackgroundScope(fields: Record<string, string>, extraJson: string): Record<string, unknown> {
   const base = Object.fromEntries(Object.entries(fields).filter(([, value]) => value.trim()).map(([key, value]) => [key, value.trim()]));
   return { ...parseObject(extraJson, '高级范围 JSON'), ...base };
 }
@@ -479,7 +496,7 @@ function draftEditDiffers(draft: AnalysisDraft, edit: DraftEdit): boolean {
 }
 
 /** The files a saved draft's document was imported from; a draft written here has none. */
-function importedSources(draft: AnalysisDraft): NonNullable<ReportDraftDocument['sources']> {
+export function importedSources(draft: AnalysisDraft): NonNullable<ReportDraftDocument['sources']> {
   return richDraftDocument(draft)?.sources ?? [];
 }
 
@@ -508,7 +525,7 @@ function richRecoveryDocument(recovery: FinanceCompletionRecovery): ReportDraftD
 
 function isReportDocument(value: unknown): value is ReportDraftDocument {
   return Boolean(value && typeof value === 'object' && !Array.isArray(value)
-    && (value as { schema_version?: unknown }).schema_version === 1
+    && [1, 2].includes(Number((value as { schema_version?: unknown }).schema_version))
     && (value as { template_version?: unknown }).template_version === 'annual-v1'
     && Array.isArray((value as { content?: unknown }).content));
 }
@@ -523,7 +540,7 @@ function qualityStateFromResult(value: ExplanationQuality): 'passed' | 'issues' 
   return 'unavailable';
 }
 
-function externalReferencePayload(source: string, retrievedAt: string): Record<string, string> {
+export function externalReferencePayload(source: string, retrievedAt: string): Record<string, string> {
   const payload: Record<string, string> = { title: source, retrieved_at: retrievedAt };
   if (/^https?:\/\//i.test(source)) payload.url = source;
   return payload;

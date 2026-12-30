@@ -169,7 +169,7 @@ def test_current_period_or_files_invalidate_a_previously_verified_carry_attempt(
     propose(target, {"run_id": run["id"], "spec": _candidate()})
     bindings = attempt["plans"][run["id"]]["bindings"]
     if changed == "task_period":
-        target.task.meta_path.write_text(json.dumps({**target.task.meta(), "period": "2026-10"}), encoding="utf8")
+        target.task.save_meta({**target.task.meta(), "period": "2026-10"})
     elif changed == "requirements":
         target.analysis_requirements_save({"question": "十月经营指标", "scope": {"period": "2026-10"},
                                            "bindings": bindings, "items": []})

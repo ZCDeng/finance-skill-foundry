@@ -173,6 +173,11 @@ def normalize_finance_dataset(
 
     policy = policy or {}
     field_map = _field_map(policy)
+    declaration = (dataset.get("transformation", {}).get("structure") or {}).get("declaration") or {}
+    closed = declaration.get("basis_kind") == "closed_statement" and declaration.get("statement_roles")
+    if closed:
+        scope = {**{k: v for k, v in dataset.get("metadata", {}).items() if k in ("period", "currency", "unit")},
+                 **scope}
     extra_fields = extra_fields or {}
     diagnostics: list[dict] = []
     rows = dataset.get("rows") or []
@@ -224,6 +229,10 @@ def normalize_finance_dataset(
         for amount, measure_account in _expanded_amounts(
             raw, canonical, diagnostics, index
         ):
+            if closed and measure_account:
+                from foundry.finance_locators import build_source_locator
+                locator = build_source_locator(dataset, source_row, field=measure_account, row=raw)
+                source_ref = {**source_ref, "source_locator": locator}
             source_unit = str(canonical.get("unit") or scope.get("unit") or "").strip()
             output_unit = target_unit or source_unit
             converted = _convert_unit(

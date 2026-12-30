@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { RiArrowRightLine, RiCloseLine, RiExternalLinkLine, RiFileEditLine, RiFolderOpenLine } from '@remixicon/react';
+import { RiArrowRightLine, RiCloseLine, RiDownloadLine, RiFileEditLine } from '@remixicon/react';
 
 import {
   type AnalysisDraftRow,
@@ -142,9 +142,7 @@ function RevisionDetail({ selection, actions }: { selection: Extract<LibrarySele
             <span className="fnd-muted"> · {when(exported.created_at)}</span></span>
           {actions.onFile ? <span className="fnd-library__file-actions">
             <Button type="button" size="sm" variant="ghost" onClick={() => actions.onFile!(task, { kind: 'export', sha: exported.sha256, format: exported.format }, 'open')}>
-              <RiExternalLinkLine size={13} aria-hidden />打开<span className="sr-only">{FORMAT_LABEL[exported.format]}</span></Button>
-            <Button type="button" size="sm" variant="ghost" onClick={() => actions.onFile!(task, { kind: 'export', sha: exported.sha256, format: exported.format }, 'reveal')}>
-              <RiFolderOpenLine size={13} aria-hidden />在访达中显示<span className="sr-only">{FORMAT_LABEL[exported.format]}</span></Button>
+              <RiDownloadLine size={13} aria-hidden />下载<span className="sr-only">{FORMAT_LABEL[exported.format]}</span></Button>
           </span> : null}
         </li>)}
       </ul>
@@ -239,9 +237,7 @@ function WorkbookDetail({ output, task, actions }: { output: WorkbookOutputRow; 
     ]} />
     {actions.onFile ? <div className="fnd-library__panel-actions">
       <Button type="button" variant="outline" onClick={() => actions.onFile!(task, { kind: 'workbook', id: output.id }, 'open')}>
-        <RiExternalLinkLine size={14} aria-hidden />在表格软件里打开</Button>
-      <Button type="button" variant="ghost" onClick={() => actions.onFile!(task, { kind: 'workbook', id: output.id }, 'reveal')}>
-        <RiFolderOpenLine size={14} aria-hidden />在访达中显示</Button>
+        <RiDownloadLine size={14} aria-hidden />下载工作簿</Button>
     </div> : null}
   </div>;
 }
@@ -282,9 +278,7 @@ function DashboardDetail({ snapshot, task, actions }: { snapshot: DashboardSnaps
     <div className="fnd-library__panel-actions">
       {actions.onFile ? <>
         <Button type="button" variant="outline" onClick={() => actions.onFile!(task, file, 'open')}>
-          <RiExternalLinkLine size={14} aria-hidden />打开</Button>
-        <Button type="button" variant="ghost" onClick={() => actions.onFile!(task, file, 'reveal')}>
-          <RiFolderOpenLine size={14} aria-hidden />在访达中显示</Button>
+          <RiDownloadLine size={14} aria-hidden />下载</Button>
       </> : null}
       {actions.onOpenTask ? <Button type="button" variant="ghost" onClick={() => actions.onOpenTask!(task, 'dashboard')}>
         去这个任务的看板<RiArrowRightLine size={14} aria-hidden /></Button> : null}

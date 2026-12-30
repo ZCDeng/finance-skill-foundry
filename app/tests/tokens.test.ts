@@ -445,7 +445,7 @@ describe('where the warning colour is drawn', () => {
  * R14, KTD13. The title bar says where the reader is, so it carries the gold:
  * the wordmark, the current tab and a hover. Its buttons stay neutral at rest.
  * `.fnd-head__tab` is also the back button on 成果库 and 任务 and the
- * Formulator start and stop button, so every gold title-bar rule is written
+ * secondary actions, so every gold title-bar rule is written
  * under `.fnd-head` and those reuses keep their own colours.
  */
 /*
@@ -592,7 +592,7 @@ describe('the title bar gold', () => {
       if (!selector.includes('.fnd-head__tab') || !body.includes('--fnd-selected')) continue;
       expect(selector, selector).toMatch(/^\.fnd-head \.fnd-head__tab/);
     }
-    // What the back buttons and the Formulator button draw with, unchanged.
+    // What the back buttons and secondary buttons draw with, unchanged.
     expect(declarations(COMPONENTS, '.fnd-head__tab:hover')).toMatchObject({
       color: 'var(--fnd-ink)',
       background: 'var(--fnd-surface-strong)',

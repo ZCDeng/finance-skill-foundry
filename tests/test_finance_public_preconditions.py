@@ -169,8 +169,11 @@ def test_real_cli_preconditions_are_ingested_and_history_unchanged(tmp_path, cas
     cli = ROOT / ".venv/bin/foundry"
     var = tmp_path / "var"
 
+    # Match the evaluation runner: both the seed and the history checks
+    # must use the same isolated fixture as prepare_runtime.
     def command(*args):
-        result = subprocess.run([str(cli), "--var", str(var), *args], text=True, capture_output=True, timeout=30)
+        result = subprocess.run([str(cli), "--var", str(var), *args], text=True, capture_output=True,
+                                timeout=30, env=B._fixture_env())
         assert result.returncode == 0, result.stderr
         return result.stdout
 

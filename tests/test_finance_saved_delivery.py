@@ -1,4 +1,5 @@
 """The saved-delivery line names a verified version, never invented body detail."""
+from record_helpers import damage_record
 from copy import deepcopy
 import json
 
@@ -151,7 +152,7 @@ def test_corrupted_persisted_proof_does_not_reuse_old_complete_response(saved_ra
     path = service.analysis._object_path(kind, object_id)
     record = json.loads(path.read_text())
     record['body' if kind == 'drafts' else 'draft_content_hash'] = 'corrupt synthetic record'
-    path.write_text(json.dumps(record))
+    damage_record(path, record)
     before = path.read_bytes()
     result = saved_delivery(service, saved)
     assert '已保存完成' not in result['final_response']

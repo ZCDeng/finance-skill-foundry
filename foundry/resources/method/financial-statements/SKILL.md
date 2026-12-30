@@ -36,6 +36,8 @@ Start with `list_finance_context` to identify the current scenarios, source snap
 
 Save the analysis requirements before calculation, including the statement question, scope, required metrics, and requested drilldowns. Use `run_metric` when the requested statement work fits a management P&L, ratio, account total, or control total. Use `explain_variance` for supported statement bridges, `finance_scenario_save` / `finance_scenario_run` when the answer depends on a saved actual/budget/forecast scenario, `drilldown_fact` for source-backed cells from the run, and `save_explanation_draft` for editable commentary with calculation claims tied to real run fields. Continue with SQL/Python for statement layouts, cash-flow reconstruction, disclosure tables, or presentation work outside those contracts. Do not claim an ERP or data-warehouse connection unless this session has configured and named one.
 
+For requested totals and ratios, trace the exact result cell, including its ledger, period and currency. Confirm that the source rows cover the requested total. If the user asks for vouchers, check returned voucher availability before describing them. Give each observed zero its own matching citation even when several lines have the same value. Undefined ratios and absent rows cannot supply that evidence.
+
 For explanation quality, follow the analysis-mode explanation contract in `FOUNDRY.md`: prepare facts and automatic supporting tables from successful runs with `prepare_explanation`, draft with stable `{{fact:FACT_ID}}` value placeholders. Saving already validates the current text; use `validate_explanation` separately when checking an existing draft or a specific unsaved revision. Use the returned `quality` and `completion` state for bounded repair: at most two targeted repair-and-check rounds, stopping on `no_progress`. Reuse only applicable scoped business context. Separate financial contributions from supported operational causes and manager judgment; preserve an editable draft when evidence is incomplete.
 
 ### Finish the current statement request
@@ -366,3 +368,5 @@ In Foundry this list is reference material. Foundry does not post entries or mak
 4. **Discontinued operations:** Reclassify results of discontinued operations to a separate line item
 5. **Equity method adjustments:** Record share of investee income/loss for equity method investments
 6. **Segment reclassifications:** Ensure transactions are properly classified by operating segment
+
+坏账准备采用账龄组合法，按小业主、关联方和机构客户逐档测算。用 provision_policy_propose 提议完整比例表，经理确认后生效。结果标为估算，差额只可提议管理调整或起草分录。

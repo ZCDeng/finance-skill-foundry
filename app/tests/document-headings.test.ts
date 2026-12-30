@@ -4,7 +4,7 @@ import { describe, expect, it } from 'vitest';
 
 const read = (path: string) => readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
 const TOKENS = read('../src/styles/tokens.css');
-const EXPORT = read('../electron/reports/format.ts');
+const EXPORT = read('../src/lib/reports/format.ts');
 
 const token = (name: string) => {
   const match = new RegExp(`--${name}:\\s*([^;]+);`).exec(TOKENS);

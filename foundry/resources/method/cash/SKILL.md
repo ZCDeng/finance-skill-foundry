@@ -145,3 +145,5 @@ To make the pack check itself, save a control with `finance_controls_save`, `kin
 ## Standard output
 
 An aging table, a 13-week cash view, or a collection-health run with formula, light, estimate flag and source cells on every row, bound to authorized snapshots.
+
+回款健康的财务类输入仅接受已确认的财务基数引用，例如 `{"basis":"revenue"}`。收费明细、房产和已收等业务类输入仍取自业务数据。重导后先重新确认财务基数。

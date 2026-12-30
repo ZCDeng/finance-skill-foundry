@@ -11,7 +11,6 @@ import {
 import type { DialogRenderProps, PopoverProps as AriaPopoverProps } from "react-aria-components";
 import { TOOLTIP_CARETS } from "@/components/boardui/base/tooltip/tooltip.js";
 import { useDirection } from "@/components/boardui/foundations/direction.js";
-import { useNativeCover } from "@/components/boardui/foundations/native-cover.js";
 import { cx } from "@/utils/cx.js";
 import { useDismissOnOutsidePress, useTriggerToggle } from "@/utils/use-dismiss-on-outside-press.js";
 
@@ -51,8 +50,6 @@ export interface PopoverTriggerProps {
   isOpen?: boolean;
   defaultOpen?: boolean;
   onOpenChange?: (isOpen: boolean) => void;
-  /** Hide Electron native WebContentsView while open (use for menus that can cross the pane). */
-  coversNative?: boolean;
   /**
    * The trigger, then the Popover. The trigger can be any BoardUI button:
    * anything that forwards its ref and spreads its props.
@@ -60,12 +57,11 @@ export interface PopoverTriggerProps {
   children: ReactNode;
 }
 
-export function PopoverTrigger({ isOpen: controlledOpen, defaultOpen = false, onOpenChange, coversNative = false, children }: PopoverTriggerProps) {
+export function PopoverTrigger({ isOpen: controlledOpen, defaultOpen = false, onOpenChange, children }: PopoverTriggerProps) {
   const triggerRef = useRef<HTMLElement>(null);
   const popoverRef = useRef<HTMLElement>(null);
   const [uncontrolledOpen, setUncontrolledOpen] = useState(defaultOpen);
   const isOpen = controlledOpen ?? uncontrolledOpen;
-  useNativeCover(coversNative && isOpen);
   const setOpen = (next: boolean) => {
     setUncontrolledOpen(next);
     onOpenChange?.(next);

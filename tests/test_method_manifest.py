@@ -86,7 +86,7 @@ def test_manifest_binds_guidance_and_separates_implementation_from_professional_
     support = manifest["support_matrix"]
     assert support["sha256"] == hashlib.sha256((method_root() / "support-matrix.json").read_bytes()).hexdigest()
     entries = support["content"]["entries"]
-    assert {entry["method_id"] for entry in entries} == {f"F{number:02d}" for number in range(1, 13)}
+    assert {entry["method_id"] for entry in entries} == {f"F{number:02d}" for number in range(1, 14)}
     for entry in entries:
         assert entry["basis"] and entry["report_purpose"] and entry["effective_period"]
         assert entry["evidence"]["live_model"]["status"] == "not_evaluated"

@@ -1,8 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { RiArrowLeftSLine, RiArrowRightSLine, RiCloseLine } from '@remixicon/react';
-import { bridge } from '../../bridge.js';
-import { useNativeCover } from '../../components/boardui/foundations/native-cover.js';
+import { bridge, isWebBridge } from '../../bridge.js';
 import { Button } from '../../components/ui/button.js';
 import type { DashboardCard } from './dashboardModel.js';
 
@@ -11,7 +10,6 @@ const BACK = new Set(['ArrowLeft', 'ArrowUp', 'PageUp']);
 
 /**
  * 汇报模式: full-screen BoardUI presentation stage (one card at a time, zero Radix dependency).
- * Uses ref-counted useNativeCover(true) so the DSH chat pane stays cleanly hidden while presenting.
  * ← → (or PageUp/PageDown) turn the cards; Esc closes an open FigureSource popover first, then exits.
  */
 export function BoardPresentation({ title, cards, said, slide, onClose }: {
@@ -28,19 +26,36 @@ export function BoardPresentation({ title, cards, said, slide, onClose }: {
   const index = Math.min(at, cards.length - 1);
   const card = cards[index];
 
-  useNativeCover(Boolean(card));
+  const close = useRef(onClose);
+  close.current = onClose;
 
   useEffect(() => {
     const api = bridge();
     let open = true;
     let took = false;
     const giveBack = () => void api?.windowFullScreen?.(false).catch(() => undefined);
-    void api?.windowFullScreen?.(true).then((answer) => {
-      if (!answer.ok || answer.value.was) return;
-      if (open) took = true; else giveBack();
-    }).catch(() => undefined);
+    const enter = () => {
+      if (!open) return;
+      void api?.windowFullScreen?.(true).then((answer) => {
+        if (!answer.ok || answer.value.was) return;
+        if (open) took = true; else giveBack();
+      }).catch(() => undefined);
+    };
+    // Native Esc exits browser fullscreen without necessarily delivering a keydown.
+    const changed = () => {
+      if (took && !document.fullscreenElement) {
+        took = false;
+        close.current();
+      }
+    };
+    if (isWebBridge()) {
+      document.addEventListener('fullscreenchange', changed);
+      // Ignore StrictMode's discarded mount without consuming the click twice.
+      queueMicrotask(enter);
+    } else enter();
     return () => {
       open = false;
+      document.removeEventListener('fullscreenchange', changed);
       if (took) giveBack();
     };
   }, []);

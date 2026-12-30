@@ -59,7 +59,7 @@ export type ControlSummary = {
   break_within_rounding?: number; blocking?: number;
 };
 
-export type ControlList = { controls: ControlRow[]; summary: ControlSummary; settings?: { require_second_review: boolean } };
+export type ControlList = { controls: ControlRow[]; summary: ControlSummary; settings?: { require_second_review: boolean; version?:string|null; member_id?:string; can_confirm?:boolean; workspace_required?:boolean } };
 
 export type Suggestion = { control: ControlSpec; preview: ControlResult; saved_id?: string };
 

@@ -4,6 +4,7 @@ import hashlib
 import json
 
 import pytest
+from record_helpers import damage_record
 
 from foundry.finance_explanations import FACT_TOKEN
 from foundry.finance_service import FinanceStore
@@ -320,8 +321,8 @@ def test_aging_proof_resolver_rejects_old_scope_snapshot_invalid_buckets_and_oth
             service.save_scenario({"context_id": context["id"], "kind": "receivables_aging",
                                    "inputs": scenario["inputs"]})
         scenario["input_hash"] = _hash(scenario["inputs"])
-        # An external file edit must also fail immutable-source verification.
-        service._path("scenarios", scenario["id"]).write_text(json.dumps(scenario))
+        # A changed persisted record must also fail immutable-source verification.
+        damage_record(service._path("scenarios", scenario["id"]), scenario)
     assert prepare_aging_audit_metadata(service.analysis, [run], allowed=allowed) is None
 
 

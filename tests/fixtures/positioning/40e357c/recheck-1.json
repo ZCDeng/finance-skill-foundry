@@ -1,0 +1,183 @@
+{
+  "commit": "40e357c29cc687b59c403dc770c93ba9429c7eda",
+  "time": "2026-12-30T02:37:17+08:00",
+  "environment": "macOS-27.4-arm64-arm-64bit-Mach-O · Python 3.14.2",
+  "harness_sha256": "b5a97c79dae2a3ad27a3114417e85a678710f493e00f614bca6c688209a89912",
+  "report_sha256": "54e711698d64670c6309345771469582a401868647307252af52c50943ff79bd",
+  "metrics": {
+    "first_draft": {
+      "status": "measured",
+      "import_save_s": 7.591,
+      "receipt": "complete",
+      "quality": "pass",
+      "prepare_save_s": 1.194,
+      "facts": 4,
+      "n": 1,
+      "elapsed_s": 7.596
+    },
+    "september": {
+      "status": "unavailable",
+      "n": 1,
+      "import_s": 0.919,
+      "matched": 10,
+      "applied": 9,
+      "remaining": [
+        "05·合并资产负债表"
+      ],
+      "headline": {
+        "state": "not_ready",
+        "text": "尚未准备：还有 14 项待处理"
+      },
+      "reason": "导入结果未提供财务基数可确认的凭据",
+      "elapsed_s": 1.148
+    },
+    "trace": {
+      "status": "partial",
+      "reason": "示例无已发布报告，仅测预置认可卡片",
+      "n": 8,
+      "traced": 4,
+      "locations": [
+        "实际长表!H2",
+        "实际长表!H3",
+        "实际长表!H4",
+        "实际长表!H2"
+      ],
+      "missing": [
+        "collection_rate_current",
+        "collection_rate_total",
+        "gross_margin",
+        "expense_ratio"
+      ],
+      "estimates": 14,
+      "judgments": 0,
+      "published_reports": 0,
+      "elapsed_s": 2.138
+    },
+    "external_report": {
+      "status": "measured",
+      "n": 5,
+      "detected": 0,
+      "confirmed_cells": [],
+      "pending": [
+        "B7",
+        "B8",
+        "B9",
+        "B11",
+        "B13"
+      ],
+      "control_alerts": [],
+      "items": [
+        {
+          "cell": "B7",
+          "status": "needs_review"
+        },
+        {
+          "cell": "B8",
+          "status": "needs_review"
+        },
+        {
+          "cell": "B9",
+          "status": "needs_review"
+        },
+        {
+          "cell": "B11",
+          "status": "needs_review"
+        },
+        {
+          "cell": "B13",
+          "status": "needs_review"
+        },
+        {
+          "cell": "B18",
+          "status": "match"
+        }
+      ],
+      "elapsed_s": 0.992
+    },
+    "billing": {
+      "status": "measured",
+      "n": 3,
+      "detected": 3,
+      "checks": {
+        "advance_labelled_current": {
+          "located": true,
+          "expected": 864,
+          "rows": 864,
+          "lines": [
+            "华宸物业_海口_实收明细.csv 第 342854 行",
+            "华宸物业_海口_实收明细.csv 第 342855 行",
+            "华宸物业_海口_实收明细.csv 第 342856 行",
+            "华宸物业_海口_实收明细.csv 第 342857 行",
+            "华宸物业_海口_实收明细.csv 第 342858 行",
+            "华宸物业_海口_实收明细.csv 第 342859 行",
+            "华宸物业_海口_实收明细.csv 第 342860 行",
+            "华宸物业_海口_实收明细.csv 第 342861 行",
+            "华宸物业_海口_实收明细.csv 第 342862 行",
+            "华宸物业_海口_实收明细.csv 第 342863 行"
+          ]
+        },
+        "arrears_labelled_current": {
+          "located": true,
+          "expected": 70,
+          "rows": 70,
+          "lines": [
+            "华宸物业_海口_实收明细.csv 第 223885 行",
+            "华宸物业_海口_实收明细.csv 第 225722 行",
+            "华宸物业_海口_实收明细.csv 第 225764 行",
+            "华宸物业_海口_实收明细.csv 第 226989 行",
+            "华宸物业_海口_实收明细.csv 第 227508 行",
+            "华宸物业_海口_实收明细.csv 第 229299 行",
+            "华宸物业_海口_实收明细.csv 第 229779 行",
+            "华宸物业_海口_实收明细.csv 第 232163 行",
+            "华宸物业_海口_实收明细.csv 第 232269 行",
+            "华宸物业_海口_实收明细.csv 第 232278 行"
+          ]
+        },
+        "bills_without_property": {
+          "located": true,
+          "expected": 32,
+          "rows": 32,
+          "lines": [
+            "华宸物业_海口_应收明细_2026.csv 第 20196 行",
+            "华宸物业_海口_应收明细_2026.csv 第 20197 行",
+            "华宸物业_海口_应收明细_2026.csv 第 20198 行",
+            "华宸物业_海口_应收明细_2026.csv 第 20199 行",
+            "华宸物业_海口_应收明细_2026.csv 第 40406 行",
+            "华宸物业_海口_应收明细_2026.csv 第 40407 行",
+            "华宸物业_海口_应收明细_2026.csv 第 40408 行",
+            "华宸物业_海口_应收明细_2026.csv 第 40409 行",
+            "华宸物业_海口_应收明细_2026.csv 第 60616 行",
+            "华宸物业_海口_应收明细_2026.csv 第 60617 行"
+          ]
+        }
+      },
+      "elapsed_s": 10.096
+    },
+    "quality": {
+      "status": "unavailable",
+      "reason": "未指定真实模型配置",
+      "validated": {
+        "main": 30,
+        "holdout": 8
+      },
+      "elapsed_s": 0.02
+    }
+  },
+  "inputs": {
+    "status": "measured",
+    "elapsed_s": 0.002
+  },
+  "input_sha256": {
+    "华宸物业_2026年08月_月结财务套表_GL-AP-AR-CF.xlsx": "62e8f2c8f984d9ba7f36d92699254edaf36bc07830c7bf6f8bae2833cb4ca113",
+    "华宸物业_2026年度_全面预算与合同台账.xlsx": "37a3daedb3782e116a5d4f3dfeac70c6662f579029ef63478bd74566f6fbf3ed",
+    "华宸物业_2026年08月_明细长表.xlsx": "981615616fc6394f5ecc16b940d2aa806c1e0a462901b3d31ee1125044cbc46a",
+    "华宸物业_2026年08月_公式体检样本.xlsx": "b7b3e54c90fe80384e58482b408ef23535e0c901bb8ab0dbcb6d3f02b18a8f4d",
+    "华宸物业_2026年08月_经营分析会纪要.md": "4ed4ba7caa762e5b084e7094d9d4250801e752f3d8a3b308595022f2defb9d23",
+    "华宸物业_2026年09月_月结财务套表_GL-AP-AR-CF.xlsx": "9f26a306c704315e79b826a017e1b038e9fb9fcf69f209fdd4cfa5d476344e86",
+    "expected.json": "55130850165c0cc32c161498ed8f5513fb275020298dd27acf4bf7f0203c582d",
+    "cases.json": "81a851107d0c16861146bb450ab09f714b4d5c5fdcbcfe9dbf8a976e98a0150f",
+    "holdout_cases.json": "c39fcaa520fb6341e74e561ce6121376f9b403231cf5436f13b6bf1bba34d404"
+  },
+  "offline_s": 21.992,
+  "total_s": 21.992
+}

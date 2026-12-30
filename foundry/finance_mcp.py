@@ -667,7 +667,7 @@ def _tools() -> list[dict[str, Any]]:
                 "required": ["label"],
                 "properties": {
                     "context_id": context_id,
-                    "kind": {"type": "string", "enum": ["receivables_aging", "cash_13_weeks", "driver_model", "collection_health", "transaction_review", "contract_to_cash"]},
+                    "kind": {"type": "string", "enum": ["receivables_aging", "cash_13_weeks", "driver_model", "collection_health", "transaction_review", "contract_to_cash", "provision_matrix"]},
                     "inputs": scenario_inputs_schema,
                     "label": text,
                     "parent_id": {"type": "string", "pattern": "^[0-9a-f]{32}$"},

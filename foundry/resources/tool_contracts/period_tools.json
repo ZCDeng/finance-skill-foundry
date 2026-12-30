@@ -101,22 +101,6 @@
         "required": []
       }
     },
-    "launch-formulator": {
-      "description": "在本窗口起 Data Formulator, 只挂锁后的只读 catalog。stdout 是 JSON {argv, env, home, url}。",
-      "parameters": {
-        "type": "object",
-        "properties": {},
-        "required": []
-      }
-    },
-    "stop-formulator": {
-      "description": "停掉本窗口的 Data Formulator 并释放租约。stdout 是 JSON {stopped, window_id}。",
-      "parameters": {
-        "type": "object",
-        "properties": {},
-        "required": []
-      }
-    },
     "query-locked": {
       "description": "读取或重算旧版锁表汇总：汇总所选事实表的 amount（没有该列时计数），可用 splitBy 做既定分组。text 仅记录问题，不生成筛选、比率、差异或任意计算表达式。窗外或未点名的表拒绝；结果保留 稿外追问 标记。stdout 是汇总文本。",
       "parameters": {

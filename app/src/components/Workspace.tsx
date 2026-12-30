@@ -17,7 +17,6 @@ import {
   RiSearchLine,
   RiSideBarFill,
   RiSideBarLine,
-  RiTable2,
 } from '@remixicon/react';
 import type { TaskLifecycleFilter, TaskRow } from '../bridge.js';
 import './workspace.css';
@@ -56,9 +55,8 @@ interface Props {
   onPick(id: string): void;
   onNew(): void;
   onMethods(): void;
-  onData(): void;
   onHistory(): void;
-  /** Show legacy entries (数据台 and 任务记录与旧版流程) in the task drawer footer. */
+  /** Show legacy entries (任务记录与旧版流程) in the task drawer footer. */
   showLegacyTools?: boolean;
   onRename?(id: string, title: string): Promise<void>;
   onArchive?(id: string): Promise<void>;
@@ -89,7 +87,7 @@ const lifecycleLabels: Record<TaskLifecycleFilter, string> = {
   all: '全部',
 };
 
-export function Workspace({ active, focusConversationRequest = 0, task, tasks, lifecycleView, onLifecycleView, onPick, onNew, onMethods, onData, onHistory, showLegacyTools = false, onRename, onArchive, onTrash, onRestore, onPurge, onEmpty, conversation, banner, guiding = false, children }: Props) {
+export function Workspace({ active, focusConversationRequest = 0, task, tasks, lifecycleView, onLifecycleView, onPick, onNew, onMethods, onHistory, showLegacyTools = false, onRename, onArchive, onTrash, onRestore, onPurge, onEmpty, conversation, banner, guiding = false, children }: Props) {
   const [sidebar, setSidebar] = useState(() => mediaMatches('(min-width: 1680px)'));
   const [wide, setWide] = useState(() => mediaMatches('(min-width: 1680px)'));
   const [narrow, setNarrow] = useState(() => mediaMatches('(max-width: 1100px)'));
@@ -268,7 +266,6 @@ export function Workspace({ active, focusConversationRequest = 0, task, tasks, l
         <nav className="workspace-sidebar-footer" aria-label="更多工具">
           <button className="workspace-library" onClick={() => { openMethods(); if (!wide) closeSidebar(); }}><RiBookOpenLine size={16} aria-hidden="true" />方法库</button>
           {showLegacyTools ? <>
-            <button className="workspace-library" onClick={() => { onData(); if (!wide) closeSidebar(); }}><RiTable2 size={16} aria-hidden="true" />数据台</button>
             <button className="workspace-library" onClick={() => { onHistory(); if (!wide) closeSidebar(); }}><RiHistoryLine size={16} aria-hidden="true" />任务记录与旧版流程</button>
           </> : null}
         </nav>

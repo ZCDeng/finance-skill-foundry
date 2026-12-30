@@ -337,7 +337,7 @@ new Function('exports', code)(output);
 const cases = JSON.parse(fs.readFileSync(0, 'utf8'));
 process.stdout.write(JSON.stringify(cases.map(output.reportVisualMarkdown)));
 """
-    result = subprocess.run(["node", "-e", script, str(compiler), str(root / "app/electron/reports/visuals.ts")],
+    result = subprocess.run(["node", "-e", script, str(compiler), str(root / "app/src/lib/reports/visuals.ts")],
                             input=json.dumps(visuals, ensure_ascii=False), text=True, capture_output=True, timeout=20)
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout) == [visual_markdown(visual) for visual in visuals]

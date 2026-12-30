@@ -1,0 +1,21 @@
+{
+  "legacy_commit": "40e357c",
+  "source": "synthetic",
+  "records": {
+    "tasks": 1,
+    "sessions": 1,
+    "conversations": 1,
+    "threads": 1,
+    "chat_events": 2,
+    "drafts": 1,
+    "runs": 1,
+    "revisions": 1,
+    "datasets": 1
+  },
+  "repeat_identical": true,
+  "api_restart": true,
+  "browser_history": true,
+  "non_owner_status": 404,
+  "original_run_amount": "65.50",
+  "task_and_result_ids_preserved": true
+}

@@ -312,6 +312,15 @@ def _uploaded_path(context, value):
 def dispatch(args) -> bool:
     if args.cmd not in COMMANDS:
         return False
+    result = execute(args)
+    print(json.dumps(result, ensure_ascii=False, allow_nan=False))
+    return True
+
+
+def execute(args):
+    """Run a validated operation without touching process-global stdout."""
+    if args.cmd not in COMMANDS:
+        raise FoundryError("unsupported operation")
     context = resolve_context(
         Path(args.var), session_id=args.session or None, task_id=args.task or None
     )
@@ -545,5 +554,4 @@ def dispatch(args) -> bool:
             context_revision=context.context_revision,
             allowed=_ceiling(context),
         )
-    print(json.dumps(result, ensure_ascii=False, allow_nan=False))
-    return True
+    return result

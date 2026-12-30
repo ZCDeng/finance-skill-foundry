@@ -146,7 +146,8 @@ def _appendix_variants(markdown: str) -> list[str]:
 def _node_suffix_matches(content: list[dict[str, Any]], suffix: list[dict[str, Any]]) -> bool:
     if len(content) < len(suffix):
         return False
-    return _stable_json(content[-len(suffix):]) == _stable_json(suffix)
+    blocks = [{k: v for k, v in node.items() if k != "block_id"} for node in content[-len(suffix):]]
+    return _stable_json(blocks) == _stable_json(suffix)
 
 
 def _append_markdown(document: dict[str, Any], heading: str, markdown: str) -> dict[str, Any]:
@@ -173,6 +174,8 @@ def _identity_appendix(draft: dict[str, Any], mode: str, sources: list[str]) -> 
         "- 复核状态：" + str(draft.get("review_status", "unreviewed")),
         "- 可复现状态：" + str(draft.get("reproducibility_status", "unverified")),
     ]
+    if draft.get("published_by"):
+        lines.append(f"- 签发人：{draft['published_by']} · {draft['published_at']}")
     if sources:
         lines.append("- 授权来源：")
         lines.extend("  - " + source for source in sources)
@@ -275,6 +278,10 @@ def _trusted_appendix(draft: dict[str, Any], appendix: str) -> bool:
 
 
 def _review_marker(draft: dict[str, Any]) -> str:
+    if draft.get("publication_status") == "published" and draft.get("published_by"):
+        return ""
+    if draft.get("signature_required") or (draft.get("document") or {}).get("schema_version") == 2:
+        return "分析草稿·待复核"
     if draft.get("review_status", "unreviewed") == "accepted" and draft.get("publication_status") == "archived":
         return ""
     return "分析草稿·待复核"

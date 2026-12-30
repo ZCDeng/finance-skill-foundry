@@ -515,3 +515,30 @@ def test_a_presentation_page_is_adopted_only_against_its_own_template(tmp_path: 
     impostor = {**board, "sheet": "13·行业对标与假设"}
     prepared, matches = apply_matching_templates(service, [impostor])
     assert prepared[0]["decision"] == "excluded" and matches == []
+
+
+def test_only_the_matching_month_end_may_roll_over(tmp_path):
+    from foundry.structure_templates import apply_matching_templates, demote_declaration, remember_declaration
+    from foundry.sample_task import pack_dir
+
+    def balance(month):
+        data = next(pack_dir().glob(f"*年{month}月_月结*.xlsx")).read_bytes()
+        return next(s for s in propose_workbook_structure(data)["sheets"] if s["sheet"].startswith("05·"))
+
+    _, _, august = _task(tmp_path, period="2026-08")
+    _, _, september = _task(tmp_path, period="2026-09")
+    saved, = remember_declaration(august, [balance("08")])
+    sheet = balance("09")
+    prepared, matches = apply_matching_templates(september, [sheet])
+    assert matches[0]["auto_apply"]
+    assert prepared[0]["columns"][1] == sheet["columns"][1]
+    reapplied, = remember_declaration(september, prepared)
+    assert reapplied["id"] == saved["id"] and reapplied["weight"] == 2
+    demote_declaration(september, prepared)
+    assert registry_for(august).read(saved["id"])["weight"] == 1
+    for due in ("2026-09-31", "2026-09-29", "2026-10-31", "2026-08-31"):
+        other = balance("09")
+        other["columns"][1].update(header="期末余额\n"+due, display="期末余额"+due)
+        assert not any(m["auto_apply"] for m in apply_matching_templates(september, [other])[1])
+    sheet["columns"][1]["letter"] = "G"
+    assert not any(m["auto_apply"] for m in apply_matching_templates(september, [sheet])[1])

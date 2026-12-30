@@ -138,7 +138,7 @@ class Drill:
     def level(self, figure: Any, path: Any = None, *, limit: int | None = MAX_ROWS) -> dict:
         spec = _figure(self.run, figure)
         chosen = _path(self.levels, path)
-        connection = duckdb_offline.connect(str(self._cache()), read_only=True)
+        connection = duckdb_offline.billing_connection(str(self._cache()), self.store.task.root, read_only=True)
         try:
             _window(connection, self.run["params"])
             return self._level(connection, figure, spec, chosen, limit)

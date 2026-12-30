@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 import { findReadingParagraph, paragraphLocation } from '../src/views/analysis/readabilityLocation.js';
-import { renderReportHtml, documentFromMarkdown } from '../electron/reports/format.js';
+import { renderReportHtml, documentFromMarkdown } from '../src/lib/reports/format.js';
 
 // Positions are code-point offsets, as Python reports them.
 const at = (body: string, text: string) => Array.from(body.slice(0, body.indexOf(text))).length;

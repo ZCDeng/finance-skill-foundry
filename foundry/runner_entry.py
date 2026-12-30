@@ -1,27 +1,61 @@
 """Early frozen-interpreter entry, before importing the ordinary storage CLI.
 
 This is not an alternate unsandboxed script command. The private bootstrap
-refuses unless macOS reports active kernel restrictions. Its caller still
+refuses unless the kernel reports active restrictions. Its caller still
 installs the complete deny-default profile in runner.py; this check also catches
 accidental direct launches of the private entry during packaging/integration.
 """
 from __future__ import annotations
 
 import ctypes
-import csv  # Bundle the supported financial script standard library.
-import decimal
+import csv  # noqa: F401 - Bundle the supported financial script standard library.
+import decimal  # noqa: F401 - included in the frozen interpreter
 import json
 import os
 from pathlib import Path
-import random
+import random  # noqa: F401 - included in the frozen interpreter
 import resource
 import socket
-import statistics
+import statistics  # noqa: F401 - included in the frozen interpreter
 import sys
 
 
 BOOTSTRAP_FLAG = "--_foundry-runner-bootstrap"
 SELF_TEST_FLAG = "--_foundry-runner-self-test"
+
+
+def linux_status_ok(status: str, parent_filters: int) -> bool:
+    fields = dict(line.split(":", 1) for line in status.splitlines() if ":" in line)
+    try:
+        # The status file is mounted from the supervising namespace. Pid is
+        # relative to that mount; the last NSpid is local to the script.
+        pids = [int(pid) for pid in fields.get("NSpid", fields["Pid"]).split()]
+        return (int(fields["NoNewPrivs"]) == 1 and int(fields["Seccomp"]) == 2
+                and int(fields["Seccomp_filters"]) > parent_filters >= 0 and int(fields["CapEff"], 16) == 0
+                and pids[0] == int(fields["Pid"]) and pids[-1] == 1 and len(fields["Uid"].split()) == 4
+                and all(int(uid) > 0 for uid in fields["Uid"].split()))
+    except (KeyError, ValueError, IndexError):
+        return False
+
+
+def verify_linux(parent_filters: int) -> None:
+    # Require a new kernel filter beyond any inherited container policy before the ready marker.
+    if (os.getpid() != 1 or os.getuid() == 0 or not linux_status_ok(Path("/proc/self/status").read_text(), parent_filters)
+            or os.getcwd() != "/output" or not 0 < resource.getrlimit(resource.RLIMIT_AS)[1] <= 512 * 1024**2):
+        raise SystemExit("Linux sandbox isolation self-test failed")
+    # A buffered writer may fail during finalization even when write() returned
+    # successfully. Never certify a truncated workbook as a successful output.
+    import errno
+
+    def report_unraisable(event):
+        if isinstance(event.exc_value, OSError) and event.exc_value.errno in {errno.ENOSPC, errno.EFBIG}:
+            try:
+                os.write(2, b"Output exceeds the 16 MiB sandbox limit.\n")
+            finally:
+                os._exit(1)
+        sys.__unraisablehook__(event)
+
+    sys.unraisablehook = report_unraisable
 
 
 def _sandbox_active() -> bool:

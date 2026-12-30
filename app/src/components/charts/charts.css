@@ -1,7 +1,7 @@
 @layer components {
 /* In-app accounting SVG charts (BoardUI frames + refined hover + financial semantic guardrails).
  * Drawn in theme colours, figures in IBM Plex Mono, negatives in muted dark red, no accent/gold.
- * Export twins in app/electron/reports/visuals.ts stay fixed for paper print. */
+ * Export twins in app/src/lib/reports/visuals.ts stay fixed for paper print. */
 .fnd-chart-figure { margin: 0; max-width: 640px; display: grid; gap: 6px; }
 .fnd-chart-figure__note { font-size: var(--fnd-size-label); color: var(--fnd-muted); }
 .fnd-chart { display: block; width: 100%; height: auto; overflow: visible; }

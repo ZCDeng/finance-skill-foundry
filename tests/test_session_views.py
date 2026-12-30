@@ -8,6 +8,7 @@ a control result. The manager (no session) reads every record as stored.
 
 from __future__ import annotations
 
+from record_helpers import damage_record
 import json
 import re
 from pathlib import Path
@@ -377,7 +378,7 @@ def _rewrite(analysis: AnalysisStore, kind: str, record_id: str, change) -> None
     record.pop("_integrity_hash")
     change(record)
     record["_integrity_hash"] = _hash(record)
-    path.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
+    damage_record(path, record)
 
 
 def test_a_revision_saved_before_revisions_recorded_their_parent_s_text_rests_on_the_parent(revision, capsys):
@@ -649,7 +650,9 @@ def test_a_session_cites_no_run_it_may_not_read_through_a_claim_of_any_basis(tmp
 
     sess, _wide, run = _chain(tmp_path, 0)
     operations = CompletionOperationStore(sess.task, "sess", sess.allowed)
-    stored = lambda: (len(sess.analysis._list("drafts")), len(sess.analysis._list("completions")))
+    def stored():
+        return len(sess.analysis._list("drafts")), len(sess.analysis._list("completions"))
+
     for run_id in (run["id"], "0" * 32):
         spec = {"body": "请查看计算依据。", "claims": [{"basis": basis, "run_id": run_id}]}
         before = stored()
@@ -693,7 +696,7 @@ def test_a_session_lists_only_the_requirements_and_evidence_checks_it_may_read(t
     task = TaskStore(var).create(title="清单")
     analysis = AnalysisStore(task)
     a = analysis.add_dataset(_csv(tmp_path / "a.csv", [("revenue", "2026-09", "O1", "1", "CNY", "元")]), name="A")["id"]
-    task.record_session("sess", role="analysis")
+    assert task.record_session("sess", role="analysis")["snapshot_ids"] == [a]
     scope = {"ledger": "L1", "organization": "O1", "period": "2026-09", "currency": "CNY", "unit": "万元", "scenario": "actual"}
     x = analysis.add_dataset(_ledger(tmp_path / "x.json", [{**scope, "management_account": "revenue", "amount": "777",
                                                              "source_row": 1}]), name="X")["id"]
@@ -996,7 +999,7 @@ def test_the_manager_validates_and_reviews_a_draft_as_before(revision):
     analysis = revision.analysis
     gone = analysis.run_analysis(analysis.save_analysis({"question": "收入", "sql": SQL, "bindings": {"t": revision.a["id"]}})["id"])
     draft = analysis.save_draft({"title": "收入", "document": _document("收入。"), "run_ids": [gone["id"]]})
-    analysis._object_path("runs", gone["id"]).unlink()
+    damage_record(analysis._object_path("runs", gone["id"]))
     for call in (lambda: manager.validate_explanation({"draft_id": draft["id"], "run_ids": [revision.ra["id"]]}),
                  lambda: manager.report_review({"draft_id": draft["id"]})):
         with pytest.raises(FoundryError, match="unavailable"):

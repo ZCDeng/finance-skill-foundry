@@ -583,7 +583,7 @@
       }
     },
     "finance_scenario_save": {
-      "description": "保存账龄、13周现金、驱动、回款健康、交易确认检查或合同到收款情景。contract_to_cash按项目对比合同应计费、账单、已收、确认收入和预算，多表计算须绑定经理已确认的项目对照表快照，收费汇总须由经理在第5步生成；依赖未确认口径的列计为估算，不把差异称作漏收。transaction_review以source_bindings绑定真实交易及生效政策的原始单元格，aggregation仅single；检查proposed_entries与注册政策计算的差异。缺来源报input_gap，处理差异报error；结果仍需专业复核，不能直接作为已认证金额或称三表完成。kind=receivables_aging 的 inputs 含 invoices_alias、activity_alias、as_of、scope；账龄支持 inputs.status_filter={field,include,exclude,mapping}，按来源或经理声明映射状态；筛选保留 rows/detail_rows/excluded_detail_rows 的稳定键、as_of、纳入/剔除余额与来源，不能把当前状态声称为截止日历史状态；kind=cash_13_weeks 含 opening_cash、start_date、actual_cutoff、scope 和可选 receipts_alias/payments_alias/scenario.delay_receipts_days。scope明确单一ledger/organization/currency/unit。驱动模型 kind=driver_model，inputs.drivers 声明公式和depends_on；直接values或manager_assumptions只保留未验证算术。可信管理预测使用inputs.template_id=linked_three_statement_management_v1及source_bindings，16项输入和8项boundary.*均绑定真实来源；专业口径与该scenario的八项零边界分别由经理确认。需求dimensions同时写template_id和scenario_id，来源与批准不齐不得称三表完成。回款健康 kind=collection_health，inputs.entities 或 inputs.entity_tables 按单元格取数，算毛利率、期间费用率、生死线收缴率（1−毛利率+期间费用率）及距生死线、近12个月收入、应收天数、应收蓄水率、反推回款率、现金回收比、减值占毛利和拨备结构，以及按去年节奏的全年收入和净利润、LE 偏离和去年减值进度（线性外推只作对照，不进结论）；每行带公式、红黄绿筛查、估算标记和来源单元格，缺输入的指标跳过并列出，不猜。创建子情景只用parent_id、changes和label，保留父输入。没有支付或过账能力。",
+      "description": "provision_matrix 用经理确认的政策和账龄底表估算坏账准备，结果不过账。期间结果中的财务类输入只可填对应基数引用 {basis:revenue}，业务类输入可读单元格。保存账龄、13周现金、驱动、回款健康、交易确认检查或合同到收款情景。contract_to_cash按项目对比合同应计费、账单、已收、确认收入和预算，多表计算须绑定经理已确认的项目对照表快照，收费汇总须由经理在第5步生成；依赖未确认口径的列计为估算，不把差异称作漏收。transaction_review以source_bindings绑定真实交易及生效政策的原始单元格，aggregation仅single；检查proposed_entries与注册政策计算的差异。缺来源报input_gap，处理差异报error；结果仍需专业复核，不能直接作为已认证金额或称三表完成。kind=receivables_aging 的 inputs 含 invoices_alias、activity_alias、as_of、scope；账龄支持 inputs.status_filter={field,include,exclude,mapping}，按来源或经理声明映射状态；筛选保留 rows/detail_rows/excluded_detail_rows 的稳定键、as_of、纳入/剔除余额与来源，不能把当前状态声称为截止日历史状态；kind=cash_13_weeks 含 opening_cash、start_date、actual_cutoff、scope 和可选 receipts_alias/payments_alias/scenario.delay_receipts_days。scope明确单一ledger/organization/currency/unit。驱动模型 kind=driver_model，inputs.drivers 声明公式和depends_on；直接values或manager_assumptions只保留未验证算术。可信管理预测使用inputs.template_id=linked_three_statement_management_v1及source_bindings，16项输入和8项boundary.*均绑定真实来源；专业口径与该scenario的八项零边界分别由经理确认。需求dimensions同时写template_id和scenario_id，来源与批准不齐不得称三表完成。回款健康 kind=collection_health，inputs.entities 或 inputs.entity_tables 按单元格取数，算毛利率、期间费用率、生死线收缴率（1−毛利率+期间费用率）及距生死线、近12个月收入、应收天数、应收蓄水率、反推回款率、现金回收比、减值占毛利和拨备结构，以及按去年节奏的全年收入和净利润、LE 偏离和去年减值进度（线性外推只作对照，不进结论）；每行带公式、红黄绿筛查、估算标记和来源单元格，缺输入的指标跳过并列出，不猜。创建子情景只用parent_id、changes和label，保留父输入。没有支付或过账能力。",
       "parameters": {
         "type": "object",
         "required": [
@@ -609,7 +609,8 @@
                   "driver_model",
                   "collection_health",
                   "transaction_review",
-                  "contract_to_cash"
+                  "contract_to_cash",
+                  "provision_matrix"
                 ]
               },
               "inputs": {
@@ -4774,6 +4775,259 @@
               }
             },
             "additionalProperties": true
+          }
+        }
+      }
+    },
+    "finance_basis_propose": {
+      "description": "提议当前期间版本的财务基数，items 各项引用本期成功财务分析的 run_id、row、column。收到 FINANCE_BASIS_UNCONFIRMED 后先提议，再等待经理确认。",
+      "parameters": {
+        "type": "object",
+        "required": [
+          "spec"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "spec": {
+            "type": "object",
+            "required": [],
+            "properties": {},
+            "additionalProperties": true
+          }
+        }
+      }
+    },
+    "owner_aging_run": {
+      "description": "按当前期间的账龄底表核对账面余额。group 为 owner、related 或 institution，level 为 city 或 project。需经理已确认财务基数。",
+      "parameters": {
+        "type": "object",
+        "required": [
+          "spec"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "spec": {
+            "type": "object",
+            "required": [],
+            "properties": {},
+            "additionalProperties": true
+          }
+        }
+      }
+    },
+    "provision_policy_propose": {
+      "description": "提议计提政策，effective_period 为 YYYY-MM，rates 按 owner、related、institution 分组列明每档比例。无默认比例，须经理确认。",
+      "parameters": {
+        "type": "object",
+        "required": [
+          "spec"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "spec": {
+            "type": "object",
+            "required": [],
+            "properties": {},
+            "additionalProperties": true
+          }
+        }
+      }
+    },
+    "data_issues_read": {
+      "description": "列出当前授权资料的问题、处数、金额和影响。可按来源表、级别、负责部门筛选。",
+      "parameters": {
+        "type": "object",
+        "required": [
+          "spec"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "spec": {
+            "type": "object",
+            "required": [],
+            "properties": {
+              "table": {
+                "type": "string"
+              },
+              "level": {
+                "type": "string"
+              },
+              "department": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    "data_issue_draft_note": {
+      "description": "为当前问题起草说明。不得接受或关闭问题，须由经理决定。",
+      "parameters": {
+        "type": "object",
+        "required": [
+          "spec"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "spec": {
+            "type": "object",
+            "required": [
+              "issue_id",
+              "note"
+            ],
+            "properties": {
+              "issue_id": {
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    "prepayment_run": {
+      "description": "运行预收桥、剥离后收缴趋势与阈值预警。",
+      "parameters": {
+        "type": "object",
+        "required": [
+          "spec"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "spec": {
+            "type": "object",
+            "required": [],
+            "properties": {
+              "as_of": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    "prepayment_threshold_propose": {
+      "description": "提议分业态的预收阈值，不能自行确认。values 按业态填写 pdr_yellow、pdr_red、pcm_yellow、pcm_red。",
+      "parameters": {
+        "type": "object",
+        "required": [
+          "spec"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "spec": {
+            "type": "object",
+            "required": [
+              "values"
+            ],
+            "properties": {
+              "values": {
+                "type": "object"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    "collection_variance_run": {
+      "description": "对照上年同期、上期或已确认的收缴预算，分解当期与历史欠费的量差和率差。",
+      "parameters": {
+        "type": "object",
+        "required": [
+          "spec"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "spec": {
+            "type": "object",
+            "required": [],
+            "properties": {
+              "as_of": {
+                "type": "string"
+              },
+              "comparison": {
+                "enum": [
+                  "year",
+                  "previous",
+                  "budget"
+                ]
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    "property_stress_run": {
+      "description": "复核运营经理保存的压力情景，必须给出已保存的情景编号，结果仅供测算。",
+      "parameters": {
+        "type": "object",
+        "required": [
+          "spec"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "spec": {
+            "type": "object",
+            "required": [
+              "approved_id"
+            ],
+            "properties": {
+              "approved_id": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    "roll_rate_run": {
+      "description": "按已确认的收费明细还原月末余额，分组统计迁徙率、样本期数与回测。",
+      "parameters": {
+        "type": "object",
+        "required": [
+          "spec"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "spec": {
+            "type": "object",
+            "required": [],
+            "properties": {
+              "as_of": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
+          }
+        }
+      }
+    },
+    "collection_effort_run": {
+      "description": "使用经理保存的催收成本、回收率与预算复核资源分配，不写回业务系统。",
+      "parameters": {
+        "type": "object",
+        "required": [
+          "spec"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "spec": {
+            "type": "object",
+            "required": [],
+            "properties": {
+              "as_of": {
+                "type": "string"
+              }
+            },
+            "additionalProperties": false
           }
         }
       }

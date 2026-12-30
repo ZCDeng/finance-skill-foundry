@@ -1,6 +1,6 @@
 """Display labels match only a current source-recomputed aging result."""
 from copy import deepcopy
-import json
+from record_helpers import damage_record
 
 import pytest
 
@@ -48,7 +48,7 @@ def test_changed_persisted_bucket_label_cannot_self_authorize_an_alias(tmp_path)
     changed['output_hash'] = _hash(changed['result'])
     changed.pop('_integrity_hash')
     changed['_integrity_hash'] = _hash(changed)
-    service.analysis._object_path('runs', run['id']).write_text(json.dumps(changed))
+    damage_record(service.analysis._object_path('runs', run['id']), changed)
     checked = check_requirements(service.analysis, _claims(case))
     assert checked['items'][0]['status'] == 'pending'
     assert native_result(case)['draft_template'] is None

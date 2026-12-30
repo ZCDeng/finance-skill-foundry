@@ -1,0 +1,1 @@
+{"test": "ASGI TestClient + Redis", "paired_samples": 100, "warmup": 10, "p95_ms": {"member": 1.334, "plain": 1.2}, "extra_ms": 0.134}

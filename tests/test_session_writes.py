@@ -14,6 +14,7 @@ The manager (no session) saves and is answered as before.
 
 from __future__ import annotations
 
+from record_helpers import damage_record
 import hashlib
 import json
 import re
@@ -83,7 +84,9 @@ def test_a_session_refreshes_a_source_as_if_batches_it_may_not_read_were_never_p
                                                  capsys=capsys)
     alone = twin_refresh("ledger.csv", "S1,1,revenue,100\n", "总账", "sess")
     # The batch it files is the one it files where the manager's was never published (seq counts every record).
-    drop = lambda row: {key: value for key, value in row.items() if key != "seq"}
+    def drop(row):
+        return {key: value for key, value in row.items() if key != "seq"}
+
     assert _normalized(drop(mine)) == _normalized(drop(alone))
     assert mine["prior_snapshot_id"] is None and mine["duplicate_of"] is None
     assert _snapshots(task) == [mine["dataset_id"]]
@@ -1827,7 +1830,7 @@ def test_a_session_reads_a_requirements_version_stored_with_malformed_bindings_a
         record = _new(named.task, question="收入", scope={}, bindings=bindings, context_id=None, items=ITEMS,
                       parent_id=None, removed_item_ids=[], change_reason="", selection=None, seq=seq)
         record["_integrity_hash"] = _hash(record)
-        named.analysis._object_path("requirements", record["id"]).write_text(json.dumps(record), encoding="utf-8")
+        damage_record(named.analysis._object_path("requirements", record["id"]), record, create=True)
         return record["id"]
 
     def listed() -> dict[str, list[dict]]:
@@ -1882,7 +1885,7 @@ def test_a_session_reads_a_requirements_version_stored_with_malformed_bindings_a
         record = {key: value for key, value in named.analysis._get(kind, record_id).items() if key != "_integrity_hash"}
         record.update(id=uuid.uuid4().hex, requirements_id=requirements_id)
         record["_integrity_hash"] = _hash(record)
-        named.analysis._object_path(kind, record["id"]).write_text(json.dumps(record), encoding="utf-8")
+        damage_record(named.analysis._object_path(kind, record["id"]), record, create=True)
         return record["id"]
 
     versions = [named.hidden_requirements, *malformed]

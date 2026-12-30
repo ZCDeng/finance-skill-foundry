@@ -7,6 +7,7 @@ the task's latest requirements declare.
 """
 from __future__ import annotations
 
+from record_helpers import damage_record
 import hashlib
 import json
 import re
@@ -105,7 +106,11 @@ PRE_DECLARATION_IDS = {'task': '1ba2d5a16dfc49d1acda6cdb31134b96', 'run': '82e87
 def pre_declaration(tmp_path):
     """The task a base-commit build saved: one script version of HUACHEN_ROWS and its run, with no declaration."""
     shutil.copytree(PRE_DECLARATION_TASK, tmp_path / 'var')
-    return AnalysisStore(TaskStore(tmp_path / 'var').get(PRE_DECLARATION_IDS['task']))
+    store = TaskStore(tmp_path / 'var')
+    if store.db:
+        from tools.migrate_var_to_pg import migrate
+        migrate(store.var_root, store.db)
+    return AnalysisStore(store.get(PRE_DECLARATION_IDS['task']))
 
 
 def test_rerunning_a_version_saved_before_declarations_keeps_its_output_byte_identical(pre_declaration):
@@ -579,7 +584,7 @@ def test_a_declaration_stored_before_contract_warnings_is_read_with_them(analysi
     del record['row_declarations']['warnings']
     record['row_declarations']['rules_version'] = '1.1.1'
     record['_integrity_hash'] = _hash(record)
-    path.write_text(json.dumps(record, ensure_ascii=False), encoding='utf-8')
+    damage_record(path, record)
 
     declaration = state_run(analysis, run)['row_declarations']
     assert declaration['rules_version'] == result_semantics.rules_version()
@@ -1010,7 +1015,7 @@ def test_a_declaration_stored_before_pairs_is_read_with_them(analysis):
     del record['row_declarations']['pairs']
     record['row_declarations']['rules_version'] = '2.1.1'
     record['_integrity_hash'] = _hash(record)
-    path.write_text(json.dumps(record, ensure_ascii=False), encoding='utf-8')
+    damage_record(path, record)
 
     declaration = state_run(analysis, run)['row_declarations']
     assert declaration['rules_version'] == result_semantics.rules_version()

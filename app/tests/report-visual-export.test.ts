@@ -1,8 +1,7 @@
-import JSZip from 'jszip';
 import { describe, expect, it } from 'vitest';
-import { documentToMarkdown, exportDocx, importReport, renderReportHtml } from '../electron/reports/converters.js';
-import { createReportDocument } from '../electron/reports/format.js';
-import { reportVisualEvidence } from '../electron/reports/visual-evidence.js';
+import { documentToMarkdown, renderReportHtml } from '../src/lib/reports/format.js';
+import { createReportDocument } from '../src/lib/reports/format.js';
+import { reportVisualEvidence } from '../src/lib/reports/visual-evidence.js';
 
 const chart = {
   version: 1, kind: 'bar', title: '经营贡献比较', takeaway: '保留原始值与缺失项', unit: '万元',
@@ -32,40 +31,16 @@ describe('report visual export integration', () => {
     expect(article).not.toContain(chart.chart_id);
   });
 
+  it('keeps the chart, run and content digest together in the receipt', () => {
+    const evidence = reportVisualEvidence(document);
+    expect(evidence).toHaveLength(1);
+    for (const key of [chart.chart_id, chart.run_id, chart.snapshot_hash]) expect(evidence[0]).toContain(key);
+  });
+
   it('retains values, unit, source and relationships in the Markdown fallback', () => {
     const md = documentToMarkdown(document);
     for (const value of ['123.4500', '-25.0120', '万元', '核定计算', '口径一致', '作者分析']) expect(md).toContain(value);
   });
 
-  it('imports HTML as reviewable data without trusting foreign chart bindings or SVG', async () => {
-    const result = await importReport(Buffer.from(renderReportHtml(document, '经营分析')), 'html', {
-      id: 'd'.repeat(32), name: '经营分析.html', format: 'html', sha256: 'e'.repeat(64),
-    });
-    expect(result.warnings.join(' ')).toContain('重新绑定计算');
-    const value = JSON.stringify(result.document);
-    expect(value).toContain('123.4500');
-    expect(value).toContain('口径一致');
-    expect(value).not.toContain('"type":"reportVisual"');
-    expect(value).not.toContain('"chart_id":');
-  });
 
-  it('refuses to silently drop unrendered charts when called outside the desktop exporter', async () => {
-    await expect(exportDocx(document, '经营分析')).rejects.toThrow('图表尚未完成导出渲染');
-  });
-
-  it('preserves image aspect ratio and caption in Word', async () => {
-    const src = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=';
-    const doc = createReportDocument([{ type: 'image', attrs: { src, title: '图：核定结果；来源：计算快照', alt: '核定结果比较图' } }]);
-    const zip = await JSZip.loadAsync(await exportDocx(doc, '经营分析', undefined, { visualSources: reportVisualEvidence(document) }));
-    const xml = await zip.file('word/document.xml')!.async('string');
-    const size = xml.match(/<wp:extent cx="(\d+)" cy="(\d+)"/);
-    expect(size).not.toBeNull();
-    expect(size![1]).toBe(size![2]);
-    expect(xml).toContain('图：核定结果；来源：计算快照');
-    expect(xml).toContain('核定结果比较图');
-    expect(xml).toContain('图表依据：经营贡献比较');
-    expect(xml).toContain(chart.chart_id);
-    expect(xml).toContain(chart.run_id);
-    expect(xml).toContain(chart.snapshot_hash);
-  });
 });

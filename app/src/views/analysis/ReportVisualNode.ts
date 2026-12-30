@@ -1,5 +1,5 @@
 import { Node } from '@tiptap/core';
-import { normalizeReportVisual, renderReportVisualSvg, reportVisualCaption } from '../../../electron/reports/visuals.js';
+import { normalizeReportVisual, renderReportVisualSvg, reportVisualCaption } from '../../lib/reports/visuals.js';
 
 export const REPORT_VISUAL_EDIT_EVENT = 'foundry:report-visual-edit';
 

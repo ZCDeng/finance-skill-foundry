@@ -53,3 +53,12 @@
 .workbook-preview footer { flex-wrap: wrap; padding-bottom: 2px; }
 .workbook-preview footer span { margin-right: auto; }
 }
+@layer layout {
+  .wa-source { padding: 0 16px; }
+  .wa-univer { flex: 1; min-height: 0; min-width: 0; position: relative; }
+  .wa-book-tools { padding-block: 12px; }
+  .wa-book-tools select { max-width: min(300px, 95%); }
+  @media (max-width: 640px) {
+    .wa-source .workbook-inspector dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+}

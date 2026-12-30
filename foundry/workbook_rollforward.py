@@ -820,10 +820,10 @@ class RollforwardTemplates:
     again under a new name.
     """
 
-    def __init__(self, var_root: Any) -> None:
+    def __init__(self, var_root: Any, *, sample: bool = False) -> None:
         self.var_root = Path(var_root)
-        self.root = self.var_root / TEMPLATE_DIRNAME
-        self.lock_path = self.var_root / TEMPLATE_LOCK
+        self.root = self.var_root / ("rollforward_templates_sample" if sample else TEMPLATE_DIRNAME)
+        self.lock_path = self.var_root / ("rollforward_templates_sample.lock" if sample else TEMPLATE_LOCK)
 
     def _inside(self, path: Path) -> Path:
         root = self.root.resolve()

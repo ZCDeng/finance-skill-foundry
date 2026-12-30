@@ -5,7 +5,7 @@ import {
   isTableStart,
   parseProjectionLine,
   textContent,
-} from '../../../electron/reports/format.js';
+} from '../../lib/reports/format.js';
 
 /** Where a reading suggestion sits: the chapter above it, which paragraph of that chapter, and how it begins. */
 export type ParagraphLocation = { section?: string; ordinal: number; excerpt: string };

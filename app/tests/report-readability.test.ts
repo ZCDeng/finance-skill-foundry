@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { reflowReportParagraphs } from '../electron/reports/readability.js';
-import type { ReportDocument, ReportNode } from '../electron/reports/model.js';
+import { reflowReportParagraphs } from '../src/lib/reports/readability.js';
+import type { ReportDocument, ReportNode } from '../src/lib/reports/model.js';
 
 const metadata = { company: '华宸物业', period: '2026-08', currency: 'CNY', unit: '万元' };
 const source = { id: 'source-a', name: '月结.xlsx', sha256: 'a'.repeat(64), format: 'xlsx' as const };

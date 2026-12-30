@@ -24,7 +24,6 @@ from decimal import Decimal, InvalidOperation
 from hashlib import sha256
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from importlib import resources
 from pathlib import Path
 from typing import Any
 from urllib.parse import parse_qs, urlparse
@@ -49,7 +48,6 @@ STATIC_FILES = {
     "/icon.png": "icon.png",
     "/icon.svg": "icon.svg",
 }
-RESOURCE_PACKAGE = "foundry"
 ROLES = {"input", "output"}
 RESOLUTIONS = {"apply", "keep"}
 MAX_BINDINGS = 64
@@ -297,7 +295,7 @@ class BridgeTokenAuthority:
 
 
 class ExcelBridgeApp:
-    def __init__(self, *, var_root: Path, token_authority: BridgeTokenAuthority, static_root: Path | None = None):
+    def __init__(self, *, var_root: Path, token_authority: BridgeTokenAuthority | None, static_root: Path | None = None):
         self.var_root = Path(var_root)
         self.token_authority = token_authority
         self.static_root = static_root or Path(__file__).resolve().parent.parent / "excel-addin"
@@ -321,12 +319,6 @@ class ExcelBridgeApp:
         return int(status), {"Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store"}, data
 
     def _static_bytes(self, name: str) -> tuple[bytes, str]:
-        try:
-            resource = resources.files(RESOURCE_PACKAGE).joinpath("resources", "excel-addin", name)
-            if resource.is_file():
-                return resource.read_bytes(), name
-        except (ModuleNotFoundError, FileNotFoundError, AttributeError):
-            pass
         source = (self.static_root / name).resolve()
         if not source.is_relative_to(self.static_root.resolve()) or not source.is_file():
             raise FoundryError("static asset unavailable")
@@ -347,7 +339,9 @@ class ExcelBridgeApp:
 
     def _api(self, method: str, path: str, headers: dict[str, str], body: bytes) -> Any:
         token = self._bearer(headers)
-        context = self._context(token)
+        return self.execute(self._context(token), method, path, body)
+
+    def execute(self, context, method, path, body):
         payload = self._body(body)
         if method == "GET" and path == "/api/context":
             return self._context_payload(context)
@@ -387,6 +381,8 @@ class ExcelBridgeApp:
             raise FoundryError("request body must be JSON") from exc
 
     def _context(self, token: str):
+        if self.token_authority is None:
+            raise FoundryError("legacy bridge disabled")
         payload = self.token_authority.verify(token)
         context = resolve_context(self.var_root, task_id=payload["task_id"], session_id=payload["session_id"])
         if context.task is None or context.task.id != payload["task_id"]:

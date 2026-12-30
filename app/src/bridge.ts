@@ -1,11 +1,10 @@
-import type { WorkbookPage } from '../electron/ipc/contract.js';
-export type { WorkbookPage } from '../electron/ipc/contract.js';
+import type { WorkbookPage } from './types/contract.js';
+export type { WorkbookPage } from './types/contract.js';
 
 /**
- * What the preload exposes, as the renderer sees it.
+ * Operations shared by browser and desktop clients.
  *
- * Absent outside Electron, which is what makes the views testable and what the
- * dev server shows before main is up. Every method answers with the same
+ * The entry point connects the browser client before React mounts. Every method answers with the same
  * `{ok}` envelope: a foundry refusal is a state a screen renders, not a throw.
  */
 export type Answer<T> =
@@ -37,7 +36,7 @@ export type SampleKind = 'practice' | 'reference' | 'next_month' | 'legacy';
 export type BillingKind = 'receivable' | 'receipt' | 'property';
 export type BillingCommand = 'detail-list' | 'detail-confirm' | 'collection-caliber' | 'collection-caliber-confirm'
   | 'collection-run' | 'collection-run-read' | 'collection-run-list' | 'collection-state' | 'collection-drill'
-  | 'collection-rollup' | 'collection-rollup-list';
+  | 'collection-rollup' | 'collection-rollup-list' | 'collection-group';
 export interface BillingMapping { mapping: Record<string, string>; by: string; at: string }
 export interface BillingDetail {
   id: string; kind: BillingKind; name: string; created_at: string; added_by?: string;
@@ -220,7 +219,7 @@ export type GalleryRow =
   | { type: 'collection'; key: string; at: string; task: TaskRow; run: CollectionRunRow }
   | { type: 'dashboard'; key: string; at: string; task: TaskRow; snapshot: DashboardSnapshotRow };
 
-/** One 看板快照 (electron/reads.ts): the accepted cards it shows, and the ones it left out and why. */
+/** One 看板快照: the accepted cards it shows, and the ones it left out and why. */
 export interface DashboardSnapshotRow {
   id: string;
   format: 'pdf' | 'pptx' | 'xlsx';
@@ -327,7 +326,7 @@ export interface OverviewBlockItem {
  * What 还没试过 on 总览 points at: 点一个数看来源, 回款情景, 倒推, 收缴率下钻到账单 (a 收费明细), 汇报模式, 导出一页纸, 下月自动重算.
  * A task's records show most of them; 点一个数看来源 and 汇报模式 leave none, and preferences keep those.
  */
-export type Feature = import('../electron/preferences').Feature;
+export type Feature = import('./types/preferences').Feature;
 
 /** Each run as much as the step rules read of it, the board's cards, the drafts and files counted. */
 export interface OverviewWork {
@@ -418,9 +417,20 @@ export interface HarnessStatus {
   origin: string | null;
 }
 
-import type { Catalogue, Capabilities, ProviderInput } from '../electron/credentials';
-import type { AgentEvent, ChatRequest, History } from '../electron/agent/client';
+import type { Catalogue, Capabilities } from './types/credentials';
+import type { AgentEvent, ChatRequest, History } from './types/agent';
+export interface ConversationThread {
+  sessionId: string;
+  taskId: string;
+  preset: string;
+  owner: string;
+  shared: boolean;
+  title: string;
+}
+
 export interface Bridge {
+  agentThreads?(task: string): Promise<Answer<ConversationThread[]>>;
+  agentThreadCreate?(task: string, options: { title: string; shared: boolean }): Promise<Answer<ConversationThread>>;
   agentResume?(task: string): Promise<Answer<{sessionId: string; preset: string; submitted?: boolean; blockedReason?: string}>>;
   agentHistory?(id: string): Promise<Answer<History & {
     draft?: string; draftReference?: {draftId: string; revision: number};
@@ -428,16 +438,14 @@ export interface Bridge {
   }>>;
   agentSend?(id: string, input: ChatRequest): Promise<Answer<{submitted: boolean}>>;
   agentControl?(id: string, action: 'steer' | 'stop', text?: string): Promise<Answer<{ok: boolean}>>;
-  onAgentEvent?(cb: (id: string, event: AgentEvent) => void): () => void;
+  onAgentEvent?(cb: (id: string, event: AgentEvent) => void, sessionId?: string): () => void;
   agentAttach?(task: string, files: File[]): Promise<Answer<unknown>>;
   providersList?(): Promise<Answer<Catalogue>>;
-  providerSave?(input: ProviderInput): Promise<Answer<Catalogue>>;
-  providerDelete?(id: string): Promise<Answer<Catalogue>>;
-  providerDiscoverModels?(id: string | ProviderInput, model: string): Promise<Answer<string[]>>;
-  providerPreflight?(id: string | ProviderInput, model: string): Promise<Answer<Capabilities>>;
-  reportImport?(task: string, options?: import('../electron/reports/model').ReportImportOptions): Promise<Answer<import('../electron/reports/model').ReportImportResult>>;
-  reportSource?(task: string, sourceId: string): Promise<Answer<{ source: import('../electron/reports/model').ReportSource; data_base64: string }>>;
-  reportPreview?(task: string, document: import('../electron/reports/model').ReportDocument, title: string): Promise<Answer<{ html: string }>>;
+  providerDiscoverModels?(id: string, model: string): Promise<Answer<string[]>>;
+  providerPreflight?(id: string, model: string): Promise<Answer<Capabilities>>;
+  reportImport?(task: string, options?: import('./lib/reports/model').ReportImportOptions): Promise<Answer<import('./lib/reports/model').ReportImportResult>>;
+  reportSource?(task: string, sourceId: string): Promise<Answer<{ source: import('./lib/reports/model').ReportSource; data_base64: string }>>;
+  reportPreview?(task: string, document: import('./lib/reports/model').ReportDocument, title: string): Promise<Answer<{ html: string }>>;
   reportCancel?(task: string): Promise<Answer<{ cancelled: boolean; finishing?: boolean }>>;
   onReportProgress?(cb: (progress: { task: string; phase: string }) => void): () => void;
   analysisOpenOutput?(task: string, runId: string, output: string): Promise<Answer<Record<string, unknown>>>;
@@ -448,7 +456,7 @@ export interface Bridge {
   analysisSave?(task: string, spec: Record<string, unknown>): Promise<Answer<AnalysisRevision>>;
   analysisRun?(task: string, id: string): Promise<Answer<AnalysisRun>>;
   analysisDraft?(task: string, spec: Record<string, unknown>): Promise<Answer<AnalysisDraft>>;
-  analysisExport?(task: string, id: string, format: import('../electron/reports/model').ReportExportFormat, mode?: 'management' | 'audit'): Promise<Answer<Record<string, unknown>>>;
+  analysisExport?(task: string, id: string, format: import('./lib/reports/model').ReportExportFormat, mode?: 'management' | 'audit'): Promise<Answer<Record<string, unknown>>>;
   analysisMethodSave?(task: string, id: string, name: string): Promise<Answer<AnalysisMethod>>;
   analysisMethodApply?(task: string, id: string, bindings: Record<string, string>, parameters?: unknown[] | Record<string, unknown>): Promise<Answer<AnalysisRevision>>;
   financeCall?(task: string, command: FinanceCommand, spec?: Record<string, unknown>): Promise<Answer<Record<string, unknown>>>;
@@ -460,8 +468,8 @@ export interface Bridge {
    */
   rollforwardExport?(task: string, runId: string, name?: string): Promise<Answer<{ cancelled?: boolean; exported?: boolean; filename?: string }>>;
   /** 看板快照: the board's accepted cards as one page or a workbook, saved where the manager picks and filed in 成果库. */
-  dashboardExport?(task: string, format: import('../electron/reports/dashboard-snapshot').SnapshotFormat,
-    snapshot: import('../electron/reports/dashboard-snapshot').DashboardSnapshot): Promise<Answer<{ cancelled: true } | { exported: true; format: string; path: string; snapshot_id: string }>>;
+  dashboardExport?(task: string, format: import('./lib/reports/dashboard-snapshot').SnapshotFormat,
+    snapshot: import('./lib/reports/dashboard-snapshot').DashboardSnapshot): Promise<Answer<{ cancelled: true } | { exported: true; format: string; path: string; snapshot_id: string }>>;
   /** Write-only: hands one user wait to the local timing log. Absent in a build without it. */
   timingLog?(entry: WaitEntry): Promise<Answer<{ written: true }>>;
   /** The window's appearance (跟随系统 / 浅色 / 深色). Absent in a build without it; the header then shows no switch. */
@@ -477,7 +485,6 @@ export interface Bridge {
   preferencesSet?(patch: Partial<Preferences>): Promise<Answer<Preferences>>;
   /** 设置 › 关于 and 数据与存储. */
   appInfo?(): Promise<Answer<{ version: string; data_folder: string }>>;
-  appRevealData?(): Promise<Answer<{ revealed: true }>>;
   tasks(lifecycle?: TaskLifecycleFilter): Promise<Answer<TaskRow[]>>;
   task(id: string): Promise<Answer<TaskDetail>>;
   /** 成果库: old-flow versions, the newest draft of each revision chain and every filed export, newest first. */
@@ -543,11 +550,6 @@ export interface Bridge {
     task: string,
     seed?: { windowId?: string; briefSha?: string | null; verbatim?: string; draftId?: string; submit?: boolean; requestId?: string },
   ): Promise<Answer<{ sessionId: string; preset: string; submitted?: boolean; blockedReason?: string }>>;
-  paneVisible?(screen: string): Promise<Answer<{ screen: string }>>;
-  onHarnessExited?(cb: () => void): () => void;
-  formulatorLaunch?(): Promise<Answer<LaunchSpec>>;
-  formulatorStop?(): Promise<Answer<{ stopped: boolean }>>;
-  formulatorStatus?(): Promise<Answer<{ running: LaunchSpec | null }>>;
   /** Manager read, limited to one archived task version or one of a run's source workbooks. */
   previewOpen?(task: string, sha: string, ext: string, source?: { run_id: string; sheet: string; focus_range?: string }): Promise<Answer<PreviewSpec>>;
   previewPage?(task: string, sha: string, request: { sheet: string; focus_range?: string; start_row?: number; start_col?: number }): Promise<Answer<WorkbookPage>>;
@@ -570,16 +572,18 @@ export interface SourceLocatorResult extends Partial<LocatorPreviewSpec> {
   viewer?: 'workbook' | 'pdf' | 'snapshot';
 }
 
-/** What `launch-formulator` reports back. */
-export interface LaunchSpec {
-  url: string;
-  home: string;
-  /** Present only when the kit could not confirm the served process is this window's. */
-  identity?: string;
+let browser: Bridge | null = null;
+
+export function installWebBridge(client: Bridge): void {
+  browser = client;
+}
+
+export function isWebBridge(): boolean {
+  return browser !== null && bridge() === browser;
 }
 
 export function bridge(): Bridge | null {
-  return (globalThis as { foundry?: Bridge }).foundry ?? null;
+  return browser ?? (globalThis as { foundry?: Bridge }).foundry ?? null;
 }
 
 export type PinnedCard = {
@@ -593,13 +597,13 @@ export type ConversationCardAction =
   | {action: 'open'; taskId: string; kind: 'analysis'; runId: string; analysisId: string | null}
   | {action: 'open'; taskId: string; kind: 'collection'; runId: string}
   | {action: 'pin'; taskId: string; card: PinnedCard};
-export type WaitKind = import('../electron/ipc/contract').WaitKind;
-export type WaitOutcome = import('../electron/ipc/contract').WaitOutcome;
+export type WaitKind = import('./types/contract').WaitKind;
+export type WaitOutcome = import('./types/contract').WaitOutcome;
 /** One user wait as the timing log takes it: what, how it ended, and two durations. */
-export type WaitEntry = import('../electron/timing').WaitEntry;
-export type Appearance = import('../electron/appearance').Appearance;
-export type Preferences = import('../electron/preferences').Preferences;
-export type AccentPreference = import('../electron/preferences').AccentPreference;
+export type WaitEntry = import('./types/contract').WaitEntry;
+export type Appearance = import('./types/appearance').Appearance;
+export type Preferences = import('./types/preferences').Preferences;
+export type AccentPreference = import('./types/preferences').AccentPreference;
 
 /**
  * Times one user wait: from the call, made on the click, to the end of `work`,
@@ -859,7 +863,7 @@ export interface ResultContractWarning {
   names?: string[];
 }
 export interface AnalysisDraft extends AnalysisObject {
-  document?: import('../electron/reports/model').ReportDocument;
+  document?: import('./lib/reports/model').ReportDocument;
   title: string;
   body: string;
   evidence_appendix?: string;
@@ -989,6 +993,7 @@ export type FinanceCommand =
 
 export interface FinanceContextState {
   task_id: string;
+  budget_selection?: { budget: string; dataset_id: string } | null;
   datasets: DatasetSnapshot[];
   contexts: FinanceContext[];
   account_maps: Record<string, unknown>[];

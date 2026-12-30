@@ -2,6 +2,7 @@
 import json
 
 import pytest
+from record_helpers import damage_record
 
 from foundry.analysis import AnalysisStore
 from foundry.errors import FoundryError
@@ -95,7 +96,7 @@ def test_corrupt_native_run_is_historical_only_and_current_receipt_fails_closed(
     path = service.analysis._object_path("runs", run["id"])
     corrupted = json.loads(path.read_text())
     corrupted["output_hash"] = "0" * 64
-    path.write_text(json.dumps(corrupted))
+    damage_record(path, corrupted)
     assert service.analysis.draft_in_view(stored, None) is stored
     assert service.analysis.completion_in_view(approved["completion"], None)["status"] != "complete"
     with pytest.raises(FoundryError):

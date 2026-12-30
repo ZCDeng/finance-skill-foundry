@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AnalysisRun, AnalysisState, Answer, Bridge, Overview as OverviewData, Preferences, TaskRow } from '../src/bridge.js';
 import fixture from './fixtures/collection-health-run.json';
 import { Overview } from '../src/views/Overview.js';
-import { App } from '../src/App.js';
+import { TaskWorkspace as App } from '../src/TaskWorkspace.js';
 import { PreferencesProvider } from '../src/components/Preferences.js';
 
 vi.mock('../src/views/Analysis.js', () => ({
@@ -271,7 +271,7 @@ describe('总览 reads the current task\'s own results', () => {
   it('with nothing on the board, says where the figures come from and opens the board', async () => {
     mountReads(null);
     const section = (await screen.findByRole('heading', { name: '关键数字' })).closest('section')!;
-    expect(within(section).getByText(/到第 6 步看板钉几张卡/)).toBeTruthy();
+    expect(within(section).getByText(/看板卡片经经理认可后/)).toBeTruthy();
     fireEvent.click(within(section).getByRole('button', { name: '打开看板' }));
     expect(props.onOpen).toHaveBeenCalledWith(august, 'dashboard');
   });
@@ -317,7 +317,6 @@ describe('总览 in the app', () => {
       overview: vi.fn(async () => ok(data)),
       harnessStatus: vi.fn(async () => ok({ wiring: { state: 'ready' as const }, consequence: null, origin: 'http://localhost:1' })),
       harnessOpen: vi.fn(async (_intent: string, id: string) => ok({ sessionId: `session-${id}`, preset: 'analysis' })),
-      paneVisible: vi.fn(async (value: string) => ok({ screen: value })),
     } satisfies Partial<Bridge>;
     (globalThis as unknown as { foundry: Partial<Bridge> }).foundry = api;
     render(<App />);
@@ -378,7 +377,6 @@ describe('总览 in the app', () => {
       overview: vi.fn(async () => ok(data)),
       harnessStatus: vi.fn(async () => ok({ wiring: { state: 'ready' as const }, consequence: null, origin: 'http://localhost:1' })),
       harnessOpen: vi.fn(async (_intent: string, id: string) => ok({ sessionId: `session-${id}`, preset: 'analysis' })),
-      paneVisible: vi.fn(async (value: string) => ok({ screen: value })),
       taskSampleReference: vi.fn(async () => ok({ id: reference.id, created: false })),
       firstLookGet: vi.fn(async () => ok({ done })),
       firstLookDone: vi.fn(async () => { done = true; return ok({ done }); }),
@@ -413,7 +411,6 @@ describe('总览 in the app', () => {
       overview: vi.fn(async () => ok(data)),
       harnessStatus: vi.fn(async () => ok({ wiring: { state: 'ready' as const }, consequence: null, origin: 'http://localhost:1' })),
       harnessOpen: vi.fn(async (_intent: string, id: string) => ok({ sessionId: `session-${id}`, preset: 'analysis' })),
-      paneVisible: vi.fn(async (value: string) => ok({ screen: value })),
       taskSampleReference: vi.fn(async () => ok({ id: reference.id, created: false })),
       firstLookGet: vi.fn(async () => ok({ done: false })),
       firstLookDone: vi.fn(async () => ok({ done: true })),
@@ -460,7 +457,6 @@ describe('总览 in the app', () => {
       overview: vi.fn(async () => ok(data)),
       harnessStatus: vi.fn(async () => ok({ wiring: { state: 'ready' as const }, consequence: null, origin: 'http://localhost:1' })),
       harnessOpen: vi.fn(async (_intent: string, id: string) => ok({ sessionId: `session-${id}`, preset: 'analysis' })),
-      paneVisible: vi.fn(async (value: string) => ok({ screen: value })),
       preferencesGet: vi.fn(async () => ok(preferences)),
       preferencesSet: vi.fn(async () => ok(preferences)),
     } satisfies Partial<Bridge>;

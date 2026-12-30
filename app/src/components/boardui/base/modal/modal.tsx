@@ -23,7 +23,6 @@ import { Button } from "@/components/boardui/base/buttons/button.js";
 import { CloseButton } from "@/components/boardui/base/buttons/close-button.js";
 import { SpinnerGlyph } from "@/components/boardui/base/spinner/spinner.js";
 import { useDirection } from "@/components/boardui/foundations/direction.js";
-import { useNativeCover } from "@/components/boardui/foundations/native-cover.js";
 import { ScrollFade, useScrollFade } from "@/components/boardui/foundations/scroll-fade.js";
 import { cx, sortCx } from "@/utils/cx.js";
 
@@ -194,7 +193,6 @@ export interface ModalDialogProps {
 export function ModalDialog({ role, "aria-label": ariaLabel, className, children }: ModalDialogProps) {
   const descriptionId = useId();
   const [described, setDescribed] = useState(false);
-  useNativeCover(true);
 
   return (
     <AriaDialog

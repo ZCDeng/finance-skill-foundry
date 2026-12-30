@@ -3,12 +3,13 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import time
 import uuid
-from contextlib import AbstractContextManager
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from types import TracebackType
-from typing import Any
+from typing import Any, Callable, Iterator
 
 import duckdb
 
@@ -64,9 +65,11 @@ class WindowStore:
         self.windows_dir = self.var_root / "windows"
         self.formulator_dir = self.var_root / "formulator"
         self.skills_dir = self.var_root / "skills"
-        self.current_path = self.var_root / "current"
+        from foundry.db import repository
+        from foundry.identity import pointer
+        self.db = repository(self.var_root)
+        self.current_path = pointer(self.var_root, "current")
         self.windows_dir.mkdir(parents=True, exist_ok=True)
-        self.formulator_dir.mkdir(parents=True, exist_ok=True)
         self.skills_dir.mkdir(parents=True, exist_ok=True)
 
     def create(self, *, make_current: bool = True) -> Window:
@@ -104,8 +107,25 @@ class Window:
         self.root = store.windows_dir / window_id
         self._write_con: duckdb.DuckDBPyConnection | None = None
         self._ro_con: duckdb.DuckDBPyConnection | None = None
+        # Re-import creates a successor with its own ID. A locked catalog
+        # cannot be replaced, even when its brief or workpaper changes.
+        self._locked_key: str | None = None
+
+    def _catalog_key(self) -> str | None:
+        if self._locked_key is not None:
+            return self._locked_key
+        if self.store.db:
+            self._read_state()
+            if self._locked_key is not None:
+                return self._locked_key
+        marker = self.root / "catalog.sha256"
+        return marker.read_text().strip() if marker.exists() else None
 
     def catalog_path(self) -> Path:
+        key = self._catalog_key()
+        if key is not None:
+            from foundry.blobstore import BlobStore
+            return BlobStore(self.store.var_root).read_only(key)
         return self.root / "catalog.duckdb"
 
     @property
@@ -203,27 +223,29 @@ class Window:
 
     @property
     def formulator_pid_path(self) -> Path:
-        """The single-instance Formulator lease for this window.
-
-        ``launch-formulator`` claims this file with ``O_EXCL`` before it spawns
-        anything and only registers the ``formulator`` handle once the server
-        answered, so between those two points the handle list is empty while a
-        Formulator is coming up. Re-import reads the lease, not just the
-        handles, or it would cross the fence during that window.
-        """
+        """Read-only compatibility check for workspaces migrated from desktop."""
         return self.formulator_home / "pid"
 
-    def lifecycle_lock(self, *, timeout: float | None = None) -> AbstractContextManager[None]:
+    @contextmanager
+    def lifecycle_lock(self, *, timeout: float | None = None) -> Iterator[Any]:
         """Serialize one whole lifecycle step of this window across processes.
 
         Import, lock and re-import each read state, rewrite the catalog and then
         write state back. Without mutual exclusion two processes can both pass
         the state check and leave state, manifest and catalog disagreeing, so
         every one of those steps runs inside this lock. Held by the window that
-        is being mutated, keyed on ``<window>/.lock``.
+        is being mutated. PostgreSQL also locks by workspace and window,
+        while the file lock coordinates access to the shared DuckDB catalog
+        with processes that still use only the local files.
         """
         wait = LIFECYCLE_LOCK_TIMEOUT if timeout is None else timeout
-        return exclusive(self.lifecycle_lock_path, timeout=wait)
+        deadline = time.monotonic() + wait
+        with exclusive(self.lifecycle_lock_path, timeout=wait):
+            if self.store.db:
+                with self.store.db.lock("window/" + self.id, timeout=deadline - time.monotonic()) as db:
+                    yield db
+            else:
+                yield
 
     def close(self) -> None:
         """Release the DuckDB connections this window opened.
@@ -250,12 +272,27 @@ class Window:
     ) -> None:
         self.close()
 
-    @property
-    def state(self) -> str:
-        data = _read_json(self.state_path, {"state": "Open"})
+    def _read_state(self) -> str:
+        data = self.store.db.get("", "windows", self.id) if self.store.db else None
+        if data is None:
+            data = _read_json(self.state_path, {"state": "Open"})
+        if data["state"] in QUERYABLE and "catalog_sha256" in data:
+            from foundry.blobstore import check_key
+            self._locked_key = check_key(data["catalog_sha256"])
         return str(data["state"])
 
-    def _set_state(self, state: str) -> None:
+    @property
+    def state(self) -> str:
+        return self._read_state()
+
+    def _set_state(self, state: str, *, db=None) -> None:
+        if self.store.db:
+            record = {"state": state}
+            if state in QUERYABLE:
+                key = self._catalog_key()
+                if key is not None:
+                    record["catalog_sha256"] = key
+            self.store.db.put("", "windows", self.id, record, db=db)
         _write_json(self.state_path, {"state": state})
 
     def import_tables(
@@ -567,28 +604,16 @@ class Window:
             checkpoint_and_close(self._write_con)
             self._write_con = None
         manifest = _read_json(self.lock_path, {})
-        if not manifest.get("named"):
-            raise LockRefused("named-table list is empty")
-        if manifest.get("window_id") != self.id:
-            raise LockRefused("manifest window does not match catalog window")
-        manifest_tables = self._manifest_tables(manifest)
         con = duckdb_offline.connect(str(self.catalog_path()))
         try:
-            actual_tables = {str(row[0]) for row in con.execute("SHOW TABLES").fetchall()}
-            if actual_tables != set(manifest_tables):
-                raise LockRefused("catalog tables do not match manifest")
-            for table_id, meta in manifest_tables.items():
-                count = con.execute(f"SELECT COUNT(*) FROM {quote_ident(table_id)}").fetchone()
-                if not count or count[0] == 0:
-                    raise LockRefused(f"table {table_id} has zero rows")
-                if meta.get("source_hash"):
-                    self._verify_source(table_id, meta)
-                live = self._live_hash(con, table_id)
-                if live != meta["loaded_hash"]:
-                    raise LockRefused(f"loaded hash does not match source for {table_id}")
+            self.verify_catalog(con, self.id, manifest, self._verify_source)
         finally:
             checkpoint_and_close(con)
         self._write_con = None
+        from foundry.blobstore import BlobStore, enabled
+        if self.store.db or enabled(self.store.var_root):
+            digest = BlobStore(self.store.var_root).put(self.catalog_path())
+            _write_text_atomic(self.root / "catalog.sha256", digest)
         self._ro_con = duckdb_offline.connect(str(self.catalog_path()), read_only=True)
         manifest["locked"] = True
         _write_json(self.lock_path, manifest)
@@ -632,7 +657,28 @@ class Window:
         if file_hash(origin) != expected:
             raise LockRefused(f"source hash changed for {table_id}; re-import to take the edit")
 
-    def _manifest_tables(self, manifest: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    @classmethod
+    def verify_catalog(cls, con: duckdb.DuckDBPyConnection, window_id: str, manifest: dict[str, Any],
+                       verify_source: Callable[[str, dict[str, Any]], None] | None = None) -> None:
+        """Verify locked bytes independently of the availability of desktop source paths."""
+        if not manifest.get("named"):
+            raise LockRefused("named-table list is empty")
+        if manifest.get("window_id") != window_id:
+            raise LockRefused("manifest window does not match catalog window")
+        tables = cls._manifest_tables(manifest)
+        if {str(row[0]) for row in con.execute("SHOW TABLES").fetchall()} != set(tables):
+            raise LockRefused("catalog tables do not match manifest")
+        for table_id, meta in tables.items():
+            count = con.execute(f"SELECT COUNT(*) FROM {quote_ident(table_id)}").fetchone()
+            if not count or count[0] == 0:
+                raise LockRefused(f"table {table_id} has zero rows")
+            if verify_source and meta.get("source_hash"):
+                verify_source(table_id, meta)
+            if cls._live_hash(con, table_id) != meta["loaded_hash"]:
+                raise LockRefused(f"loaded hash does not match source for {table_id}")
+
+    @staticmethod
+    def _manifest_tables(manifest: dict[str, Any]) -> dict[str, dict[str, Any]]:
         tables: dict[str, dict[str, Any]] = {}
         for table in ("coa", "aux", "map", "units"):
             meta = manifest.get(table)
@@ -649,7 +695,8 @@ class Window:
             raise LockRefused("manifest metadata is incomplete for coa")
         return tables
 
-    def _live_hash(self, con: duckdb.DuckDBPyConnection, table: str) -> str:
+    @staticmethod
+    def _live_hash(con: duckdb.DuckDBPyConnection, table: str) -> str:
         rel = con.execute(f"SELECT * FROM {quote_ident(table)}").fetchall()
         headers = [d[0] for d in con.description or []]
         return table_hash(headers, [tuple(row) for row in rel])
@@ -684,9 +731,7 @@ class Window:
         return [str(row[0]) for row in rows]
 
     def query(self, sql: str) -> list[tuple[Any, ...]]:
-        if self.state not in QUERYABLE:
-            raise LockRefused(f"query refused in state {self.state}")
-        return [tuple(row) for row in self._reader().execute(sql).fetchall()]
+        return [tuple(row) for row in self._reader("query refused").execute(sql).fetchall()]
 
     def write_sql(self, sql: str) -> None:
         if self.state in QUERYABLE:
@@ -719,15 +764,13 @@ class Window:
         # The lease check, the successor import and the current-window flip are
         # one step: a lease registered between the check and the flip would
         # otherwise keep serving the old catalog after the fence was crossed.
-        # launch-formulator takes this same lock for its whole startup, so a
-        # launch is either wholly before this block or wholly after it.
         with self.lifecycle_lock():
             handles = _read_json(self.handles_path, [])
             if handles:
                 raise WindowBusy(f"read handles remain: {handles}")
             if self.formulator_pid_path.exists():
                 raise WindowBusy(
-                    "a Formulator lease is still held for this window; run stop-formulator first"
+                    "a migrated window still has a legacy desktop lease"
                 )
             if self._ro_con is not None:
                 self._ro_con.close()
@@ -741,10 +784,10 @@ class Window:
             self.store._set_current(nxt.id)
             return nxt
 
-    def _reader(self) -> duckdb.DuckDBPyConnection:
-        if self.state not in QUERYABLE:
-            raise LockRefused(f"catalog not readable in state {self.state}")
+    def _reader(self, refusal: str = "catalog not readable") -> duckdb.DuckDBPyConnection:
         if self._ro_con is None:
+            if self._locked_key is None and (state := self.state) not in QUERYABLE:
+                raise LockRefused(f"{refusal} in state {state}")
             self._ro_con = duckdb_offline.connect(str(self.catalog_path()), read_only=True)
         return self._ro_con
 

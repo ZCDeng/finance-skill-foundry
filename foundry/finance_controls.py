@@ -195,6 +195,13 @@ def control_key(control: dict[str, Any]) -> tuple:
     )
 
 
+def compare_amounts(left: Decimal, right: Decimal, tolerance: Decimal = Decimal(0)) -> tuple[str, Decimal]:
+    """Use the same signed difference and stored-double noise floor for all tie-outs."""
+    difference = left - right
+    noise = Decimal("1e-12") * max(abs(left), abs(right))
+    return (PASS if abs(difference) <= max(tolerance, noise) else BREAK), difference
+
+
 def evaluate_control(analysis: Any, control: dict[str, Any], *, cache: dict | None = None,
                      allowed: set[str] | None = None) -> dict[str, Any]:
     """Sum both sides and compare. Never raises for a bad snapshot; says so in the result.
@@ -220,11 +227,7 @@ def evaluate_control(analysis: Any, control: dict[str, Any], *, cache: dict | No
         if side["text_cells"]:
             return _result(control, ERROR, reason=f"{side['sheet']}!{side['range']} 里有 {side['text_cells']} 个文字单元格，不能当作空白跳过",
                            left=_public_side(left), right=_public_side(right))
-    difference = left["value"] - right["value"]
-    tolerance = Decimal(control["tolerance"])
-    # A stored double carries noise past its 15th significant digit; that is not a difference at all.
-    noise = Decimal("1e-12") * max(abs(left["value"]), abs(right["value"]))
-    status = PASS if abs(difference) <= max(tolerance, noise) else BREAK
+    status, difference = compare_amounts(left["value"], right["value"], Decimal(control["tolerance"]))
     return _result(
         control,
         status,
@@ -266,10 +269,7 @@ def _evaluate_formula(analysis: Any, control: dict[str, Any], cache: dict) -> di
         "inputs": {name: {**_public_side(side), **({"sign": side["sign"]} if "sign" in side else {})}
                    for name, side in read.items()},
     }
-    difference = value - right["value"]
-    tolerance = Decimal(control["tolerance"])
-    noise = Decimal("1e-12") * max(abs(value), abs(right["value"]))
-    status = PASS if abs(difference) <= max(tolerance, noise) else BREAK
+    status, difference = compare_amounts(value, right["value"], Decimal(control["tolerance"]))
     rounding = (
         sum((_display_rounding(side) for side in read.values()), Decimal(0)) + _display_rounding(right)
         if control["formula"] == "signed_sum" else Decimal(0)

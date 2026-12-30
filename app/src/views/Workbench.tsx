@@ -183,7 +183,7 @@ export function WiringTrouble({ status }: { status: HarnessStatus | null }) {
         {status.wiring.message}
       </p>
       <p className="fnd-muted" style={{ marginTop: 8 }}>
-        任务、交付物和数据台不受影响, 还能用。
+        任务和交付物不受影响, 还能用。
       </p>
     </div>
   );

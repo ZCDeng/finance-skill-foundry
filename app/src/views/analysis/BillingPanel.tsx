@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { request } from '../../web/api.js';
 import { RiBillLine, RiCalculatorLine, RiFileAddLine, RiSparklingLine } from '@remixicon/react';
 import {
   bridge, timeWait, when,
@@ -91,13 +92,15 @@ const lastDay = (period: string | null | undefined) => {
   return `${match[1]}-${match[2]}-${String(day).padStart(2, '0')}`;
 };
 
-export function BillingPanel({ taskId, period, practice, readOnly, refreshKey, show, onShown }: {
+export function BillingPanel({ preparation, taskId, period, windowId, practice, readOnly, refreshKey, show, onShown }: {
   taskId: string;
+  windowId?: string;
   /** The task's 期间 (YYYY-MM): its last day is the first 统计截止日 offered. */
   period?: string | null;
   /** A practice task of the example, which can take the example's 收费明细. */
   practice?: boolean;
   readOnly?: boolean;
+  preparation?: boolean;
   refreshKey?: unknown;
   /** A run to show and bring into view: 打开收缴率结果 on a card in the conversation. `count` makes a repeat click count. */
   show?: { id: string; count: number };
@@ -112,21 +115,25 @@ export function BillingPanel({ taskId, period, practice, readOnly, refreshKey, s
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const call = useCallback(async <T,>(command: BillingCommand, spec?: Record<string, unknown>) => {
+    if (windowId && command === 'collection-state') {
+      return request<T>('/api/period-results/'+encodeURIComponent(windowId)+'/billing');
+    }
     const api = bridge(); if (!api?.billingCall) throw new Error('此版本暂不支持收费明细。');
-    return unwrap(await api.billingCall(taskId, command, spec)) as T;
-  }, [taskId]);
+    return unwrap(await api.billingCall(taskId, command, windowId ? {...spec, period_result_id:windowId} : spec)) as T;
+  }, [taskId,windowId]);
   const seen = useRef({ signature: '', newest: '' });
   const shown = useRef<string | undefined>(undefined);
   /** One read of the tables, the 口径 and the run list; the shown run is read again only when asked or a new run lands. */
   const load = useCallback(async (show?: string) => {
-    const state = await call<{ details: BillingDetail[]; caliber: CollectionCaliber; runs: CollectionRunSummary[] }>('collection-state');
+    const state = await call<{ details: BillingDetail[]; caliber: CollectionCaliber | null; runs: CollectionRunSummary[] }>('collection-state');
     const signature = JSON.stringify(state);
     const newest = state.runs.at(-1)?.id ?? '';
     const before = seen.current;
     seen.current = { signature, newest };
     if (!show && signature === before.signature) return;
     // Keep the run the manager picked, unless a newer run has landed since.
-    const pick = show ?? (shown.current && newest === before.newest ? shown.current : newest || undefined);
+    const wanted = show ?? (shown.current && newest === before.newest ? shown.current : newest || undefined);
+    const pick = state.runs.some(r=>r.id===wanted) ? wanted : newest || undefined;
     setDetails(state.details); setCaliber(state.caliber); setRuns(state.runs);
     shown.current = pick;
     setRun(pick ? await call<CollectionRun>('collection-run-read', { run: pick }) : null);
@@ -134,7 +141,7 @@ export function BillingPanel({ taskId, period, practice, readOnly, refreshKey, s
   // A panel opened to show a run starts on it, so its first read does not land on the newest run after it.
   const asked = useRef(show);
   asked.current = show;
-  useEffect(() => { seen.current = { signature: '', newest: '' }; shown.current = undefined; setRun(null); void load(asked.current?.id).catch(() => {}); }, [load, refreshKey]);
+  useEffect(() => { seen.current = { signature: '', newest: '' }; shown.current = undefined; setRun(null); void load(asked.current?.id).catch(failure=>setError(errorText(failure))); }, [load, refreshKey]);
   const heading = useRef<HTMLHeadingElement>(null);
   const shownDone = useRef(onShown);
   shownDone.current = onShown;
@@ -145,11 +152,14 @@ export function BillingPanel({ taskId, period, practice, readOnly, refreshKey, s
       shownDone.current?.();
     }, (failure: unknown) => setError(errorText(failure)));
   }, [load, show]);
-  // The assistant proposes columns and 口径 and runs trials from the conversation beside this page; read again
-  // every few seconds while the window is in view, so what it proposed is here to confirm.
   useEffect(() => {
-    const timer = window.setInterval(() => { if (document.visibilityState === 'visible') void load().catch(() => {}); }, 8000);
-    return () => window.clearInterval(timer);
+    const changed = () => { if (document.visibilityState === 'visible') void load().catch(() => {}); };
+    window.addEventListener('fnd:server-changed', changed);
+    document.addEventListener('visibilitychange', changed);
+    return () => {
+      window.removeEventListener('fnd:server-changed', changed);
+      document.removeEventListener('visibilitychange', changed);
+    };
   }, [load]);
   const act = async (name: string, work: () => Promise<string | void>) => {
     if (working) return;
@@ -182,7 +192,15 @@ export function BillingPanel({ taskId, period, practice, readOnly, refreshKey, s
   return <section className="analysis-billing" aria-labelledby="analysis-billing-title">
     <div className="analysis-section-heading"><span className="fnd-with-help"><h3 id="analysis-billing-title" ref={heading}><SectionIcon icon={RiBillLine} segment="operations" />收费明细与收缴率</h3>
       <HelpLink article="billing-detail" label="收费明细与收缴率口径" /></span></div>
-    <p className="analysis-note">按户的应收、实收和房产主数据单独导入（CSV，GBK 或 UTF-8，单张最多 500 万行），算当期收缴率、清欠率和综合收缴率，并和套表填报的数对照。</p>
+    {readOnly && windowId ? <>
+      {details.map(row=><p key={row.id}>{row.name} · {row.row_count} 行 · {row.confirmation ? '列已确认' : '列未确认'}</p>)}
+      {caliber && <article className="analysis-billing-caliber">
+        <h4>收缴率口径 · {caliber.confirmed ? '第 '+caliber.confirmed.version+' 版' : '默认口径'}</h4>
+        <ul>{caliberLines(caliber.effective).map(line=><li key={line}>{line}</li>)}</ul>
+      </article>}
+      {!details.length && !run && !error && <p className="analysis-note">本版没有可查的收费明细或收缴记录。</p>}
+    </> : <>
+    <p className="analysis-note">按户的应收、实收和房产主数据单独导入（CSV，GBK 或 UTF-8，单张最多 1,000 万行，超出请按城市公司拆分），算当期收缴率、清欠率和综合收缴率，并和套表填报的数对照。</p>
     <div className="analysis-actions">
       {KINDS.map((kind) => <Button key={kind} variant="outline" type="button" disabled={disabled} onClick={() => void addTable(kind)}>
         <RiFileAddLine size={14} aria-hidden />导入{KIND_LABELS[kind]}</Button>)}
@@ -192,42 +210,83 @@ export function BillingPanel({ taskId, period, practice, readOnly, refreshKey, s
     {working === 'sample' ? <p role="status" className="analysis-note"><WaitLoop />正在生成并导入示例收费明细（约 78 万行），要一两分钟…</p> : null}
     {working.startsWith('add:') ? <p role="status" className="analysis-note"><WaitLoop />正在读入明细，行数多时要几分钟…</p> : null}
     {details.length > 0 && <div className="analysis-billing-tables">
-      {details.map((row) => <DetailCard key={row.id} row={row} disabled={disabled}
+      {details.map((row) => <DetailCard key={JSON.stringify([row.id, standingMapping(row).mapping])} row={row} disabled={disabled}
         onConfirm={(mapping) => act(`confirm:${row.id}`, async () => {
           await call('detail-confirm', { detail: row.id, mapping }); await load(run?.id);
           return `已确认「${row.name}」的列。`;
         })} />)}
     </div>}
-    {caliber && <CaliberCard caliber={caliber} disabled={disabled}
+    {caliber && <CaliberCard key={JSON.stringify([taskId, caliber.effective])} caliber={caliber} disabled={disabled}
       onConfirm={(spec) => act('caliber', async () => {
-        await call('collection-caliber-confirm', spec); await load(run?.id);
+        await call('collection-caliber-confirm', { ...spec, expected_version:caliber.confirmed?.version ?? null }); await load(run?.id);
         return '口径已确认，之后的计算按这个口径；之前的计算记录保持原样。';
       })} />}
-    {details.length > 0 && <RunForm key={`${taskId}:${runs.at(-1)?.id ?? ''}`} details={details} confirmed={confirmed} caliber={caliber}
+    {!preparation && details.length > 0 && <RunForm key={`${taskId}:${runs.at(-1)?.id ?? ''}`} details={details} confirmed={confirmed} caliber={caliber}
       last={run} period={period} disabled={disabled} running={working === 'run'}
       onRun={(spec) => act('run', () => timeWait('billing.run', async () => {
         const made = await call<CollectionRun>('collection-run', spec);
         await load(made.id);
         return made.caliber.status === 'trial' ? '已算完。这次用了未确认的口径，结果标为「试算」。' : '已算完。';
       }))} />}
+    </>}
     {message && <p role="status" className="analysis-message">{message}</p>}
     {error && <p role="alert" className="analysis-message analysis-message--error">{error}</p>}
-    {run && <RunView key={run.id} taskId={taskId} run={run} runs={runs} onPick={(id) => void act('read', async () => {
+    {!preparation && !readOnly && <GroupCollection key={taskId+':'+runs.map(r=>r.id).join(',')} runs={runs}
+      calculate={ids=>call('collection-group',{run_ids:ids})}/>}
+    {!preparation && run && <RunView key={run.id} taskId={taskId} run={run} runs={runs} onPick={(id) => void act('read', async () => {
       shown.current = id;
       setRun(await call<CollectionRun>('collection-run-read', { run: id }));
     })} />}
   </section>;
 }
 
-function DetailCard({ row, disabled, onConfirm }: { row: BillingDetail; disabled: boolean; onConfirm(mapping: Record<string, string>): void }) {
+type GroupFigures = Pick<CollectionRun['result']['figures'],'receivable'|'collected'|'arrears_opening'|'arrears_collected'|
+  'collection_rate_current'|'arrears_recovery_rate'|'collection_rate_total'>;
+
+function GroupCollection({runs,calculate}:{
+  runs:CollectionRunSummary[]; calculate:(ids:string[])=>Promise<{figures:GroupFigures}>;
+}) {
+  const [ids,choose]=useState<string[]>([]);
+  const [figures,show]=useState<GroupFigures>();
+  const [pending,busy]=useState(false);
+  const [error,fail]=useState('');
+  const options=runs.filter(r=>r.caliber.status==='confirmed');
+  const date=options.find(r=>ids.includes(r.id))?.as_of;
+  return <details className="analysis-details">
+    <DisclosureSummary>集团收缴率汇总</DisclosureSummary>
+    <p className="analysis-note">请勾选至少两家城市公司的结果。仅汇总同一截至日、已确认且一致的限定口径，不接受重复来源和估算。按应收和实收金额合并计算。</p>
+    {options.length<2 && <p>请先按城市公司分别导入并计算收缴率。</p>}
+    {options.map(r=><label key={r.id} className="wa-row">
+      <input type="checkbox" checked={ids.includes(r.id)} disabled={pending || !!date && r.as_of!==date}
+        onChange={e=>{show(undefined);fail('');choose(e.target.checked?[...ids,r.id]:ids.filter(id=>id!==r.id));}}/>
+      {r.as_of} · {r.inputs.receivable} · {r.inputs.receipt} · {when(r.created_at)} · {r.id.slice(0,6)}
+    </label>)}
+    <Button disabled={pending || ids.length<2} type="button" onClick={()=>{
+      busy(true); fail(''); show(undefined);
+      void calculate(ids).then(r=>show(r.figures)).catch(e=>fail(errorText(e))).finally(()=>busy(false));
+    }}>{pending?'正在汇总…':'按金额汇总'}</Button>
+    {error && <p role="alert">{error}</p>}
+    {figures && <div className="wa-stack">
+      <p>本年已收 {figures.collected} 元 / 应收 {figures.receivable} 元 · 本年收缴率 {percent(figures.collection_rate_current)}</p>
+      <p>本年清欠 {figures.arrears_collected} 元 / 年初欠费 {figures.arrears_opening} 元 · 清欠率 {percent(figures.arrears_recovery_rate)}</p>
+      <p>集团综合收缴率　<strong>{percent(figures.collection_rate_total)}</strong></p>
+    </div>}
+  </details>;
+}
+
+function standingMapping(row: BillingDetail) {
   const proposal = row.proposal?.mapping;
   // A proposal made after the last confirmation, and different from it, is what waits to be confirmed: show it.
   const waiting = Boolean(proposal && row.confirmation && row.proposal!.at > row.confirmation.at
     && JSON.stringify(proposal) !== JSON.stringify(row.confirmation.mapping));
-  const standing = (waiting ? proposal : row.confirmation?.mapping ?? proposal) ?? {};
+  return {waiting, mapping: (waiting ? proposal : row.confirmation?.mapping ?? proposal) ?? {}};
+}
+
+function DetailCard({ row, disabled, onConfirm }: { row: BillingDetail; disabled: boolean; onConfirm(mapping: Record<string, string>): void }) {
+  // Remount only when the saved mapping changes. An effect after first paint can
+  // otherwise undo the first edit the user made while the panel was opening.
+  const {waiting, mapping: standing} = standingMapping(row);
   const [mapping, setMapping] = useState<Record<string, string>>(standing);
-  const key = JSON.stringify(standing);
-  useEffect(() => { setMapping(JSON.parse(key)); }, [key]);
   const missing = row.fields.filter((field) => field.required && !mapping[field.field])
     .filter((field) => !(field.field === 'amount_net' && mapping.amount_gross) && !(field.field === 'amount_gross' && mapping.amount_net));
   const used = new Set(Object.values(mapping));
@@ -264,15 +323,10 @@ function CaliberCard({ caliber, disabled, onConfirm }: {
   caliber: CollectionCaliber; disabled: boolean; onConfirm(spec: { version?: number; params?: CollectionCaliberParams }): void;
 }) {
   const [draft, setDraft] = useState(caliber.effective);
-  const key = JSON.stringify(caliber.effective);
-  useEffect(() => { setDraft(JSON.parse(key)); }, [key]);
   const [owners, setOwners] = useState(listText(caliber.effective.related_owners));
   const [items, setItems] = useState(listText(caliber.effective.excluded_fee_items));
-  useEffect(() => {
-    const effective = JSON.parse(key) as CollectionCaliberParams;
-    setOwners(listText(effective.related_owners)); setItems(listText(effective.excluded_fee_items));
-  }, [key]);
-  const proposed = caliber.proposed;
+  const proposals = caliber.versions.filter(row => row.status === 'proposed');
+  if (!proposals.length && caliber.proposed) proposals.push(caliber.proposed);
   const yearId = useId(), methodId = useId(), relatedId = useId();
   return <article className="analysis-billing-caliber" aria-labelledby="analysis-billing-caliber">
     <div className="analysis-billing-caliber__head">
@@ -281,7 +335,7 @@ function CaliberCard({ caliber, disabled, onConfirm }: {
     </div>
     <ul className="analysis-billing-caliber__lines">{caliberLines(caliber.effective).map((line) => <li key={line}>{line}</li>)}</ul>
     <p className="analysis-note">比率按金额算；应收取减免后的净额；预收冲抵到账单才算已收；作废和冲红剔除。这几条是通行做法，不随口径变。</p>
-    {proposed ? <div className="analysis-billing-proposal" role="note" aria-label="助手提议的口径">
+    {proposals.map(proposed => <div key={proposed.version} className="analysis-billing-proposal" role="note" aria-label="助手提议的口径">
       <p><strong>{proposed.by === 'manager' ? '待确认的口径' : '助手提议的口径'} · 第 {proposed.version} 版</strong></p>
       {proposed.note ? <p className="analysis-note">理由：{proposed.note}</p> : null}
       <ul className="analysis-billing-caliber__lines">{caliberLines(proposed.params).map((line) => <li key={line}>{line}</li>)}</ul>
@@ -289,7 +343,7 @@ function CaliberCard({ caliber, disabled, onConfirm }: {
         <Button type="button" disabled={disabled} onClick={() => onConfirm({ version: proposed.version })}>确认这个口径</Button>
         <span className="analysis-note">只有经理能确认。未确认前，助手按这个口径算出的数标为「试算」。</span>
       </div>
-    </div> : null}
+    </div>)}
     <details className="analysis-details"><DisclosureSummary>自己改口径</DisclosureSummary>
       <fieldset className="analysis-fieldset" disabled={disabled}><div className="analysis-edit-grid">
         <FieldShell label={CALIBER_KEYS.year_start_month} htmlFor={yearId}>

@@ -886,9 +886,14 @@ def _evidence_fields(check: dict[str, Any], *, claims, fact_ids, runs, recipe_re
         runs=runs, older_runs=older, row_estimates=row_estimates, datasets=datasets,
         source_read_failures=source_read_failures,
     )
+    posture = evidence_posture(labels, check.get("checks") or {})
+    if (posture["level"] in ("decision_grade", "research_grade") and
+            any(info.get("close_status") == "preliminary_closed" for info in datasets.values())):
+        posture.update(level="preliminary", text=POSTURES["preliminary"],
+                       drivers=[_reason("preliminary_closed", "引用快报，证据等级最高为初步")])
     return {
         "evidence_labels": labels,
-        "evidence_posture": evidence_posture(labels, check.get("checks") or {}),
+        "evidence_posture": posture,
         "dataset_freshness": {
             dataset_id: {
                 **{key: info.get(key) for key in ("name", "as_of", "as_of_source", "period", "period_kind", "freshness")},

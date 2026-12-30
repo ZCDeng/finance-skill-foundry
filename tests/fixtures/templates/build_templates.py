@@ -17,6 +17,9 @@ from openpyxl import Workbook
 from openpyxl.styles import Alignment, Font, PatternFill
 from openpyxl.worksheet.datavalidation import DataValidation
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[3]))
+from foundry.data_templates import build_template, filename  # noqa: E402
+
 AREA = "补充数据模板_在管面积台账.xlsx"
 CONTRACT = "补充数据模板_物业服务合同台账.xlsx"
 HEADCOUNT = "补充数据模板_人数.xlsx"
@@ -74,22 +77,6 @@ def area() -> Workbook:
           [["示例城市公司A", "示例项目1", "住宅", 12.5, 12.5, 0, 0],
            ["示例城市公司A", "示例项目2", "写字楼", 3.2, 0, 0, 3.2],
            ["示例城市公司B", "示例项目3", "商业", 6.8, 6.8, 0, 0]])
-    return book
-
-
-def contract() -> Workbook:
-    book = Workbook()
-    cover(book, "物业服务合同台账（补充数据模板）", [
-        "回款健康里的「续约风险敞口」、拟退场合同的收缴率，以及合同台账和月结实收的跨表核对要读合同台账。",
-        "「续约状态」只写三种：在约、12个月内到期、拟退场。",
-        "「本年实收」按收款所属合同汇总，用来和月结套表的区域实收对数。",
-    ])
-    table(book, "合同台账", "物业服务合同台账", "期间：2026年8月　金额单位：万元　币种：人民币",
-          ["组织", "合同编号", "项目", "业态", "合同开始日", "合同到期日", "续约状态",
-           "年化合同额（万元）", "本年确认收入（万元）", "本年账单（万元）", "本年实收（万元）"],
-          [["示例城市公司A", "示例-HT-001", "示例项目1", "住宅", "2024-01-01", "2027-12-31", "在约", 360, 240, 250, 228],
-           ["示例城市公司A", "示例-HT-002", "示例项目2", "写字楼", "2023-07-01", "2026-12-31", "12个月内到期", 180, 120, 125, 98],
-           ["示例城市公司B", "示例-HT-003", "示例项目3", "商业", "2022-03-01", "2026-10-31", "拟退场", 96, 64, 70, 41]])
     return book
 
 
@@ -176,7 +163,7 @@ def master_map() -> Workbook:
     return book
 
 
-BUILDERS = {AREA: area, CONTRACT: contract, HEADCOUNT: headcount, MASTER_MAP: master_map}
+BUILDERS = {AREA: area, HEADCOUNT: headcount, MASTER_MAP: master_map}
 
 
 def main() -> None:
@@ -184,6 +171,8 @@ def main() -> None:
         raise SystemExit("usage: build_templates.py <输出目录>")
     out = Path(sys.argv[1]).expanduser().resolve()
     out.mkdir(parents=True, exist_ok=True)
+    for code in ("T1", "T2", "T3", "T4", "T10"):
+        build_template(code).save(out / filename(code))
     for name, build in BUILDERS.items():
         build().save(out / name)
 

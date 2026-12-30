@@ -1,0 +1,23 @@
+@layer components {
+.fnd-sign-in {
+  display: grid;
+  min-height: 100dvh;
+  place-items: center;
+  padding: 24px;
+  background: var(--fnd-bg);
+  color: var(--fnd-ink);
+}
+.fnd-sign-in form {
+  width: min(360px, 100%);
+  display: grid;
+  gap: 12px;
+  padding: 28px;
+  border-radius: var(--fnd-radius-container);
+  border: 1px solid var(--fnd-line);
+  background: var(--fnd-surface);
+}
+.fnd-sign-in h1 { font-size: var(--fnd-size-title); margin: 0 0 12px; }
+.fnd-sign-in span { font-weight: 600; color: var(--fnd-muted); }
+.fnd-sign-in a { text-align: center; text-decoration: underline; text-underline-offset: 3px; }
+.fnd-sign-in p { color: var(--fnd-negative); margin: 0; }
+}

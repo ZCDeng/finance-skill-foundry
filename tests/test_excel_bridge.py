@@ -26,7 +26,35 @@ def _app(tmp_path):
     return app, task, token
 
 
+@pytest.fixture(params=["cli", "web"])
+def bridge(request, tmp_path):
+    if request.param == "cli":
+        return _app(tmp_path)
+    from fastapi.testclient import TestClient
+    from foundry.web.app import create_app
+    from web_helpers import create
+
+    account = {"member": {"id": "mei", "role": "manager", "workspace": "office"}}
+    client = TestClient(create_app(tmp_path, accounts=account), base_url="https://finance.example.org")
+    client.headers["X-CSRF-Token"] = client.get("/api/session", headers={"Authorization": "Bearer member"}).json()["csrfToken"]
+    prefix = f"/api/tasks/{create(client)}/excel/"
+    response = client.post(prefix + "register-workbook", json={"workbook_id": WORKBOOK, "name": "model.xlsx",
+                                                                "host": {"excelApi11": True}})
+    assert response.status_code == 200, response.text
+    return client, None, prefix
+
+
+def _expect_rejection(app, status, payload, message):
+    if isinstance(app, ExcelBridgeApp):
+        assert status == 400 and payload["error"]["message"] == message
+    else:
+        assert status == 422 and payload["detail"] == message
+
+
 def _call(app, token, method, path, payload=None):
+    if not isinstance(app, ExcelBridgeApp):
+        response = app.request(method, token + path.removeprefix("/api/"), json=payload)
+        return response.status_code, response.json()
     status, _, body = app.handle(
         method,
         path,
@@ -201,8 +229,8 @@ def test_child_session_cannot_import_new_excel_snapshot(tmp_path):
     assert payload["error"]["message"] == "a child session cannot import new Excel snapshots"
 
 
-def test_context_endpoint_supplies_authorized_successful_finance_runs(tmp_path):
-    app, _, token = _app(tmp_path)
+def test_context_endpoint_supplies_authorized_successful_finance_runs(bridge):
+    app, _, token = bridge
     status, imported = _import(app, token, values=_input_values("revenue", "120.50"))
     assert status == 200, imported
     status, run_payload = _call(
@@ -230,8 +258,8 @@ def test_context_endpoint_supplies_authorized_successful_finance_runs(tmp_path):
 
 
 
-def test_management_pnl_without_accounts_filter_returns_full_profit(tmp_path):
-    app, _, token = _app(tmp_path)
+def test_management_pnl_without_accounts_filter_returns_full_profit(bridge):
+    app, _, token = bridge
     values = [
         ["management_account", "amount", "organization", "period", "currency", "unit", "scenario"],
         ["revenue", "120", "HQ", "2026-08", "CNY", "yuan", "actual"],
@@ -262,8 +290,8 @@ def test_management_pnl_without_accounts_filter_returns_full_profit(tmp_path):
     assert Decimal(row["expense"]) == Decimal("20")
     assert Decimal(row["profit"]) == Decimal("30")
 
-def test_preview_uses_registered_baseline_with_formula_hash_and_ignores_caller_override(tmp_path):
-    app, _, token = _app(tmp_path)
+def test_preview_uses_registered_baseline_with_formula_hash_and_ignores_caller_override(bridge):
+    app, _, token = bridge
     baseline = {"H2": _cell("H2", "=SUM(A1:A2)", "string", "General", "=SUM(A1:A2)")}
     status, payload = _call(app, token, "POST", "/api/register-bindings", {"workbook_id": WORKBOOK, "bindings": [_output_binding(baseline_cells=baseline)]})
     assert status == 200, payload
@@ -287,8 +315,8 @@ def test_preview_uses_registered_baseline_with_formula_hash_and_ignores_caller_o
     assert preview["cells"][0]["baseline_hash"] != "caller-cannot-clear-conflict"
 
 
-def test_apply_validates_current_cells_and_returns_only_selected_cell_writes(tmp_path):
-    app, _, token = _app(tmp_path)
+def test_apply_validates_current_cells_and_returns_only_selected_cell_writes(bridge):
+    app, _, token = bridge
     current = {
         "H2": _cell("H2", "old"),
         "I2": _cell("I2", "keep me"),
@@ -329,8 +357,7 @@ def test_apply_validates_current_cells_and_returns_only_selected_cell_writes(tmp
         "/api/apply-output",
         {"workbook_id": WORKBOOK, "binding_id": "out", "preview_id": preview["id"], "current_cells": changed},
     )
-    assert status == 400
-    assert payload["error"]["message"] == "cell changed since preview: H2"
+    _expect_rejection(app, status, payload, "cell changed since preview: H2")
 
     status, applied = _call(
         app,
@@ -348,8 +375,8 @@ def test_apply_validates_current_cells_and_returns_only_selected_cell_writes(tmp
 
 
 
-def test_apply_selected_addresses_keep_unselected_preview_cells(tmp_path):
-    app, _, token = _app(tmp_path)
+def test_apply_selected_addresses_keep_unselected_preview_cells(bridge):
+    app, _, token = bridge
     current = {
         "H2": _cell("H2", "old amount"),
         "I2": _cell("I2", "old comment"),
@@ -405,12 +432,11 @@ def test_apply_selected_addresses_keep_unselected_preview_cells(tmp_path):
             "selected_addresses": ["Z9"],
         },
     )
-    assert status == 400
-    assert payload["error"]["message"] == "selected address is not in preview: Z9"
+    _expect_rejection(app, status, payload, "selected address is not in preview: Z9")
 
 
-def test_output_ack_updates_only_confirmed_baselines_for_next_preview(tmp_path):
-    app, _, token = _app(tmp_path)
+def test_output_ack_updates_only_confirmed_baselines_for_next_preview(bridge):
+    app, _, token = bridge
     initial = {"H2": _cell("H2", 0, "Double"), "I2": _cell("I2", "keep") }
     _call(app, token, "POST", "/api/register-bindings", {"workbook_id": WORKBOOK, "bindings": [_output_binding(baseline_cells=initial)]})
 
@@ -459,8 +485,7 @@ def test_output_ack_updates_only_confirmed_baselines_for_next_preview(tmp_path):
             "cells": [_cell("I2", "kept")],
         },
     )
-    assert status == 400
-    assert rejected["error"]["message"] == "ack address was not authorized for write: I2"
+    _expect_rejection(app, status, rejected, "ack address was not authorized for write: I2")
 
     status, mismatch = _call(
         app,
@@ -474,8 +499,7 @@ def test_output_ack_updates_only_confirmed_baselines_for_next_preview(tmp_path):
             "cells": [_cell("H2", 31, "Double")],
         },
     )
-    assert status == 400
-    assert mismatch["error"]["message"] == "ack cell value does not match authorized write: H2"
+    _expect_rejection(app, status, mismatch, "ack cell value does not match authorized write: H2")
 
     written_30 = {"H2": _cell("H2", 30, "Double"), "I2": _cell("I2", "keep")}
     status, ack = _call(
@@ -524,8 +548,8 @@ def test_output_ack_updates_only_confirmed_baselines_for_next_preview(tmp_path):
     assert status == 200, conflict_payload
     assert conflict_payload["preview"]["cells"][0]["conflict"] is True
 
-def test_long_decimal_is_written_as_text_to_preserve_excel_precision(tmp_path):
-    app, _, token = _app(tmp_path)
+def test_long_decimal_is_written_as_text_to_preserve_excel_precision(bridge):
+    app, _, token = bridge
     current = {"H2": _cell("H2", "")}
     _call(app, token, "POST", "/api/register-bindings", {"workbook_id": WORKBOOK, "bindings": [_output_binding(baseline_cells=current)]})
     status, payload = _call(
@@ -547,8 +571,8 @@ def test_long_decimal_is_written_as_text_to_preserve_excel_precision(tmp_path):
     assert cell["new_value"] == "12345678901234567890.1234"
 
 
-def test_workbook_identity_and_range_scope_are_enforced(tmp_path):
-    app, _, token = _app(tmp_path)
+def test_workbook_identity_and_range_scope_are_enforced(bridge):
+    app, _, token = bridge
     current = {"H2": _cell("H2", "")}
     _call(app, token, "POST", "/api/register-workbook", {"workbook_id": OTHER_WORKBOOK, "name": "other.xlsx", "host": {}})
     _call(app, token, "POST", "/api/register-bindings", {"workbook_id": WORKBOOK, "bindings": [_output_binding(baseline_cells=current)]})
@@ -559,8 +583,7 @@ def test_workbook_identity_and_range_scope_are_enforced(tmp_path):
         "/api/preview-output",
         {"workbook_id": OTHER_WORKBOOK, "binding_id": "out", "writes": [{"address": "H2", "field": "amount", "value": "1"}], "current_cells": current},
     )
-    assert status == 400
-    assert payload["error"]["message"] == "binding is not registered"
+    _expect_rejection(app, status, payload, "binding is not registered")
 
     status, payload = _call(
         app,
@@ -569,8 +592,7 @@ def test_workbook_identity_and_range_scope_are_enforced(tmp_path):
         "/api/preview-output",
         {"workbook_id": WORKBOOK, "binding_id": "out", "writes": [{"address": "Z9", "field": "amount", "value": "1"}], "current_cells": {"Z9": _cell("Z9", "")}},
     )
-    assert status == 400
-    assert payload["error"]["message"] == "write target outside output binding: Z9"
+    _expect_rejection(app, status, payload, "write target outside output binding: Z9")
 
 
 def test_bridge_state_integrity_and_body_boundaries(tmp_path):
@@ -651,10 +673,7 @@ def test_static_manifest_is_localhost_https_and_icon_png_packaged_from_resources
 
     status, headers, body = app.handle("GET", "/taskpane.html", {}, b"")
     assert status == 200
-    assert b"\xe6\x9c\xac\xe5\x9c\xb0\xe6\xa1\xa5\xe8\xbf\x9e\xe6\x8e\xa5\xe4\xbb\xa4\xe7\x89\x8c" in body
-
-
-
+    assert 'id="task"' in body.decode()
 def test_taskpane_selection_and_visible_status_ui_are_regression_guarded():
     html = Path("excel-addin/taskpane.html").read_text(encoding="utf8")
     css = Path("excel-addin/taskpane.css").read_text(encoding="utf8")
@@ -695,7 +714,3 @@ def test_taskpane_selection_and_visible_status_ui_are_regression_guarded():
     readme = Path("excel-addin/README.md").read_text(encoding="utf8")
     assert "tools/verify_excel_host.py" in readme
     assert "B2=130" in readme and "H2=80" in readme
-
-def test_development_assets_match_packaged_resource_mirror():
-    for name in ["taskpane.html", "taskpane.js", "taskpane.css", "manifest.xml", "README.md", "icon.png", "icon.svg"]:
-        assert (Path("excel-addin") / name).read_bytes() == (Path("foundry/resources/excel-addin") / name).read_bytes()

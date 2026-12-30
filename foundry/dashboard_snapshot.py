@@ -32,7 +32,7 @@ import uuid
 import zipfile
 from decimal import Decimal, InvalidOperation
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 from xml.sax.saxutils import escape, quoteattr
 
 from foundry.errors import FoundryError
@@ -629,11 +629,11 @@ def _filename(model: dict, fmt: str) -> str:
     return f"{stem[:120]}.{fmt}"
 
 
-def save(task, spec: Any, *, actor: str | None) -> dict:
-    """File one snapshot of the board in the format asked; the desktop copies the filed bytes where the manager chose."""
-    from foundry.analysis import AnalysisStore, _hash, _new
+def save(task, spec: Any, *, actor: str | None,
+         renderer: Callable[[dict, str], bytes] | None = None) -> dict:
+    """Check the board first. Web renders only this model and never reads a caller-supplied file."""
+    from foundry.analysis import AnalysisStore, _new
     from foundry.finance_service import FinanceStore
-    from foundry.fsutil import write_json_atomic
     from foundry.locking import exclusive
 
     spec = _object(spec, "spec")
@@ -643,15 +643,19 @@ def save(task, spec: Any, *, actor: str | None) -> dict:
     model = normalize(spec.get("model"))
     store = FinanceStore(task, actor=actor)
     store._manager_only("export the dashboard")
-    run_of = store._dashboard_runs()
-    cards = check(model, store._dashboard(), run_of, whole=fmt == "xlsx")
+    from foundry.period_publications import snapshot_board
+    board, run_of = snapshot_board(store)
+    cards = check(model, board, run_of, whole=fmt == "xlsx")
     title = f"经营看板 · {model['task']}{' · ' + model['period'] if model['period'] else ''}"
     if fmt == "xlsx":
         data = workbook(model, cards, run_of)
-    elif fmt == "pdf":
-        data = _file(spec, b"%PDF-", "PDF")
     else:
-        data = one_slide(_file(spec, b"\x89PNG\r\n\x1a\n", "PNG"), title=title, description=describe(model))
+        magic, label = (b"%PDF-", "PDF") if fmt == "pdf" else (b"\x89PNG\r\n\x1a\n", "PNG")
+        data = renderer(model, fmt) if renderer else _file(spec, magic, label)
+        if not data.startswith(magic) or len(data) > MAX_FILE_BYTES:
+            raise FoundryError(f"invalid rendered dashboard {label}")
+        if fmt == "pptx":
+            data = one_slide(data, title=title, description=describe(model))
     analysis = AnalysisStore(task)
     snapshot_id = uuid.uuid4().hex
     relative = Path("finance") / "dashboard_snapshots" / "files" / f"{snapshot_id}.{fmt}"
@@ -661,7 +665,8 @@ def save(task, spec: Any, *, actor: str | None) -> dict:
     # Filed only while the board is still the version the page was laid out from: a save in the meantime waits on the
     # same lock, and task.lock is taken inside it as dashboard_save takes it.
     with store._dashboard_lock():
-        if (store._dashboard() or {}).get("id") != model["board_id"]:
+        latest, _ = snapshot_board(store)
+        if (latest or {}).get("id") != model["board_id"] or latest.get("cards") != board.get("cards"):
             raise FoundryError("the dashboard changed since this snapshot was laid out; export again")
         with exclusive(task.lock_path, timeout=10):
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -675,9 +680,7 @@ def save(task, spec: Any, *, actor: str | None) -> dict:
                 left_out={key: [item["title"] for item in items] for key, items in model["left_out"].items()},
             )
             record["id"] = snapshot_id
-            record["seq"] = analysis._next_seq()
-            record["_integrity_hash"] = _hash(record)
-            write_json_atomic(record_path, record)
+            record = analysis._write_locked(record_path, record)
     return {"snapshot": record, "path": str(target.resolve())}
 
 

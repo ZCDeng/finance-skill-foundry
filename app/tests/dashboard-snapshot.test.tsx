@@ -9,8 +9,9 @@ import { rankItems } from '../src/views/analysis/dashboardViews.js';
 import { profitBridges } from '../src/views/analysis/RunPanel.js';
 import type { FigureSourceContext } from '../src/views/analysis/figureSourceInfo.js';
 import { errorText } from '../src/views/analysis/shared.js';
-import { normalizeSnapshot, snapshotFileName, snapshotHtml } from '../electron/reports/dashboard-snapshot.js';
+import { normalizeSnapshot, snapshotFileName, snapshotHtml } from '../src/lib/reports/dashboard-snapshot.js';
 import fixture from './fixtures/collection-health-run.json';
+import { PeriodCards } from '../src/web/publishedBoard.js';
 import { press } from './press.js';
 
 // A collection_health run on a property group's dashboard and ten city companies of its 11·城市公司明细表.
@@ -163,6 +164,20 @@ describe('导出一页纸 on the board', () => {
     return <DashboardView state={state} runs={[health]} analyses={[]} datasets={[]} readOnly={false}
       task={withTask ? { id: 't', title: '华宸物业 8 月月结', period: '2026 年 8 月' } : undefined} />;
   }
+
+  it('shows an immutable topic card in presentation and export without editing monthly cards',async()=>{
+    const dashboardExport=vi.fn(async (_task:string, format:string)=>({ok:true as const,value:{exported:true as const,format,path:'/board.pdf',snapshot_id:id()}}));
+    mount([], dashboardExport);
+    const card=figure('collection_gap',{...accepted(health),title:'专题 · 回款差额'});
+    render(<PeriodCards.Provider value={{periodId:id(),items:[{card,run:health}]}}><Board/></PeriodCards.Provider>);
+    expect(await screen.findByText(card.title)).toBeTruthy();
+    expect(screen.queryByRole('button',{name:'移除'})).toBeNull();
+    expect(screen.getByRole('button',{name:'汇报模式'})).toBeTruthy();
+    press(screen.getByRole('button',{name:'导出一页纸'}));
+    fireEvent.click(screen.getByRole('menuitem',{name:'PDF（一页 A4 横版）'}));
+    await waitFor(()=>expect(dashboardExport).toHaveBeenCalledTimes(1));
+    expect(dashboardExport.mock.calls[0]).toEqual(['t','pdf',expect.objectContaining({figures:[expect.objectContaining({card_id:card.id})]})]);
+  });
 
   it('exports the accepted cards, says where the copy went and that 成果库 keeps one', async () => {
     const dashboardExport = vi.fn(async (_task: string, format: string) => ({ ok: true as const, value: { exported: true as const, format, path: '/Users/me/Desktop/经营看板.pdf', snapshot_id: '1'.repeat(32) } }));

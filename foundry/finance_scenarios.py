@@ -530,6 +530,13 @@ def compute_receivables_aging(
                 detail | {"exclusion_reason": status["exclusion_reason"]}
             )
 
+    customer_totals = defaultdict(Decimal)
+    for item in detail_rows:
+        key = tuple(item[k] for k in ("ledger", "organization", "currency", "unit", "customer", "bucket"))
+        customer_totals[key] += Decimal(item["open_amount"])
+    customer_rows = [dict(ledger=ledger, organization=org, currency=currency, unit=unit, customer=customer,
+                          bucket=bucket, open_amount=_money(total))
+                     for (ledger, org, currency, unit, customer, bucket), total in customer_totals.items()]
     ordered_buckets = ["not_due", "0-30", "31-60", "61-90", "90+"]
     if buckets:
         ordered_buckets = ["not_due", *[_aging_bucket_id(bucket) for bucket in buckets]]
@@ -603,6 +610,7 @@ def compute_receivables_aging(
             {"name": "status", "type": "string"},
         ],
         "detail_rows": detail_rows,
+        "customer_rows": customer_rows,
         "excluded_detail_columns": [
             {"name": "result_key", "type": "string"},
             {"name": "invoice_id", "type": "string"},
