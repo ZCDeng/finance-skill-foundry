@@ -1,0 +1,34 @@
+@layer components {
+  .scoped-figures {
+    max-width: 1120px;
+    padding: 24px;
+    margin: auto;
+    overflow-wrap: anywhere;
+  }
+  .scoped-figures header, .scoped-figures__filters {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 16px;
+  }
+  .scoped-figures header {
+    justify-content: space-between;
+    padding-bottom: 16px;
+    border-bottom: 1px solid var(--fnd-line);
+    color: var(--fnd-muted);
+  }
+  .scoped-figures h1 { margin: 0; font-size: var(--fnd-size-title); }
+  .scoped-figures p { margin: 0; color: var(--fnd-muted); }
+  .scoped-figures__filters { align-items: end; }
+  .scoped-figures__filters input { flex: 1 1 200px; min-width: 0; }
+  .scoped-figures__filters label { display: grid; gap: 4px; }
+  div.scoped-figures__filters > button { margin-inline-start: auto; }
+  .scoped-board {
+    display: grid;
+    gap: 16px;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
+  }
+  .scoped-board .wa-link { text-align: start; }
+  .scoped-figures .wa-table { max-width: 100%; }
+  .scoped-figures .wa-link { cursor: pointer; background: none; padding: 0; border: 0; font: inherit; }
+}

@@ -777,3 +777,19 @@ def test_an_import_review_records_the_registered_source_not_the_callers(pack, tm
     # A page-less paragraph of an HTML file is not OCR text, whatever format the caller claimed.
     assert review["items"][0]["status"] == "match"
     assert review["items"][0]["location"]["source_format"] == "html"
+
+
+def test_same_digest_same_cell_can_supply_missing_table_unit_only():
+    from foundry.report_review import _candidate, _inherit_cell_unit
+    from decimal import Decimal
+    fields = dict(source_hash="digest", sheet="月报", range="C7", order=(), label="服务费", header="本月")
+    table = _candidate("table", Decimal("12.75"), None, **fields)
+    sheet = _candidate("workbook", Decimal("12.75"), "万元", **fields)
+    for invalid in ({"source_hash": "other"}, {"range": "C8"}, {"sheet": "其他"},
+                    {"raw": Decimal("13")}, {"unit": "%"}):
+        _inherit_cell_unit(table, {**sheet, **invalid})
+        assert table["unit"] is None
+    _inherit_cell_unit(table, sheet)
+    assert table["unit"] == "万元" and table["base"] == Decimal("127500")
+    _inherit_cell_unit(table, {**sheet, "unit":"元"})
+    assert table["unit"] == "万元"

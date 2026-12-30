@@ -173,36 +173,6 @@ describe('the six words', () => {
   });
 });
 
-describe('the data screen', () => {
-  it('does not read like a task is required', async () => {
-    // `launch-formulator` takes the current window, so this screen works with no
-    // task open. A flat "没有任务" would read like a blocker in front of a button
-    // that is about to work.
-    const { DataBar } = await import('../src/views/Formulator.js');
-    render(<DataBar task={null} detail={null} running={null} busy={false} onLaunch={() => {}} onStop={() => {}} />);
-    expect(screen.queryByText('没有任务')).toBeNull();
-    expect(screen.getByText(/租约跟着 current 走/)).toBeTruthy();
-  });
-
-  it('shows the kit’s own words when it could not confirm the process', async () => {
-    // The kit launches anyway with no `ps` rather than becoming unstartable, and
-    // says so on the record. This is where that reaches an operator.
-    const { DataBar } = await import('../src/views/Formulator.js');
-    render(
-      <DataBar
-        task={null}
-        detail={null}
-        running={{ url: 'http://127.0.0.1:5567', home: '/h', identity: 'unconfirmed: ps is not installed on this host' }}
-        busy={false}
-        onLaunch={() => {}}
-        onStop={() => {}}
-      />,
-    );
-    expect(screen.getByText(/unconfirmed: ps is not installed/)).toBeTruthy();
-    expect(screen.getByText('http://127.0.0.1:5567')).toBeTruthy();
-  });
-});
-
 describe('a half-wired workbench', () => {
   it('says nothing while the wiring is still running', () => {
     // It runs after the window is already up, so a pending state is the normal
@@ -295,14 +265,12 @@ describe('the shell', () => {
     expect(container.querySelector('.fnd-head__help')).toBeNull();
   });
 
-  it('keeps primary sidebar navigation distinct from secondary strip and back buttons', async () => {
+  it('keeps primary sidebar navigation distinct from secondary back buttons', async () => {
     const { Shell } = await import('../src/components/Shell.js');
-    const { DataBar } = await import('../src/views/Formulator.js');
     const { container } = render(
       <Shell
         screen="deliverables"
         onScreen={() => {}}
-        strip={<DataBar task={null} detail={null} running={null} busy={false} onLaunch={() => {}} onStop={() => {}} />}
       >
         <Deliverables
           rows={[oldRow(ROW)]}
@@ -321,7 +289,7 @@ describe('the shell', () => {
     const current = [...nav.querySelectorAll("button[aria-current='page']")];
     expect(current.map((n) => n.textContent)).toEqual(['成果库']);
     const reused = [...container.querySelectorAll('.fnd-head__tab')];
-    expect(reused.map((n) => n.textContent?.trim())).toEqual(expect.arrayContaining(['起 Data Formulator', '返回成果库']));
+    expect(reused.map((n) => n.textContent?.trim())).toEqual(expect.arrayContaining(['返回成果库']));
     for (const node of reused) expect(node.hasAttribute('aria-current')).toBe(false);
   });
 
@@ -767,7 +735,7 @@ describe('a workbook version', () => {
     // Not the loading line: nothing is being read, and saying so would be a lie
     // that never resolves.
     expect(screen.queryByText(/正在读取这一版/)).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /在表格软件里打开/ }));
+    fireEvent.click(screen.getByRole('button', { name: /下载工作簿/ }));
     expect(opened).toEqual([1]);
   });
 
@@ -846,7 +814,7 @@ describe('the task screen', () => {
         onOpenWorkbook={(sha, ext) => handed.push(`${sha}${ext}`)}
       />,
     );
-    fireEvent.click(screen.getByRole('button', { name: /在表格软件里打开/ }));
+    fireEvent.click(screen.getByRole('button', { name: /下载工作簿/ }));
     expect(read).toEqual([]);
     expect(handed).toEqual([`${book.sha256}.xlsx`]);
   });
@@ -892,7 +860,7 @@ describe('finding the export at all', () => {
       />,
     );
     expect(screen.queryByRole('button', { name: /导出 Excel/ })).toBeNull();
-    expect(screen.getByRole('button', { name: /在表格软件里打开/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /下载工作簿/ })).toBeTruthy();
   });
 
   it('sits above the input archive on the task screen, not below it', () => {
@@ -991,7 +959,7 @@ describe('looking at a workbook without leaving the window', () => {
     );
     fireEvent.click(screen.getByRole('button', { name: /在这里预览/ }));
     expect(asked).toEqual([`${TASK.id}:${BOOK.sha256}`]);
-    expect(screen.getByRole('button', { name: /在表格软件里打开/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /下载工作簿/ })).toBeTruthy();
   });
 
   it('says it is working on that version, and only that one', () => {
@@ -1088,15 +1056,4 @@ describe('looking at a workbook without leaving the window', () => {
     expect(closed).toBe(1);
   });
 
-  it('keeps workbook previews in React and reserves native cover for Formulator', async () => {
-    const { Shell } = await import('../src/components/Shell.js');
-    const { container, rerender } = render(
-      <Shell screen="deliverables" onScreen={() => {}} covered>
-        <p>x</p>
-      </Shell>,
-    );
-    expect(container.querySelector('.fnd-shell')?.getAttribute('data-embedded')).toBe('no');
-    rerender(<Shell screen="formulator" onScreen={() => {}}><p>x</p></Shell>);
-    expect(container.querySelector('.fnd-shell')?.getAttribute('data-embedded')).toBe('yes');
-  });
 });

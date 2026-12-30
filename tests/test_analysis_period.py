@@ -113,7 +113,7 @@ def test_period_context_changes_execution_input_hash_on_identical_data(tmp_path)
     september = store.run_analysis(saved["id"])
     metadata = store.task.meta()
     metadata["period"] = "2026-10"
-    store.task.meta_path.write_text(json.dumps(metadata), encoding="utf-8")
+    store.task.save_meta(metadata)
     october = store.run_analysis(saved["id"])
     assert september["input_hashes"] == october["input_hashes"]
     assert september["fingerprint"] != october["fingerprint"]
@@ -132,7 +132,7 @@ def test_recompute_uses_original_frozen_run_period_after_source_task_period_chan
     run = store.run_analysis(saved["id"])
     metadata = store.task.meta()
     metadata["period"] = "2026-09"
-    store.task.meta_path.write_text(json.dumps(metadata), encoding="utf-8")
+    store.task.save_meta(metadata)
     recipe = recipe_of(FinanceStore(store.task, actor="manager"), run, elsewhere=True)
     with pytest.raises(NotRerun, match="计算里写着 2026-08"):
         validate_period_move(recipe, "2026-09")
@@ -148,7 +148,7 @@ def test_legacy_dated_query_cannot_trust_a_later_changed_source_task_period(tmp_
     run = store.run_analysis(saved["id"])
     metadata = store.task.meta()
     metadata["period"] = "2026-09"
-    store.task.meta_path.write_text(json.dumps(metadata), encoding="utf-8")
+    store.task.save_meta(metadata)
     recipe = recipe_of(FinanceStore(store.task, actor="manager"), run, elsewhere=True)
     with pytest.raises(NotRerun, match="原计算期间"):
         validate_period_move(recipe, "2026-09")
@@ -170,6 +170,6 @@ def test_script_job_freezes_period_when_dispatched_and_keeps_it_on_retry(tmp_pat
     jobs.settle(job["id"], "failed", {"error": "interrupted"}, session_id="parent", child_session_id=job["child_session_id"])
     metadata = store.task.meta()
     metadata["period"] = "2026-10"
-    store.task.meta_path.write_text(json.dumps(metadata), encoding="utf-8")
+    store.task.save_meta(metadata)
     retry = jobs.retry(job["id"], context)
     assert retry["context"]["resolved_period"] == job["context"]["resolved_period"]

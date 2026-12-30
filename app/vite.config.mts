@@ -15,9 +15,6 @@ export default defineConfig({
       '@': path.resolve(root, 'src'),
     },
   },
-  // Packaged builds load the renderer through file://, so asset URLs must be
-  // relative rather than rooted at /.
-  base: './',
   build: {
     outDir: 'dist-vite',
     emptyOutDir: true,
@@ -34,10 +31,14 @@ export default defineConfig({
      */
     assetsInlineLimit: 0,
   },
-  server: { port: 5273, strictPort: true },
+  server: {
+    port: 5273, strictPort: true,
+    // Preserve Host so the API can check it against the browser's Origin.
+    proxy: { '/api': { target: process.env.FAF_API_TARGET || 'http://127.0.0.1:8000', changeOrigin: false } },
+  },
   test: {
     environment: 'node',
-    include: ['tests/**/*.test.{ts,tsx}', 'electron/**/*.test.ts', 'src/**/*.test.{ts,tsx}'],
+    include: ['tests/**/*.test.{ts,tsx}', 'src/**/*.test.{ts,tsx}'],
     setupFiles: ['./tests/setup-jsdom.ts'],
   },
 });

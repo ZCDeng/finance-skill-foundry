@@ -21,7 +21,6 @@ from typing import Any
 from openpyxl.utils import column_index_from_string, get_column_letter
 
 from foundry.analysis_data import MAX_COLUMNS, MAX_ROWS, _column_letter
-from foundry.errors import FoundryError
 from foundry.workbook_bindings import open_workbook_bytes
 
 SCHEMA_VERSION = 1
@@ -109,6 +108,8 @@ def propose_workbook_structure(data: bytes) -> dict[str, Any]:
     book = open_workbook_bytes(data, data_only=True)
     try:
         sheets = [_propose_sheet(book[name], name) for name in book.sheetnames]
+        for sheet in sheets:
+            sheet["basis_kind"] = "closed_statement" if "利润表" in sheet["sheet"] else "ledger" if sheet.get("amount_pairs") else "table"
     finally:
         book.close()
     return {"schema_version": SCHEMA_VERSION, "sheets": sheets}
@@ -164,6 +165,18 @@ def _propose_sheet(sheet, name: str) -> dict[str, Any]:
         # a checkbox that throws when ticked would be worse.
         "blocked_reason": None if _carries_data(columns, pairs) else "unreadable_columns",
     }
+    from foundry.import_schema import TEMPLATE_OF, recognize_sheet
+
+    template = recognize_sheet(name, grid[header_row].values())
+    if template:
+        table["template_id"] = TEMPLATE_OF[template]
+        table["template_sheet"] = template
+        if grid.get(1, {}).get("B") == table["template_id"]:
+            table["template_version"] = str(grid[1].get("C") or "")
+        if template == "合同台账":
+            for column in columns:
+                if column.get("header") == "城市公司":
+                    column["role"] = "organization"
     if presentation:
         # A cover, KPI board or benchmark page is set aside by default, but a KPI board
         # is often the only place a pack states its headline figures. What was read off
@@ -748,7 +761,9 @@ def _excluded_rows(
         row = grid[number]
         text = str(row.get(first_letter, "") or "").strip()
         reason = None
-        if len(row) == 1 and first_letter in row and isinstance(row[first_letter], str):
+        if text.startswith("示例"):
+            reason = "note"
+        elif len(row) == 1 and first_letter in row and isinstance(row[first_letter], str):
             sentence = len(text) > 20 or text.endswith(("。", ".", "；", ";"))
             reason = (
                 "note"

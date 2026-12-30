@@ -562,7 +562,7 @@ def _calculate_driver(inputs, context, datasets, all_rows, verified_assumptions)
     return result
 
 
-def calculate_scenario(scenario, context, datasets, *, verified_assumptions=None, service=None):
+def calculate_scenario(scenario, context, datasets, *, verified_assumptions=None, service=None, basis=None):
     inputs = scenario["inputs"]
     scope = inputs.get("scope", {})
     all_rows = {}
@@ -700,6 +700,9 @@ def calculate_scenario(scenario, context, datasets, *, verified_assumptions=None
                     for k in ("ledger", "organization", "currency", "unit")
                 }
             )
+    elif kind == "provision_matrix":
+        from foundry.provision_matrix import estimate
+        result = estimate(service, inputs, context=context)
     elif kind == "collection_health":
         from foundry.collection_metrics import (
             evaluate_collection_health,
@@ -720,9 +723,26 @@ def calculate_scenario(scenario, context, datasets, *, verified_assumptions=None
             for alias in cells
         }
         result = evaluate_collection_health(
-            resolve_entities(inputs, cells, units, context.get("scopes", {})),
+            resolve_entities(inputs, cells, units, context.get("scopes", {}), basis=basis),
             resolve_params(inputs.get("params")),
         )
+        # Keep every input of a derived rate. Row indices in a confirmed table
+        # are relative to the filtered table, not its archived worksheet.
+        from foundry.finance_locators import build_source_locator
+        by_id = {ds["id"]: ds for ds in datasets.values()}
+        for output in result["rows"]:
+            for ref in output.get("source_rows", []):
+                ds = by_id.get(ref.get("dataset_id"))
+                if not ds or ref.get("source_locator") or not ref.get("column"):
+                    continue
+                transform = ds.get("transformation") or {}
+                rows = transform.get("source_row_numbers") or []
+                index = ref.get("row_index")
+                if (transform.get("format") == "xlsx" and type(index) is int
+                        and 1 <= index <= len(rows) and ref["column"] in transform.get("header_columns", {})):
+                    row = rows[index - 1]
+                    ref["source_row"] = row
+                    ref["source_locator"] = build_source_locator(ds, row, field=ref["column"])
     elif kind == "driver_model":
         result = _calculate_driver(
             inputs, context, datasets, all_rows, verified_assumptions

@@ -2,6 +2,7 @@
 from copy import deepcopy
 import hashlib
 import json
+from record_helpers import damage_record
 import subprocess
 
 import pytest
@@ -93,7 +94,7 @@ def test_current_authority_and_artifact_integrity_are_rechecked(delivery, mutati
         path = service.analysis._object_path(kind, record_id)
         data = json.loads(path.read_text())
         data['task_id'] = 'corrupted'
-        path.write_text(json.dumps(data))
+        damage_record(path, data)
     before = tree(service.task)
     assert verify_delivery(service, spec) == {'verified': False, 'reason': 'delivery_proof_not_current'}
     assert tree(service.task) == before

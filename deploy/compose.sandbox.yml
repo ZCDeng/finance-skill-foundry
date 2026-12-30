@@ -1,0 +1,35 @@
+services:
+  script:
+    build:
+      context: ..
+      dockerfile: deploy/sandbox/worker.Dockerfile
+    network_mode: none
+    init: true
+    user: "1000:1000"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+      - seccomp=../build/sandbox/worker.json
+    pids_limit: 32
+    mem_limit: 1280m
+    tmpfs:
+      - /run/foundry-sandbox:nosuid,nodev,noexec,size=16m,mode=0700,uid=1000,gid=1000
+      - /tmp:nosuid,nodev,noexec,size=576m,mode=0700,uid=1000,gid=1000
+    volumes:
+      - scripts:/run/foundry-script
+    healthcheck:
+      test: ["CMD", "python", "-c", "from pathlib import Path; assert Path('/run/foundry-script/worker.sock').is_socket()"]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+  api:
+    environment:
+      FOUNDRY_SCRIPT_SOCKET: /run/foundry-script/worker.sock
+    volumes:
+      - scripts:/run/foundry-script:ro
+    depends_on:
+      script:
+        condition: service_healthy
+volumes:
+  scripts:

@@ -1,0 +1,75 @@
+{
+  "timings_seconds": {
+    "billing": [
+      1.7388,
+      1.7107,
+      1.8704,
+      2.3195
+    ],
+    "aging": [
+      1.5514,
+      1.7205,
+      1.5644,
+      2.1691
+    ],
+    "matrix": [
+      0.0288,
+      0.0302,
+      0.0299,
+      0.0272
+    ]
+  },
+  "entry_rows": 49816,
+  "vacancies_in_aging": 596,
+  "developer_misclassified": 0,
+  "opening_reconciliation": {
+    "all_bills": "6946520.71",
+    "owner_and_related": "5544052.33",
+    "outside_owner_scope": "1402468.38"
+  },
+  "opening": [
+    [
+      "owner",
+      "3914025.51",
+      "4920404.63"
+    ],
+    [
+      "related",
+      "1630026.82",
+      "2608588.82"
+    ]
+  ],
+  "collection_opening": "6946520.71",
+  "vacancies_by_party": [
+    [
+      "owner",
+      "储藏室",
+      7
+    ],
+    [
+      "owner",
+      "洋房",
+      123
+    ],
+    [
+      "owner",
+      "车位",
+      16
+    ],
+    [
+      "related",
+      "洋房",
+      300
+    ],
+    [
+      "related",
+      "车位",
+      150
+    ]
+  ],
+  "synthetic_rate": "0.03",
+  "matrix_total": "225869.8035",
+  "book_value": "221250000",
+  "book_reason": null,
+  "median_ratio": 0.9101462928072703
+}

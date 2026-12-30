@@ -255,6 +255,7 @@ def resolve_entities(
     rows_by_alias: dict[str, list[dict]],
     units_by_alias: dict[str, Any] | None = None,
     scopes_by_alias: dict[str, dict] | None = None,
+    *, basis: dict | None = None,
 ) -> list[dict]:
     """Read each entity's named values from the bound snapshots.
 
@@ -263,6 +264,7 @@ def resolve_entities(
     kept as a manual input and said to be one on every metric that reads it.
     """
 
+    from foundry.finance_basis import FIELDS
     units_by_alias = units_by_alias or {}
     scopes_by_alias = scopes_by_alias or {}
     raw_entities = inputs.get("entities") or []
@@ -297,6 +299,19 @@ def resolve_entities(
             component = key.removesuffix("_py") in COLLECTION_COMPONENTS
             limit = _rate_limit(key)
             where = f"{name}.{key}"
+            if basis is not None and key in FIELDS:
+                if ref != {"basis": key}:
+                    raise FoundryError(f"{where} 只能引用已确认的财务基数")
+                item = basis["entities"].get(name, basis["items"]).get(key)
+                if not item:
+                    raise FoundryError(f"{where} 财务基数缺少该项目，请提议并确认")
+                values[key] = _parse_cell(item["value"], limit=limit, scale=None, where=where)
+                if not rate:
+                    units[key] = _unit(item["unit"])
+                provenance = {"basis": key, "basis_id": basis["id"], "run_id": item["run_id"],
+                              "row": item["row"], "column": item["column"], "task_id": item["task_id"]}
+                sources[key] = [{**source, "finance_basis": provenance} for source in item["source_rows"] or [{}]]
+                continue
             if not isinstance(ref, dict):
                 values[key] = _parse_cell(ref, limit=limit, scale=None, where=where, amount=component)
                 manual.add(key)

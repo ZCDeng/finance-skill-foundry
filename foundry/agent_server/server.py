@@ -139,7 +139,10 @@ def load_session(root, sid):
     if directory.is_symlink():
         raise FoundryError("Invalid session directory")
     path = directory / f"{sid}.json"
-    saved = json.loads(path.read_text()) if path.exists() else {"events": [], "pending": []}
+    db = ctx.task.store.db
+    saved = (db.get(ctx.task.id, "conversations", sid) if db
+             else json.loads(path.read_text()) if path.exists() else None)
+    saved = saved or {"events": [], "pending": []}
     return ctx, SEATS[row["role"]], path, saved
 
 
@@ -168,15 +171,22 @@ class Conversations:
         self.root = root
         self.active = {}
         self.endpoints = {}
-        self.listeners = set()
+        self.listeners = {}
         self.opening = asyncio.Lock()
 
     async def children(self, request):
+        sid = request.query.get("sessionId")
+        if not sid:
+            raise web.HTTPBadRequest(text="缺少会话")
+        ctx, *_ = await asyncio.to_thread(load_session, self.root, sid)
+        if request.query.get("taskId", ctx.task_id) != ctx.task_id:
+            raise web.HTTPNotFound()
+        key = (ctx.task_id, sid)
         response = web.StreamResponse(headers={"Content-Type": "text/event-stream",
                                                "Cache-Control": "no-store"})
         await response.prepare(request)
         queue = asyncio.Queue(maxsize=256)
-        self.listeners.add(queue)
+        self.listeners.setdefault(key, set()).add(queue)
         try:
             while True:
                 try:
@@ -187,7 +197,9 @@ class Conversations:
         except ConnectionResetError:
             return response
         finally:
-            self.listeners.discard(queue)
+            self.listeners[key].discard(queue)
+            if not self.listeners[key]:
+                del self.listeners[key]
 
     async def publish(self, child, event, *, turn=None):
         record = {"type": "child", "sessionId": child.session_id, "event": event}
@@ -195,12 +207,12 @@ class Conversations:
             record["turn"] = turn
         parent = child.parent_session_id
         frame = encode_event({"parent": parent, "record": record})
-        for queue in self.listeners:
+        ctx = await asyncio.to_thread(resolve_context, self.root, session_id=parent)
+        for queue in self.listeners.get((ctx.task_id, parent), ()):
             if queue.full():
                 queue.get_nowait()
             queue.put_nowait(frame)
         def append():
-            ctx = resolve_context(self.root, session_id=parent)
             directory = ctx.task.root / "conversations"
             if directory.is_dir() and not directory.is_symlink():
                 with (directory / f"{parent}.children").open("a", encoding="utf-8") as stream:
@@ -306,6 +318,8 @@ class Conversations:
                 raise
 
         async def emit(event):
+            if data.get("author") and event["type"] in {"user", "answer"}:
+                event = {**event, "author": data["author"], "requestId": data.get("requestId")}
             frame = encode_event(event)
             saved["events"].append(event)
             await send(frame)
@@ -367,6 +381,8 @@ class Conversations:
             if acquired:
                 await acquired.leave()
             if path.parent.is_dir():
+                if ctx.task.store.db:
+                    await asyncio.to_thread(ctx.task.store.db.put, ctx.task.id, "conversations", ctx.session_id, saved)
                 await asyncio.to_thread(write_json_atomic, path, saved)
         try:
             await send(encode_event({"type": "end", "pending": len(saved["pending"])}))
@@ -378,8 +394,11 @@ def create_app(root: Path, token: str):
     @web.middleware
     async def guard(request, handler):
         supplied = request.headers.get("Authorization", "")
-        if "Origin" in request.headers or not secrets.compare_digest(
-                supplied.encode(), f"Bearer {token}".encode()):
+        # Browser traffic uses ASGI session + CSRF. Keep the local broker authenticated
+        # even for a same-origin client; never grant an opaque or cross-origin request.
+        origin = request.headers.get("Origin")
+        if ((origin is not None and origin != f"{request.scheme}://{request.host}") or not secrets.compare_digest(
+                supplied.encode(), f"Bearer {token}".encode())):
             raise web.HTTPUnauthorized()
         try:
             return await handler(request)

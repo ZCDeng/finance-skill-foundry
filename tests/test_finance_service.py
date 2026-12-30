@@ -2,6 +2,7 @@ import hashlib
 import json
 
 import pytest
+from record_helpers import damage_record
 
 from foundry.analysis import AnalysisStore, _hash
 from foundry.errors import FoundryError
@@ -254,7 +255,7 @@ def _recorded_before_calculation_version(service, run):
         if item.get("code") != "comparison_account_missing"
     ]
     record["output_hash"] = _hash(result)
-    path.unlink()
+    damage_record(path)
     return store._write(path, record)
 
 

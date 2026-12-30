@@ -206,7 +206,12 @@ def test_publish_failure_after_dataset_metadata_cleans_visible_snapshot(tmp_path
 
     def fail_batch_write(record: dict) -> None:
         assert [row["id"] for row in store.state()["datasets"]] == [first["dataset_id"]]
-        with pytest.raises(FoundryError, match="source batch is not published"):
+        if task.store.db:
+            # Uncommitted rows and the publication marker must both be invisible.
+            assert task.store.db.get(task.id, "datasets", record["dataset_id"]) is None
+            assert task.store.db.get(task.id, "source_batches", record["id"]) is None
+        expected = "analysis object is unavailable: meta.json" if task.store.db else "source batch is not published"
+        with pytest.raises(FoundryError, match=expected):
             store.read_dataset(record["dataset_id"])
         raise SourceRefreshError("interrupted after dataset metadata")
 
@@ -291,7 +296,12 @@ def test_reader_during_batch_write_gap_excludes_and_refuses_marked_dataset(tmp_p
 
     def observe_gap(record: dict) -> None:
         observed["state_during_gap"] = store.state()["datasets"]
-        with pytest.raises(FoundryError, match="source batch is not published"):
+        if task.store.db:
+            # Uncommitted rows and the publication marker must both be invisible.
+            assert task.store.db.get(task.id, "datasets", record["dataset_id"]) is None
+            assert task.store.db.get(task.id, "source_batches", record["id"]) is None
+        expected = "analysis object is unavailable: meta.json" if task.store.db else "source batch is not published"
+        with pytest.raises(FoundryError, match=expected):
             store.read_dataset(record["dataset_id"])
         original_write_batch(record)
 

@@ -2,10 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   documentFromMarkdown,
   documentToMarkdown,
-  importReport,
   renderReportHtml,
-} from '../electron/reports/converters.js';
-import type { ReportDocument, ReportNode, ReportSource } from '../electron/reports/model.js';
+} from '../src/lib/reports/format.js';
+import type { ReportDocument, ReportNode, ReportSource } from '../src/lib/reports/model.js';
 
 const source: ReportSource = {
   id: '1234567890abcdef1234567890abcdef',
@@ -30,22 +29,18 @@ describe('report interoperability acceptance fixtures', () => {
     expect(markdown).toContain('宽表分段压力测试');
   });
 
-  it('round-trips HTML without trusting executable imports and preserves table, notes and source text', async () => {
-    const html = renderReportHtml(propertyDocument(), '华宸物业经营分析报告', { print: true });
-    const imported = await importReport(Buffer.from(html, 'utf8'), 'html', { ...source, format: 'html', name: 'report.html' });
-    const markdown = documentToMarkdown(imported.document!);
-    const structure = summarizeDocument(imported.document!);
-
+  it('preserves table, notes, source text and print layout in the browser projection', () => {
+    const document = propertyDocument();
+    const html = renderReportHtml(document, '华宸物业经营分析报告', { print: true });
+    const structure = summarizeDocument(document);
     expect(html).toContain('@page{size:A4;margin:20mm}');
     expect(html).toContain('max-width:42em');
-    expect(html).toContain('border-top:1px solid');
-    for (const amount of expectedAmounts) expect(markdown).toContain(amount);
-    for (const marker of requiredMarkers) expect(markdown.replace(/\s+/g, '')).toContain(marker);
-    expect(structure.tables).toBeGreaterThanOrEqual(2);
+    for (const amount of expectedAmounts) expect(html).toContain(amount);
+    for (const marker of requiredMarkers) expect(html).toContain(marker);
+    expect(html.match(/<table\b/g)?.length).toBeGreaterThanOrEqual(structure.tables);
+    expect(html.match(/<img\b/g)?.length).toBeGreaterThanOrEqual(structure.images);
     expect(structure.notes).toBeGreaterThanOrEqual(1);
-    expect(structure.images).toBeGreaterThanOrEqual(1);
-    expect(JSON.stringify(imported.document)).toContain('"source_id":"1234567890abcdef1234567890abcdef"');
-    expect(JSON.stringify(imported.document)).not.toContain('javascript:');
+    expect(html).not.toContain('javascript:');
   });
 
   it('makes Markdown degradation visible while retaining exact text and notes', () => {

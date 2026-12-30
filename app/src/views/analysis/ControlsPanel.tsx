@@ -6,7 +6,6 @@ import { SearchableSelect, TextField } from '../../components/FinancialControls.
 import { Badge } from '../../components/ui/badge.js';
 import { Button } from '../../components/ui/button.js';
 import { Input } from '../../components/ui/input.js';
-import { useSigner } from '../../components/Preferences.js';
 import { Textarea } from '../../components/ui/textarea.js';
 import { AskLink, HelpLink } from '../guide/GuideHub.js';
 import {
@@ -101,7 +100,7 @@ export function ControlsPanel({ taskId, refreshKey, busy, onChanged }: { taskId:
   });
 
   const toggleReview = (on: boolean) => act('正在保存设置…', async () => {
-    await call('finance-control-settings-save', { require_second_review: on });
+    await call('finance-control-settings-save', { require_second_review: on, ...(list?.settings?.version !== undefined ? {expected_version:list.settings.version} : {}) });
     return on ? '接受差异后需要第二人复核。' : '之后接受差异由一人确认即可；已在等复核的仍需复核。';
   });
 
@@ -112,6 +111,7 @@ export function ControlsPanel({ taskId, refreshKey, busy, onChanged }: { taskId:
   const visibleIssues = issueFilter === 'blocking' && blockingCount > 0 ? issues.filter((row) => row.issue?.blocking) : issues;
   const summary = list?.summary;
   const locked = Boolean(busy || working || declaringBusy);
+  const canConfirm = list?.settings?.can_confirm !== false;
 
   return (
     <section className="analysis-controls-card" aria-label="勾稽控制">
@@ -124,7 +124,7 @@ export function ControlsPanel({ taskId, refreshKey, busy, onChanged }: { taskId:
         </div>
         <div className="analysis-actions">
           <Button variant="outline" type="button" disabled={locked} onClick={() => void propose()}><RiSearchEyeLine size={15} aria-hidden />找建议控制</Button>
-          <Button variant="outline" type="button" disabled={locked || declaring} onClick={() => { setDeclaring(true); setMessage(''); }}><RiGitPullRequestLine size={15} aria-hidden />添加两处取数对比</Button>
+          <Button variant="outline" type="button" disabled={locked || declaring || !canConfirm} onClick={() => { setDeclaring(true); setMessage(''); }}><RiGitPullRequestLine size={15} aria-hidden />添加两处取数对比</Button>
           <Button variant="outline" type="button" disabled={locked || !summary?.confirmed} onClick={() => void run()}><RiPlayLine size={15} aria-hidden />重新运行</Button>
         </div>
       </div>
@@ -134,6 +134,8 @@ export function ControlsPanel({ taskId, refreshKey, busy, onChanged }: { taskId:
           ? `已确认 ${summary.confirmed} 条 · 相符 ${summary.pass} · 不相符 ${summary.break}${summary.break_within_rounding ? `（其中 ${summary.break_within_rounding} 条可能是显示舍入）` : ''} · 读不出 ${summary.error} · 已过期 ${summary.stale} · 挡住月结 ${summary.blocking ?? 0} 项`
           : '还没有确认的控制。先找建议控制，确认要检查的那些。'}
       </p> : null}
+      {!canConfirm && <p className="analysis-note">确认控制、处置差异和复核需要财务经理权限。</p>}
+      {list?.settings?.workspace_required && <p className="analysis-note">工作空间审批策略要求第二人复核。</p>}
       {working ? <p className="analysis-note" role="status">{working}</p> : null}
       {error ? <p role="alert" className="analysis-message analysis-message--error">{error}</p> : null}
       {message ? <p className="analysis-message">{message}</p> : null}
@@ -156,7 +158,7 @@ export function ControlsPanel({ taskId, refreshKey, busy, onChanged }: { taskId:
           </li>)}
         </ul>
         <div className="analysis-actions">
-          <Button type="button" onClick={() => void confirmPicked()}><RiListCheck2 size={15} aria-hidden />确认选中的 {Object.values(picked).filter(Boolean).length} 条</Button>
+          <Button type="button" disabled={!canConfirm} onClick={() => void confirmPicked()}><RiListCheck2 size={15} aria-hidden />确认选中的 {Object.values(picked).filter(Boolean).length} 条</Button>
           <Button variant="outline" type="button" onClick={() => setSuggestions(null)}>先不确认</Button>
         </div>
       </fieldset> : null}
@@ -181,16 +183,16 @@ export function ControlsPanel({ taskId, refreshKey, busy, onChanged }: { taskId:
             <Button variant="outline" size="sm" type="button" disabled={locked} onClick={() => void copyTable()}>复制为表格</Button>
           </div></div>
         <ul className="analysis-controls-list">
-          {visibleIssues.map((row) => <IssueRow key={`${row.id}:${row.issue?.disposition?.id ?? ''}:${row.issue?.state}`} row={row} locked={locked} requireReview={Boolean(list?.settings?.require_second_review)}
+          {visibleIssues.map((row) => <IssueRow key={`${row.id}:${row.issue?.disposition?.id ?? ''}:${row.issue?.state}`} row={row} locked={locked} member={list?.settings?.member_id} canConfirm={canConfirm}
             onDecide={(spec) => act('正在保存处置…', async () => { await call('finance-control-disposition-save', { control_id: row.id, ...spec }); return '已保存处置。'; })}
             onRetire={(reason) => act('正在停用…', async () => { await call('finance-controls-retire', { id: row.id, reason }); return '已停用这条控制。'; })}
             onFinding={(spec) => act('正在保存问题类型…', async () => { await call('finance-control-finding-save', { control_id: row.id, ...spec }); return '已保存问题类型。'; })}
-            onReview={(id, reviewer) => act('正在保存复核…', async () => { await call('finance-control-disposition-review', { id, reviewer }); return '已复核。'; })} />)}
+            onReview={(id) => act('正在保存复核…', async () => { await call('finance-control-disposition-review', { id }); return '已复核。'; })} />)}
         </ul>
       </div> : null}
 
       <label className="analysis-controls-setting">
-        <Switch disabled={locked} checked={Boolean(list?.settings?.require_second_review)} onCheckedChange={(state) => void toggleReview(state)} />
+        <Switch disabled={locked || !canConfirm || list?.settings?.workspace_required} checked={Boolean(list?.settings?.require_second_review)} onCheckedChange={(state) => void toggleReview(state)} />
         接受差异后需要第二人复核
       </label>
     </section>
@@ -199,16 +201,10 @@ export function ControlsPanel({ taskId, refreshKey, busy, onChanged }: { taskId:
 
 type FindingSpec = { finding_type: FindingType; note?: string };
 
-/** Two names are one person the way finance_controls.same_person reads them: trimmed, case folded (ß as ss). */
-function samePerson(left: string, right: string): boolean {
-  const fold = (text: string) => text.trim().toUpperCase().toLowerCase();
-  return Boolean(left.trim()) && fold(left) === fold(right);
-}
-
-function IssueRow({ row, locked, requireReview, onDecide, onReview, onRetire, onFinding }: {
-  row: ControlRow; locked: boolean; requireReview: boolean;
-  onDecide(spec: { decision: Decision; reason: string; counterparty?: string; decided_by_name?: string }): void;
-  onReview(id: string, reviewer: string): void;
+function IssueRow({ row, locked, canConfirm, member, onDecide, onReview, onRetire, onFinding }: {
+  row: ControlRow; locked: boolean; canConfirm: boolean; member?: string;
+  onDecide(spec: { decision: Decision; reason: string; counterparty?: string }): void;
+  onReview(id: string): void;
   onRetire(reason: string): void;
   onFinding(spec: FindingSpec): void;
 }) {
@@ -217,22 +213,15 @@ function IssueRow({ row, locked, requireReview, onDecide, onReview, onRetire, on
   const [decision, setDecision] = useState<Decision | ''>('');
   const [reason, setReason] = useState('');
   const [counterparty, setCounterparty] = useState('');
-  // Untouched, the names are the current person's 署名 (设置 › 使用者); typed, they are what was typed.
-  const signer = useSigner();
-  const [typedName, setName] = useState<string | null>(null);
-  const [typedReviewer, setReviewer] = useState<string | null>(null);
   const issue = row.issue!;
-  const name = typedName ?? signer;
-  // The one who accepted a difference cannot review it, so their own 署名 is never offered as the reviewer.
-  const reviewer = typedReviewer ?? (signer && !samePerson(signer, issue.disposition?.decided_by_name ?? '') ? signer : '');
+  const own = Boolean(member && member === issue.disposition?.decided_by_name);
   const result = row.result;
   const decidable = result && (result.status === 'break' || result.status === 'error') && issue.state !== 'stale';
   // A range that cannot be read is fixed in the file, never accepted.
   const choices: Decision[] = result?.status === 'error' ? ['corrected'] : ['waived', 'pending_external', 'corrected'];
   const settled = issue.state === 'waived' || issue.state === 'awaiting_review';
   const needsReason = decision === 'waived' || decision === 'pending_external';
-  const needsName = decision === 'waived' && requireReview;
-  const ready = decision && (!needsReason || reason.trim()) && (decision !== 'pending_external' || counterparty.trim()) && (!needsName || name.trim());
+  const ready = decision && (!needsReason || reason.trim()) && (decision !== 'pending_external' || counterparty.trim());
   const finding = row.finding;
   const decidedType = finding?.set_by_manager && finding.type ? FINDING_TYPES[finding.type]?.label ?? finding.type_label : undefined;
   return <li className="analysis-controls-issue">
@@ -250,7 +239,7 @@ function IssueRow({ row, locked, requireReview, onDecide, onReview, onRetire, on
       <p className="analysis-note">这条控制读的资料已有更新版本。在新版本上找建议控制并确认后，停用这一条。</p>
       <div className="analysis-actions">
         <Input aria-label="停用原因" placeholder="停用原因，例如：已换用修正后的资料" value={retireReason} disabled={locked} onChange={(event) => setRetireReason(event.target.value)} />
-        <Button type="button" size="sm" variant="outline" disabled={locked || !retireReason.trim()} onClick={() => onRetire(retireReason.trim())}>停用这条控制</Button>
+        <Button type="button" size="sm" variant="outline" disabled={locked || !canConfirm || !retireReason.trim()} onClick={() => onRetire(retireReason.trim())}>停用这条控制</Button>
       </div></div> : null}
     {issue.disposition ? <p className="analysis-note">处置：{DECISION_LABELS[issue.disposition.decision]}
       {issue.disposition.counterparty ? ` · ${issue.disposition.counterparty}` : ''}{issue.disposition.reason ? ` · ${issue.disposition.reason}` : ''}
@@ -259,12 +248,12 @@ function IssueRow({ row, locked, requireReview, onDecide, onReview, onRetire, on
     {issue.outdated_disposition ? <p className="analysis-note">之前的处置针对的是另一笔差额，已不适用。</p> : null}
     {finding ? <FindingField key={`${finding.type ?? ''}:${finding.note ?? ''}`} finding={finding} locked={locked} onSave={onFinding} /> : null}
     {issue.state === 'awaiting_review' && issue.disposition ? <div className="analysis-actions">
-      <Input aria-label="复核人" placeholder="复核人姓名" value={reviewer} disabled={locked} onChange={(event) => setReviewer(event.target.value)} />
-      <Button type="button" size="sm" disabled={locked || !reviewer.trim()} onClick={() => onReview(issue.disposition!.id, reviewer.trim())}>复核通过</Button>
+      <span className="analysis-note">{own ? '需要另一位财务经理复核。' : '系统将记录当前登录成员的复核身份。'}</span>
+      <Button type="button" size="sm" disabled={locked || !canConfirm || own} onClick={() => onReview(issue.disposition!.id)}>复核通过</Button>
     </div> : null}
     {decidable && settled && !changing ? <div className="analysis-actions">
-      <Button type="button" size="sm" variant="outline" disabled={locked} onClick={() => setChanging(true)}>{issue.state === 'awaiting_review' ? '不同意，改处置' : '改处置'}</Button></div> : null}
-    {decidable && (!settled || changing) ? <fieldset className="analysis-fieldset analysis-controls-decide" disabled={locked}>
+      <Button type="button" size="sm" variant="outline" disabled={locked || !canConfirm} onClick={() => setChanging(true)}>{issue.state === 'awaiting_review' ? '不同意，改处置' : '改处置'}</Button></div> : null}
+    {decidable && (!settled || changing) ? <fieldset className="analysis-fieldset analysis-controls-decide" disabled={locked || !canConfirm}>
       <legend className="sr-only">处置这项差异</legend>
       <div className="analysis-actions" role="radiogroup" aria-label="处置方式">
         {choices.map((item) => <label key={item}>
@@ -274,9 +263,8 @@ function IssueRow({ row, locked, requireReview, onDecide, onReview, onRetire, on
       {decision ? <>
         {decision === 'pending_external' ? <Input aria-label="由谁确认" placeholder="由谁确认，例如：账套编制方" value={counterparty} onChange={(event) => setCounterparty(event.target.value)} /> : null}
         <Textarea aria-label="说明" placeholder={needsReason ? '必填：为什么接受这笔差异，或请对方确认什么' : '可选：修正了什么'} value={reason} onChange={(event) => setReason(event.target.value)} rows={2} />
-        {needsName || signer ? <Input aria-label="你的姓名" placeholder={needsName ? '必填：你的姓名（复核人需是另一个人）' : '你的姓名'} value={name} onChange={(event) => setName(event.target.value)} /> : null}
         <div className="analysis-actions"><Button type="button" size="sm" disabled={!ready}
-          onClick={() => onDecide({ decision: decision as Decision, reason: reason.trim(), ...(counterparty.trim() ? { counterparty: counterparty.trim() } : {}), ...(name.trim() ? { decided_by_name: name.trim() } : {}) })}>保存处置</Button></div>
+          onClick={() => onDecide({ decision: decision as Decision, reason: reason.trim(), ...(counterparty.trim() ? { counterparty: counterparty.trim() } : {}) })}>保存处置</Button></div>
       </> : null}
     </fieldset> : null}
   </li>;

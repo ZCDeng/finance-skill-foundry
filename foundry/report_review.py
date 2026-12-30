@@ -597,6 +597,19 @@ def _percent_format(number_format: Any) -> bool:
     return "%" in re.sub(r'"[^"]*"|\\.', "", number_format)
 
 
+def _inherit_cell_unit(table, cell):
+    # Table extraction drops title rows. Only the exact same archived workbook
+    # cell can supply its explicit money unit, never a nearby or equal value.
+    if table["unit"] is not None or table["rate"] or cell["unit"] not in MONEY_EXPONENTS:
+        return
+    if any(not table.get(key) or table[key] != cell.get(key) for key in ("source_hash", "sheet", "range")):
+        return
+    if table["raw"] != cell["raw"]:
+        return
+    exponent = _exponent(cell["unit"])
+    table.update(unit=cell["unit"], exponent=exponent, base=_scale(table["raw"], exponent))
+
+
 def gather_candidates(store: Any) -> tuple[list[dict[str, Any]], list[str]]:
     """The values a report may tie to: current, authorised snapshots and the runs that read only those."""
     from foundry.finance_controls import snapshot_bytes, superseded_snapshots
@@ -628,7 +641,7 @@ def gather_candidates(store: Any) -> tuple[list[dict[str, Any]], list[str]]:
                 scope_scenarios.setdefault(dataset_id, set()).add(scope["scenario"])
 
     found: list[dict[str, Any]] = []
-    seen_cells: set[tuple[str, str, str]] = set()
+    seen_cells: dict[tuple[str, str, str], list[dict]] = {}
     for dataset in current:
         if dataset.get("kind") != "table":
             continue
@@ -642,7 +655,8 @@ def gather_candidates(store: Any) -> tuple[list[dict[str, Any]], list[str]]:
         for candidate in table_candidates(record, next(iter(units)) if len(units) == 1 else None,
                                           next(iter(scenarios)) if len(scenarios) == 1 else None):
             if candidate.get("sheet") and candidate.get("range"):
-                seen_cells.add((str(candidate.get("source_hash")), candidate["sheet"], candidate["range"]))
+                key = (str(candidate.get("source_hash")), candidate["sheet"], candidate["range"])
+                seen_cells.setdefault(key, []).append(candidate)
             found.append(candidate)
     workbook_hashes: set[str] = set()
     for dataset in current:
@@ -657,8 +671,11 @@ def gather_candidates(store: Any) -> tuple[list[dict[str, Any]], list[str]]:
             continue
         for candidate in workbook_candidates(record, data, notes):
             key = (str(candidate.get("source_hash")), candidate["sheet"], candidate["range"])
-            if key not in seen_cells:
-                seen_cells.add(key)
+            if key in seen_cells:
+                for table in seen_cells[key]:
+                    if not scope_units.get(table["dataset_id"]):
+                        _inherit_cell_unit(table, candidate)
+            else:
                 found.append(candidate)
 
     latest: dict[str, dict[str, Any]] = {}

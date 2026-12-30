@@ -1,5 +1,6 @@
 """Completion requires a verified requirements proof, including historical reads."""
 import json
+from record_helpers import damage_record
 
 import pytest
 
@@ -55,7 +56,7 @@ def assert_unverified(receipt):
 def rewrite_test_record(path, record):
     """Simulate old or semantically corrupted records only in a synthetic task."""
     record = {k: v for k, v in record.items() if k != "_integrity_hash"}
-    path.write_text(json.dumps({**record, "_integrity_hash": _hash(record)}))
+    damage_record(path, {**record, "_integrity_hash": _hash(record)})
 
 
 def test_unbound_requirements_cannot_complete_even_with_correct_cited_calculation(tmp_path):

@@ -16,7 +16,6 @@ import {
 import { Popover as AriaPopover, type PopoverProps as AriaPopoverProps } from 'react-aria-components';
 
 import { useDirection } from '@/components/boardui/foundations/direction.js';
-import { useNativeCover } from '@/components/boardui/foundations/native-cover.js';
 import { cx } from '@/utils/cx.js';
 import { useDismissOnOutsidePress } from '@/utils/use-dismiss-on-outside-press.js';
 
@@ -48,12 +47,11 @@ export interface PopoverProps {
   open?: boolean;
   defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
-  coversNative?: boolean;
   children?: ReactNode;
 }
 
 /** BoardUI Soft Blur-In Popover powered by React Aria Popover (150ms scale-95 blur-[2px]). */
-function Popover({ open: controlled, defaultOpen = false, onOpenChange, coversNative = false, children }: PopoverProps) {
+function Popover({ open: controlled, defaultOpen = false, onOpenChange, children }: PopoverProps) {
   const [uncontrolled, setUncontrolled] = useState(defaultOpen);
   const contentId = useId();
   const triggerRef = useRef<HTMLElement | null>(null);
@@ -65,7 +63,6 @@ function Popover({ open: controlled, defaultOpen = false, onOpenChange, coversNa
     if (controlled === undefined) setUncontrolled(next);
     onOpenChange?.(next);
   };
-  useNativeCover(coversNative && open);
   useDismissOnOutsidePress(
     open,
     () => {

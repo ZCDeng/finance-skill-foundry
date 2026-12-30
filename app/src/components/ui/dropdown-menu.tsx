@@ -17,7 +17,6 @@ import { RiArrowRightSLine, RiCheckLine, RiCheckboxBlankCircleFill } from '@remi
 import { Dialog as AriaDialog, Popover as AriaPopover } from 'react-aria-components';
 
 import { useDirection } from '@/components/boardui/foundations/direction.js';
-import { useNativeCover } from '@/components/boardui/foundations/native-cover.js';
 import { cx } from '@/utils/cx.js';
 import { useDismissOnOutsidePress } from '@/utils/use-dismiss-on-outside-press.js';
 
@@ -41,15 +40,14 @@ export interface DropdownMenuProps {
   open?: boolean;
   defaultOpen?: boolean;
   onOpenChange?: (open: boolean) => void;
-  coversNative?: boolean;
   children?: ReactNode;
 }
 
 /**
  * BoardUI DropdownMenu powered by React Aria Popover (150ms soft blur-in,
- * rounded-2xl surface, shadow-dropdown, automatic Electron WebContentsView cover lock).
+ * rounded-2xl surface, shadow-dropdown).
  */
-function DropdownMenu({ open: controlled, defaultOpen = false, onOpenChange, coversNative = true, children }: DropdownMenuProps) {
+function DropdownMenu({ open: controlled, defaultOpen = false, onOpenChange, children }: DropdownMenuProps) {
   const [uncontrolled, setUncontrolled] = useState(defaultOpen);
   const triggerRef = useRef<HTMLElement | null>(null);
   const popoverRef = useRef<HTMLElement | null>(null);
@@ -58,7 +56,6 @@ function DropdownMenu({ open: controlled, defaultOpen = false, onOpenChange, cov
     if (controlled === undefined) setUncontrolled(next);
     onOpenChange?.(next);
   };
-  useNativeCover(coversNative && open);
   useDismissOnOutsidePress(open, () => setOpen(false), [triggerRef, popoverRef]);
   return <Ctx.Provider value={{ open, setOpen, triggerRef, popoverRef }}>{children}</Ctx.Provider>;
 }

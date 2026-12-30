@@ -2,7 +2,7 @@
 
 A property-management company's billing system exports receivables (房产 × 收费项目 × 账期) and
 receipts by the hundred thousand rows a month. A dataset holds 100,000 rows read cell by cell; a
-detail table holds up to 5,000,000, streamed from one or more CSV files (UTF-8 or GBK) straight into
+detail table holds up to 10,000,000, streamed from one or more CSV files (UTF-8 or GBK) straight into
 a DuckDB file beside the original bytes. Every row keeps which file and which line it came from.
 
 Nothing is computed from a column until the manager has confirmed what each column is: the
@@ -23,7 +23,6 @@ from __future__ import annotations
 import codecs
 import csv
 import hashlib
-import io
 import json
 import re
 import shutil
@@ -35,16 +34,20 @@ from typing import Any
 
 import duckdb
 
+from foundry.identity import current as request_user, stamp as identity_stamp
+
 from foundry import duckdb_offline
 from foundry.analysis_data import decode_text
+from foundry.compute.billing_limits import billing_job
 from foundry.errors import FoundryError
 from foundry.fsutil import write_json_atomic
+from foundry.import_schema import FIELDS, KIND_LABELS, REQUIRED, reject_sensitive
 from foundry.locking import exclusive
 from foundry.structure_proposal import normalize_header
 from foundry.structure_records import MANAGER, resolve_source
 from foundry.task import Task, now_iso
 
-MAX_DETAIL_ROWS = 5_000_000
+MAX_DETAIL_ROWS = 10_000_000
 MAX_DETAIL_FILES = 32
 MAX_FILE_BYTES = 2 * 1024 * 1024 * 1024
 SNIFF_BYTES = 1024 * 1024
@@ -53,57 +56,15 @@ SAMPLE_LINES = 10
 # and 口径. A constant, not a hash of this file: the packaged app carries only bytecode, so the source is not there.
 COLLECTION_ENGINE_VERSION = 1
 
-# The standard columns of each kind of detail, with the names billing systems export them under.
-# The first name is the one the guide and the templates use.
-FIELDS: dict[str, dict[str, tuple[str, ...]]] = {
-    "receivable": {
-        "bill_id": ("应收单号", "账单号", "账单编号", "应收单据号"),
-        "property_id": ("房产编号", "房号编码", "资源编号"),
-        "fee_item": ("收费项目", "费项", "收费科目"),
-        "period": ("账期", "所属账期", "计费月份", "费用所属期"),
-        "amount_gross": ("应收原额", "应收金额", "计费金额"),
-        "waiver": ("减免额", "减免金额", "优惠金额"),
-        "amount_net": ("应收净额", "实际应收"),
-        "due_date": ("到期日", "应收日期"),
-        "status": ("单据状态", "状态"),
-        "project": ("项目", "项目名称", "管理处"),
-        "customer_type": ("客户性质", "客户类型"),
-    },
-    "receipt": {
-        "receipt_id": ("收款单号", "收据号", "实收单号"),
-        "date": ("收款日期", "实收日期", "缴费日期"),
-        "bill_id": ("应收单号", "账单号", "账单编号"),
-        "amount": ("收款金额", "实收金额", "本次收款"),
-        "property_id": ("房产编号", "房号编码"),
-        "method": ("收款方式", "支付方式"),
-        "nature": ("款项性质", "收款性质", "款项类别"),
-    },
-    "property": {
-        "property_id": ("房产编号", "房号编码", "资源编号"),
-        "project": ("项目", "项目名称", "项目编码"),
-        "city": ("城市公司", "所属组织"),
-        "nature": ("房产性质",),
-        "type": ("房产类型",),
-        "owner": ("产权归属", "产权性质"),
-        "area": ("计费面积", "建筑面积"),
-        "state": ("空间状态", "房产状态"),
-    },
-}
-REQUIRED: dict[str, tuple[tuple[str, ...], ...]] = {
-    # Each entry is one requirement; a tuple of several fields is met by any of them.
-    "receivable": (("bill_id",), ("property_id",), ("period",), ("amount_net", "amount_gross")),
-    "receipt": (("date",), ("bill_id",), ("amount",)),
-    "property": (("property_id",),),
-}
-KIND_LABELS = {"receivable": "应收明细", "receipt": "实收明细", "property": "房产主数据"}
-# Who carries the bill's dimensions: grouping by a property field needs the property master.
 GROUP_FIELDS = {"fee_item": "receivable", "project": "receivable", "customer_type": "receivable",
                 "city": "property", "nature": "property", "type": "property", "owner": "property"}
 TOTAL_METHODS = ("bounded", "all_receipts")
 DEFAULT_RELATED_OWNERS = ("地产",)
 # The industry-common defaults (方案 1A–3A); a client's own practice is a confirmed variant of these.
 DEFAULT_CALIBER = {"year_start_month": 1, "total_method": "bounded", "related_owners": list(DEFAULT_RELATED_OWNERS),
-                   "exclude_related": False, "excluded_fee_items": []}
+                   "exclude_related": False, "excluded_fee_items": [],
+                   "aging_scheme": "calendar", "personal_customer_types": ["个人"],
+                   "fee_classes": {}, "ledger_tolerance": "0.00"}
 CALIBER_KEYS = tuple(DEFAULT_CALIBER)
 
 
@@ -177,15 +138,23 @@ def propose_mapping(kind: str, columns: list[str]) -> dict[str, str]:
 class BillingDetailStore:
     """Detail tables and collection runs of one task, under ``analysis/details``."""
 
-    def __init__(self, task: Task, *, actor: str | None = None):
+    def __init__(self, task: Task, *, actor: str | None = None, session_id: str | None = None):
         self.task = task
-        self.actor = resolve_source(actor)
+        self.session_id = session_id
+        self.actor = resolve_source("assistant" if session_id else actor)
         self.root = task.root / "analysis" / "details"
         if not self.root.resolve().is_relative_to(task.root.resolve()):
             raise FoundryError("detail path escapes this task")
 
+    def _audit(self, action, **details):
+        user = request_user.get()
+        if user and user.var == self.task.store.var_root:
+            from foundry.web.audit import record
+            record(user, action, self.task.id, details, session_id=self.session_id)
+
     # Adding.
 
+    @billing_job()
     def add(self, kind: str, paths: list[Path], *, name: str) -> dict:
         if kind not in FIELDS:
             raise FoundryError(f"detail kind must be one of: {', '.join(FIELDS)}")
@@ -203,16 +172,23 @@ class BillingDetailStore:
             if path.stat().st_size > MAX_FILE_BYTES:
                 raise FoundryError(f"{path.name}: each file can be at most 2 GiB")
         detail_id = uuid.uuid4().hex
+        window_id = self.task.meta().get("period_result_id")
         self.root.mkdir(parents=True, exist_ok=True)
         staging = self.root / f".staging-{detail_id}"
         staging.mkdir()
         try:
             record = self._load(kind, name, paths, detail_id, staging)
             with exclusive(self.task.lock_path, timeout=10):
+                if window_id != self.task.meta().get("period_result_id"):
+                    raise FoundryError("导入期间版本已改变，请重新选择资料")
+                if window_id:
+                    record["period_result_id"] = window_id
+                    write_json_atomic(staging / "meta.json", record)
                 staging.rename(self.root / detail_id)
         except BaseException:
             shutil.rmtree(staging, ignore_errors=True)
             raise
+        self._audit("detail-add", detail_id=detail_id, kind=kind)
         return self.get(record["id"])
 
     def _load(self, kind: str, name: str, paths: list[Path], detail_id: str, folder: Path) -> dict:
@@ -221,6 +197,7 @@ class BillingDetailStore:
         for index, path in enumerate(paths):
             encoding = _sniff_encoding(path)
             header = _header(path, encoding)
+            reject_sensitive(header)
             if columns is None:
                 columns = header
             elif header != columns:
@@ -232,7 +209,7 @@ class BillingDetailStore:
         assert columns is not None
         names = [f"c{number}" for number in range(1, len(columns) + 1)]
         database = folder / "detail.duckdb"
-        connection = duckdb_offline.connect(str(database))
+        connection = duckdb_offline.billing_connection(str(database), self.task.root)
         try:
             # One thread keeps each file's rows in file order, so row_number() is the line in the file.
             connection.execute("SET threads TO 1")
@@ -242,17 +219,26 @@ class BillingDetailStore:
                 readable = _utf8_copy(folder / entry["source_file"], entry["encoding"], folder / "reading.csv")
                 columns_spec = "{" + ", ".join(f"'{column}': 'VARCHAR'" for column in names) + "}"
                 connection.execute(
-                    f"INSERT INTO raw SELECT ?, row_number() OVER () + 1, * FROM read_csv(?, header = true, "
+                    f"INSERT INTO raw SELECT CASE WHEN starts_with(trim(c1), '示例') THEN -1 ELSE ? END, "
+                    f"row_number() OVER () + 1, * "
+                    f"FROM read_csv(?, header = true, "
                     f"columns = {columns_spec}, delim = ',', quote = '\"', escape = '\"', strict_mode = false, "
-                    f"null_padding = true, parallel = false)",
+                    f"null_padding = true, parallel = false) "
+                    f"LIMIT {MAX_DETAIL_ROWS + 1}",
                     [index, str(readable)],
                 )
-                entry["rows"] = connection.execute("SELECT count(*) FROM raw WHERE _file = ?", [index]).fetchone()[0]
+                counts = dict(connection.execute("SELECT _file, count(*) FROM raw WHERE _file IN (-1, ?) GROUP BY _file", [index]).fetchall())
+                entry["rows"] = counts.get(index, 0)
+                if counts.get(-1):
+                    entry["sample_count"] = counts[-1]
+                    entry["sample_rows"] = [row[0] for row in connection.execute(
+                        "SELECT _line FROM raw WHERE _file = -1 ORDER BY _line LIMIT 10").fetchall()]
+                    connection.execute("DELETE FROM raw WHERE _file = -1")
                 if readable != folder / entry["source_file"]:
                     readable.unlink()
                 total = sum(item.get("rows", 0) for item in files)
-                if total > MAX_DETAIL_ROWS:
-                    raise FoundryError(f"a detail table holds at most {MAX_DETAIL_ROWS:,} rows; split it by period or city")
+                if total > MAX_DETAIL_ROWS or sum(counts.values()) > MAX_DETAIL_ROWS:
+                    raise FoundryError(f"a detail table holds at most {MAX_DETAIL_ROWS:,} rows; 请按城市公司分开导入")
         except duckdb.Error as exc:
             raise FoundryError(f"cannot read the CSV: {exc}") from exc
         finally:
@@ -265,6 +251,7 @@ class BillingDetailStore:
             "created_at": now_iso(),
             "added_ns": time.time_ns(),
             "added_by": self.actor,
+            **identity_stamp(self.session_id),
             "files": files,
             "columns": columns,
             "row_count": sum(entry["rows"] for entry in files),
@@ -272,6 +259,8 @@ class BillingDetailStore:
             "confirmation": None,
         }
         record["database_sha256"] = _sha256(database)
+        from foundry.compute.billing import archive_sources
+        archive_sources(self.task.store.var_root, folder, record)
         write_json_atomic(folder / "meta.json", record)
         return record
 
@@ -300,6 +289,15 @@ class BillingDetailStore:
                 if folder.is_dir() and not folder.name.startswith(".") and (folder / "meta.json").is_file()]
         return sorted(rows, key=lambda row: row["added_ns"])
 
+    def confirmed_cities(self) -> set[str]:
+        """Only use the latest confirmed property master, never a proposed mapping."""
+        master = next((m for m in reversed(self.list()) if m["kind"] == "property" and m.get("confirmation")), None)
+        if not master or not (column := _column(master, "city", "p")):
+            return set()
+        with self.attach({"property": master}) as db:
+            result = db.execute(f"SELECT DISTINCT {_text(column)} AS city FROM property.raw p")
+            return {city for city, in result.fetchall() if city}
+
     @staticmethod
     def _mapping(meta: dict) -> dict[str, str]:
         chosen = meta.get("confirmation") or meta.get("proposal") or {}
@@ -307,6 +305,8 @@ class BillingDetailStore:
 
     @staticmethod
     def _missing(kind: str, mapping: dict[str, str]) -> list[str]:
+        if kind == "receipt" and {"property_id", "fee_item", "period"} <= set(mapping):
+            mapping = {**mapping, "bill_id": None}
         return ["/".join(FIELDS[kind][field][0] for field in options)
                 for options in REQUIRED[kind] if not any(field in mapping for field in options)]
 
@@ -335,20 +335,34 @@ class BillingDetailStore:
         folder = self._folder(detail_id)
         with exclusive(self.task.lock_path, timeout=10):
             meta = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
-            meta["proposal"] = {"mapping": self._checked_mapping(meta, mapping), "by": self.actor, "at": now_iso()}
+            meta["proposal"] = {"mapping": self._checked_mapping(meta, mapping), "by": self.actor, "at": now_iso(),
+                                **identity_stamp(self.session_id)}
             write_json_atomic(folder / "meta.json", meta)
+        self._audit("detail-propose", detail_id=detail_id)
         return self.get(detail_id)
 
+    @billing_job()
     def confirm(self, detail_id: Any, mapping: Any = None) -> dict:
         """The manager's word on what each column is; with no mapping given, the latest proposal."""
         if self.actor != MANAGER:
             raise FoundryError("only the manager confirms what a detail table's columns are; propose the mapping instead")
         folder = self._folder(detail_id)
+        from foundry.blobstore import enabled
+        from foundry.compute.billing import export_shards
+        from foundry.compute.supervisor import supervised
+
+        original = (folder / "meta.json").read_bytes()
+        meta = json.loads(original)
+        chosen = (meta.get("proposal") or {}).get("mapping") if mapping is None else mapping
+        meta["confirmation"] = {"mapping": self._checked_mapping(meta, chosen), "by": MANAGER, "at": now_iso(),
+                                **identity_stamp()}
+        if enabled(self.task.store.var_root):
+            meta["shards"] = supervised(export_shards, self.task.store.var_root, self.database_path(detail_id), meta)
         with exclusive(self.task.lock_path, timeout=10):
-            meta = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
-            chosen = (meta.get("proposal") or {}).get("mapping") if mapping is None else mapping
-            meta["confirmation"] = {"mapping": self._checked_mapping(meta, chosen), "by": MANAGER, "at": now_iso()}
+            if (folder / "meta.json").read_bytes() != original:
+                raise FoundryError("收费明细的列映射已更新，请重新确认")
             write_json_atomic(folder / "meta.json", meta)
+        self._audit("detail-confirm", detail_id=detail_id)
         return self.get(detail_id)
 
     # The 口径: proposed by anyone, confirmed only by the manager, versioned.
@@ -369,7 +383,7 @@ class BillingDetailStore:
         latest = record["versions"][-1] if record["versions"] else None
         pending = latest if latest and latest["status"] == "proposed" else None
         return {"defaults": DEFAULT_CALIBER, "confirmed": confirmed, "proposed": pending,
-                "effective": dict(confirmed["params"]) if confirmed else dict(DEFAULT_CALIBER),
+                "effective": {**DEFAULT_CALIBER, **(confirmed["params"] if confirmed else {})},
                 "versions": record["versions"]}
 
     def caliber_propose(self, params: Any, note: Any = "") -> dict:
@@ -381,13 +395,16 @@ class BillingDetailStore:
             record = self._caliber_record()
             current = self.caliber()["effective"]
             chosen = _caliber_params({**current, **_caliber_object(params)})
-            for entry in record["versions"]:
-                if entry["status"] == "proposed":
-                    entry["status"] = "superseded"
+            if not (self.task.store.var_root / "period_results").is_dir():
+                for entry in record["versions"]:
+                    if entry["status"] == "proposed":
+                        entry["status"] = "superseded"
             record["versions"].append({"version": len(record["versions"]) + 1, "params": chosen, "note": note,
-                                       "status": "proposed", "by": self.actor, "at": now_iso()})
+                                       "status": "proposed", "by": self.actor, "at": now_iso(),
+                                       **identity_stamp(self.session_id)})
             self.root.mkdir(parents=True, exist_ok=True)
             write_json_atomic(self._caliber_file(), record)
+        self._audit("collection-caliber-propose", version=record["versions"][-1]["version"])
         return self.caliber()
 
     def caliber_confirm(self, version: Any = None, params: Any = None) -> dict:
@@ -399,7 +416,8 @@ class BillingDetailStore:
             if params is not None:
                 record["versions"].append({"version": len(record["versions"]) + 1,
                                            "params": _caliber_params({**DEFAULT_CALIBER, **_caliber_object(params)}),
-                                           "note": "", "status": "proposed", "by": MANAGER, "at": now_iso()})
+                                           "note": "", "status": "proposed", "by": MANAGER, "at": now_iso(),
+                                           **identity_stamp()})
                 version = record["versions"][-1]["version"]
             if version is None:
                 pending = [entry for entry in record["versions"] if entry["status"] == "proposed"]
@@ -413,16 +431,23 @@ class BillingDetailStore:
                 if other["status"] in ("proposed", "confirmed") and other is not entry:
                     other["status"] = "superseded"
             entry.update(status="confirmed", confirmed_by=MANAGER, confirmed_at=now_iso())
+            if identity := identity_stamp():
+                entry["confirmed_identity"] = identity["identity"]
             record["confirmed"] = entry["version"]
             self.root.mkdir(parents=True, exist_ok=True)
             write_json_atomic(self._caliber_file(), record)
+        self._audit("collection-caliber-confirm", version=version)
         return self.caliber()
 
     # The collection run.
 
+    @billing_job()
     def collection_run(self, spec: Any) -> dict:
         if not isinstance(spec, dict):
             raise FoundryError("collection spec must be an object")
+        from foundry.finance_basis import require_operations
+
+        stamp = require_operations(self.task)
         standing = self.caliber()
         params = _params({**standing["effective"], **spec})
         differs = [key for key in CALIBER_KEYS if params[key] != standing["effective"][key]]
@@ -437,18 +462,28 @@ class BillingDetailStore:
             raise FoundryError("leaving related parties out needs the property master's 产权归属 column")
         connection = None
         try:
-            connection = self.attach(metas)
-            result = _compute(connection, metas, params)
+            from foundry.blobstore import enabled
+            if enabled(self.task.store.var_root):
+                from foundry.compute.billing import compute_collection
+                from foundry.compute.supervisor import supervised
+                result = supervised(compute_collection, self.task.store.var_root, self.task.id, metas, params)
+            else:
+                connection = self.attach(metas)
+                result = _compute(connection, metas, params)
+            if "bill_id" not in metas["receipt"]["confirmation"]["mapping"]:
+                result.update(estimate=True, evidence_label="估算", matching="房产编号＋收费项目＋账期")
         except duckdb.Error as exc:
             raise FoundryError(f"collection run failed: {exc}") from exc
         finally:
             if connection is not None:
                 connection.close()
         run = {
+            **stamp,
             "id": uuid.uuid4().hex,
             "task_id": self.task.id,
             "created_at": now_iso(),
             "run_by": self.actor,
+            **identity_stamp(self.session_id),
             "params": params,
             "caliber": caliber,
             "inputs": {kind: {"id": meta["id"], "name": meta["name"], "database_sha256": meta["database_sha256"],
@@ -462,7 +497,20 @@ class BillingDetailStore:
         with exclusive(self.task.lock_path, timeout=10):
             runs.mkdir(parents=True, exist_ok=True)
             write_json_atomic(runs / f"{run['id']}.json", run)
+        self._audit("collection-run", run_id=run["id"])
         return run
+
+    def collection_group(self, run_ids: list[str]) -> dict:
+        from foundry.compute.billing import group_rates
+        from foundry.finance_basis import require_operations
+
+        if not isinstance(run_ids, list) or not run_ids:
+            raise FoundryError("请提供城市公司的收缴运行编号")
+        stamp = require_operations(self.task)
+        runs = [self.read_run(key) for key in run_ids]
+        if any(r["task_id"] != self.task.id or any(r.get(k) != v for k, v in stamp.items()) for r in runs):
+            raise FoundryError("只能汇总当前任务和已确认财务基数的收缴结果")
+        return {"run_ids": run_ids, "figures": group_rates(runs), **stamp}
 
     def confirmed_details(self, spec: dict) -> dict[str, dict]:
         """The detail tables a calculation names, by kind: receivable and receipt required, property optional,
@@ -485,11 +533,15 @@ class BillingDetailStore:
     def attach(self, metas: dict[str, dict]):
         """An in-memory DuckDB connection with each detail table's database attached read-only under its kind.
         The caller closes it."""
-        connection = duckdb_offline.connect(":memory:")
+        connection = duckdb_offline.billing_connection(":memory:", self.task.root)
         try:
             for kind, meta in metas.items():
                 if kind not in FIELDS:
                     raise FoundryError(f"detail kind must be one of: {', '.join(FIELDS)}")
+                if meta.get("shards"):
+                    from foundry.compute.billing import attach_shards
+                    attach_shards(connection, self.task.store.var_root, kind, meta["shards"])
+                    continue
                 path = str(self.database_path(meta["id"])).replace("'", "''")
                 connection.execute(f"ATTACH '{path}' AS {kind} (READ_ONLY)")
         except BaseException:
@@ -516,6 +568,7 @@ class BillingDetailStore:
             run = json.loads(path.read_text(encoding="utf-8"))
             figures = run["result"]["figures"]
             rows.append({"id": run["id"], "created_at": run["created_at"], "run_by": run.get("run_by"),
+                         **{k: run[k] for k in ("period_result_id", "finance_basis_id") if k in run},
                          "as_of": run["params"]["as_of"], "group_by": run["params"]["group_by"], "caliber": run["caliber"],
                          "inputs": {kind: entry["name"] for kind, entry in run["inputs"].items()},
                          "figures": {key: figures.get(key) for key in
@@ -551,7 +604,23 @@ def _caliber_params(spec: dict) -> dict:
     exclude_related = spec.get("exclude_related", False)
     if not isinstance(exclude_related, bool):
         raise FoundryError("exclude_related is true or false")
-    return {"year_start_month": start, "total_method": method,
+    scheme = spec.get("aging_scheme", "calendar")
+    if scheme not in ("calendar", "months"):
+        raise FoundryError("aging_scheme must be calendar or months")
+    personal = spec.get("personal_customer_types", ["个人"])
+    if not isinstance(personal, list) or not personal or not all(isinstance(t, str) and t.strip() for t in personal):
+        raise FoundryError("personal_customer_types must list the 个人 customer types")
+    classes = spec.get("fee_classes", {})
+    if not isinstance(classes, dict) or not all(isinstance(key, str) and key.strip()
+            and value in ("物业费本体", "增值服务", "代收代缴") for key, value in classes.items()):
+        raise FoundryError("费项分类须为物业费本体、增值服务或代收代缴")
+    from foundry.import_checks import number
+
+    tolerance = number(spec.get("ledger_tolerance", "0.00"))
+    if tolerance is None or tolerance < 0:
+        raise FoundryError("允许差额必须是非负金额")
+    return {"fee_classes": classes, "ledger_tolerance": str(tolerance), "aging_scheme": scheme, "personal_customer_types": sorted({t.strip() for t in personal}),
+            "year_start_month": start, "total_method": method,
             "related_owners": [item.strip() for item in related], "exclude_related": exclude_related,
             "excluded_fee_items": sorted({item.strip() for item in excluded})}
 
@@ -578,14 +647,19 @@ def _column(meta: dict, field: str, table: str) -> str | None:
 def _amount(expression: str) -> str:
     """A money cell as DECIMAL: thousands separators dropped, (1,234.00) read as negative, anything else NULL."""
     cleaned = f"replace(replace(replace(trim({expression}), ',', ''), '，', ''), '¥', '')"
-    return (f"CASE WHEN regexp_matches({cleaned}, '^\\(.*\\)$') "
+    # Keep the legacy cleaning path for formatted amounts and invalid text.
+    return (f"CASE WHEN regexp_full_match({expression}, '-?[0-9]+([.][0-9]+)?') "
+            f"THEN TRY_CAST({expression} AS DECIMAL(20,2)) "
+            f"WHEN regexp_matches({cleaned}, '^\\(.*\\)$') "
             f"THEN -TRY_CAST(trim({cleaned}, '()') AS DECIMAL(20,2)) ELSE TRY_CAST({cleaned} AS DECIMAL(20,2)) END")
 
 
 def _month(expression: str) -> str:
     """A 账期 as the first day of its month: 2026-08, 2026/8, 202608, 2026年8月 and full dates all read."""
     text = f"trim({expression})"
-    return (f"CASE WHEN regexp_matches({text}, '^\\d{{6}}$') "
+    return (f"CASE WHEN regexp_full_match({text}, '[0-9]{{4}}-[0-9]{{2}}') "
+            f"THEN TRY_CAST({text} || '-01' AS DATE) "
+            f"WHEN regexp_matches({text}, '^\\d{{6}}$') "
             f"THEN TRY_CAST(substr({text}, 1, 4) || '-' || substr({text}, 5, 2) || '-01' AS DATE) "
             f"ELSE TRY_CAST(regexp_extract({text}, '^(\\d{{4}})\\D+\\d', 1) || '-' "
             f"|| lpad(regexp_extract({text}, '^\\d{{4}}\\D+(\\d{{1,2}})', 1), 2, '0') || '-01' AS DATE) END")
@@ -594,29 +668,51 @@ def _month(expression: str) -> str:
 def _date(expression: str) -> str:
     text = f"trim({expression})"
     pattern = "^(\\d{4})\\D?(\\d{1,2})\\D?(\\d{1,2})"
-    return (f"TRY_CAST(regexp_extract({text}, '{pattern}', 1) || '-' || lpad(regexp_extract({text}, '{pattern}', 2), 2, '0') "
-            f"|| '-' || lpad(regexp_extract({text}, '{pattern}', 3), 2, '0') AS DATE)")
+    return (f"CASE WHEN regexp_full_match({text}, '[0-9]{{4}}-[0-9]{{2}}-[0-9]{{2}}') "
+            f"THEN TRY_CAST({text} AS DATE) ELSE "
+            f"TRY_CAST(regexp_extract({text}, '{pattern}', 1) || '-' || lpad(regexp_extract({text}, '{pattern}', 2), 2, '0') "
+            f"|| '-' || lpad(regexp_extract({text}, '{pattern}', 3), 2, '0') AS DATE) END")
 
 
 def _text(expression: str | None) -> str:
     return "NULL" if expression is None else f"nullif(trim({expression}), '')"
 
 
-def _prepare(connection, metas: dict, params: dict) -> None:
+def _parsed(meta, alias, field, convert):
+    if meta.get("shards") and all(part.get("typed") == 1 for part in meta["shards"]):
+        suffix = "date" if field in {"date", "period"} else field
+        return f"{alias}._billing_{suffix}"
+    return convert(_column(meta, field, alias))
+
+
+def _bill_amounts(meta):
+    def amount(field):
+        return _parsed(meta, "r", field, _amount) if _column(meta, field, "r") else "NULL"
+
+    gross, waiver, net = map(amount, ("amount_gross", "waiver", "amount_net"))
+    if net == "NULL":
+        net = f"({gross}) - coalesce({waiver}, 0)"
+    return gross, waiver, net
+
+
+def _prepare(connection, metas: dict, params: dict, *, summary=False) -> None:
     """Tables of the raw text with every field typed, built once per run: bills, receipts, properties."""
+    # A group-free headline computation does not need the drill-down labels on every
+    # receipt. Elide those columns before materialization, keeping raw line numbers.
+    lean = summary and not params["group_by"]
+    need_fee = (not lean or params["excluded_fee_items"] or params.get("included_fee_items") is not None
+                or "bill_id" not in metas["receipt"]["confirmation"]["mapping"])
     rv = metas["receivable"]
     col = lambda field: _column(rv, field, "r")  # noqa: E731
-    gross = _amount(col("amount_gross")) if col("amount_gross") else "NULL"
-    waiver = _amount(col("waiver")) if col("waiver") else "NULL"
-    net = _amount(col("amount_net")) if col("amount_net") else f"({gross}) - coalesce({waiver}, 0)"
+    gross, waiver, net = _bill_amounts(rv)
     status = _text(col("status"))
     connection.execute(f"""
         CREATE TEMP TABLE bill_lines AS SELECT
             r._file AS file, r._line AS line,
             {_text(col('bill_id'))} AS bill_id, {_text(col('property_id'))} AS property_id,
-            {_text(col('fee_item'))} AS fee_item, {_text(col('project'))} AS project,
-            {_text(col('customer_type'))} AS customer_type,
-            {_month(col('period'))} AS period, {gross} AS gross, {waiver} AS waiver, {net} AS net,
+            {_text(col('fee_item')) if need_fee else 'NULL::VARCHAR'} AS fee_item, {_text(col('project')) if not lean else 'NULL::VARCHAR'} AS project,
+            {_text(col('customer_type')) if not lean else 'NULL::VARCHAR'} AS customer_type,
+            {_parsed(rv, 'r', 'period', _month)} AS period, {gross} AS gross, {waiver} AS waiver, {net} AS net,
             coalesce(contains({status}, '作废'), false) AS void, coalesce(contains({status}, '冲红'), false) AS red
         FROM receivable.raw AS r""")
     # One bill per 应收单号: a red-letter line nets with its original; a void bill counts for nothing. A 收费项目
@@ -631,24 +727,44 @@ def _prepare(connection, metas: dict, params: dict) -> None:
         left_out = f"NOT coalesce(fee_item IN ({kept}), false)"
     else:
         left_out = f"coalesce(fee_item IN ({excluded}), false)"
-    connection.execute(f"""
-        CREATE TEMP TABLE all_bills AS SELECT bill_id, any_value(property_id) AS property_id,
-            coalesce(any_value(fee_item) FILTER (WHERE NOT left_out), any_value(fee_item)) AS fee_item,
-            any_value(project) AS project, any_value(customer_type) AS customer_type, min(period) AS period,
-            sum(gross) FILTER (WHERE NOT left_out) AS gross, sum(waiver) FILTER (WHERE NOT left_out) AS waiver,
-            coalesce(sum(net) FILTER (WHERE NOT left_out), 0) AS net, sum(net) AS net_all,
-            bool_and(left_out) AS excluded, bool_or(left_out) AND NOT bool_and(left_out) AS mixed
-        FROM (SELECT *, {left_out} AS left_out FROM bill_lines)
-        WHERE NOT void AND bill_id IS NOT NULL AND period IS NOT NULL AND net IS NOT NULL
-        GROUP BY bill_id""")
-    connection.execute("CREATE TEMP TABLE bills AS SELECT * EXCLUDE (excluded, mixed, net_all) FROM all_bills WHERE NOT excluded")
+    if not need_fee:
+        # Every valid line is included. Avoid the wide string aggregation and
+        # duplicate net sum; red-letter lines still net against the same bill.
+        connection.execute("""
+            CREATE TEMP TABLE all_bills AS SELECT bill_id, any_value(property_id) AS property_id,
+                min(period) AS period, sum(gross) AS gross, sum(waiver) AS waiver, sum(net) AS net,
+                false AS excluded, false AS mixed, NULL::DECIMAL(38,2) AS net_all
+            FROM bill_lines
+            WHERE NOT void AND bill_id IS NOT NULL AND period IS NOT NULL AND net IS NOT NULL
+            GROUP BY bill_id""")
+    else:
+        connection.execute(f"""
+            CREATE TEMP TABLE all_bills AS SELECT bill_id, any_value(property_id) AS property_id,
+                coalesce(any_value(fee_item) FILTER (WHERE NOT left_out), any_value(fee_item)) AS fee_item,
+                any_value(project) AS project, any_value(customer_type) AS customer_type, min(period) AS period,
+                sum(gross) FILTER (WHERE NOT left_out) AS gross, sum(waiver) FILTER (WHERE NOT left_out) AS waiver,
+                coalesce(sum(net) FILTER (WHERE NOT left_out), 0) AS net, sum(net) AS net_all,
+                bool_and(left_out) AS excluded, bool_or(left_out) AND NOT bool_and(left_out) AS mixed
+            FROM (SELECT *, {left_out} AS left_out FROM bill_lines)
+            WHERE NOT void AND bill_id IS NOT NULL AND period IS NOT NULL AND net IS NOT NULL
+            GROUP BY bill_id""")
+    connection.execute("CREATE TEMP VIEW bills AS SELECT * EXCLUDE (excluded, mixed, net_all) FROM all_bills WHERE NOT excluded")
     rc = metas["receipt"]
     col = lambda field: _column(rc, field, "p")  # noqa: E731
+    join = ""
+    receipt_bill = _text(col("bill_id"))
+    if not col("bill_id"):
+        # Ambiguous keys remain unmatched. Never duplicate one payment across multiple bills.
+        join = f"""LEFT JOIN (SELECT property_id, fee_item, period, min(bill_id) AS bill_id
+                    FROM all_bills GROUP BY ALL HAVING count(*) = 1) k
+                  ON k.property_id = {_text(col('property_id'))} AND k.fee_item = {_text(col('fee_item'))}
+                  AND k.period = {_month(col('period'))}"""
+        receipt_bill = "k.bill_id"
     connection.execute(f"""
         CREATE TEMP TABLE receipts AS SELECT p._file AS file, p._line AS line,
-            {_text(col('bill_id'))} AS bill_id, {_date(col('date'))} AS date, {_amount(col('amount'))} AS amount,
-            {_text(col('method'))} AS method, {_text(col('nature'))} AS nature
-        FROM receipt.raw AS p""")
+            {receipt_bill} AS bill_id, {_parsed(rc, 'p', 'date', _date)} AS date, {_parsed(rc, 'p', 'amount', _amount)} AS amount,
+            {_text(col('method')) if not lean else 'NULL::VARCHAR'} AS method, {_text(col('nature'))} AS nature
+        FROM receipt.raw AS p {join}""")
     if "property" in metas:
         pm = metas["property"]
         col = lambda field: _column(pm, field, "h")  # noqa: E731
@@ -668,10 +784,14 @@ def _prepare(connection, metas: dict, params: dict) -> None:
         connection.execute("CREATE TEMP TABLE properties AS SELECT NULL::VARCHAR AS property_id, NULL::VARCHAR AS city, "
                            "NULL::VARCHAR AS nature, NULL::VARCHAR AS type, NULL::VARCHAR AS owner, false AS related WHERE false")
     # Every receipt against its bill, placed by the bill's 账期 relative to the statistics year.
-    connection.execute("""
-        CREATE TEMP TABLE placed AS SELECT x.* REPLACE (CASE WHEN b.mixed AND b.net_all <> 0
-                THEN CAST(round(x.amount * b.net / b.net_all, 2) AS DECIMAL(20,2)) ELSE x.amount END AS amount),
-            b.period, b.property_id, b.fee_item, b.project, b.customer_type,
+    receipt_dimensions = "" if summary else "b.period, b.property_id, b.fee_item, b.project, b.customer_type,"
+    # When every fee is included, no receipt needs allocating. Keep the wide
+    # Decimal totals out of the hash join in this common headline query.
+    allocation = """REPLACE (CASE WHEN b.mixed AND b.net_all <> 0
+                THEN CAST(round(x.amount * b.net / b.net_all, 2) AS DECIMAL(20,2)) ELSE x.amount END AS amount)""" if need_fee else ""
+    connection.execute(f"""
+        CREATE TEMP TABLE placed AS SELECT x.* {allocation},
+            {receipt_dimensions}
             CASE WHEN b.bill_id IS NULL THEN 'unmatched'
                  WHEN b.period < getvariable('year_start') THEN 'arrears'
                  WHEN b.period > getvariable('as_of_month') THEN 'advance'
@@ -681,8 +801,10 @@ def _prepare(connection, metas: dict, params: dict) -> None:
           AND NOT coalesce(b.excluded, false)""")
     # One row per bill: what it owes, what was paid on it before the year began and within it, and where its
     # 账期 falls. A bill is never collected beyond what it owes; anything over is a credit carried forward.
-    connection.execute("""
-        CREATE TEMP TABLE ledger AS SELECT b.*, h.city, h.nature, h.type, h.owner, coalesce(h.related, false) AS related,
+    columns = ("b.property_id, b.period, b.net, b.gross, b.waiver" if lean
+               else "b.*, h.city, h.nature, h.type, h.owner")
+    connection.execute(f"""
+        CREATE TEMP TABLE ledger AS SELECT {columns}, coalesce(h.related, false) AS related,
             CASE WHEN b.period < getvariable('year_start') THEN 'arrears'
                  WHEN b.period > getvariable('as_of_month') THEN 'advance' ELSE 'current' END AS place,
             coalesce(p.before, 0) AS paid_before, coalesce(p.within, 0) AS paid_within
@@ -797,7 +919,7 @@ def _window(connection, params: dict) -> int:
 def _compute(connection, metas: dict, params: dict) -> dict:
     as_of = params["as_of"]
     start_year = _window(connection, params)
-    _prepare(connection, metas, params)
+    _prepare(connection, metas, params, summary=True)
     has_property = "property" in metas
     main = "NOT related" if params["exclude_related"] else "true"
     figures = _figures(connection, main, params, unmatched=True)[()]
@@ -889,12 +1011,17 @@ def add_parsers(sub) -> None:
 def dispatch(args) -> bool:
     if args.cmd not in COMMANDS:
         return False
+    print(json.dumps(execute(args), ensure_ascii=False))
+    return True
+
+
+def execute(args):
     from foundry.context import resolve_context
 
     context = resolve_context(Path(args.var), session_id=args.session or None, task_id=args.task or None)
     if context.task is None:
         raise FoundryError("detail tables belong to a task")
-    store = BillingDetailStore(context.task, actor=getattr(args, "actor", "") or None)
+    store = BillingDetailStore(context.task, actor=getattr(args, "actor", "") or None, session_id=context.session_id)
     if args.cmd == "detail-add":
         if context.session_id:
             raise FoundryError("detail tables are added from the window, not from a session")
@@ -939,8 +1066,7 @@ def dispatch(args) -> bool:
                   else export(drill, spec.get("figure"), spec.get("path"), spec.get("destination")))
     else:
         result = store.read_run(args.run)
-    print(json.dumps(result, ensure_ascii=False))
-    return True
+    return result
 
 
 def _object(text: str, label: str) -> dict:

@@ -2,7 +2,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Answer, Bridge, PreviewSpec, TaskDetail, TaskRow } from '../src/bridge.js';
-import { App } from '../src/App.js';
+import { TaskWorkspace as App } from '../src/TaskWorkspace.js';
 
 // Keep task selection, history, document reading and the data strip real.
 vi.mock('../src/views/Analysis.js', () => ({ Analysis: () => null }));
@@ -46,7 +46,6 @@ function mount(overrides: Partial<Bridge> = {}) {
     gallery: vi.fn(async () => ok([])),
     harnessStatus: vi.fn(async () => ok({ wiring: { state: 'ready' as const }, consequence: null, origin: 'http://localhost:1' })),
     harnessOpen: vi.fn<NonNullable<Bridge['harnessOpen']>>(async (_intent, id) => ok({ sessionId: `session-${id}`, preset: 'analysis' })),
-    paneVisible: vi.fn(async (value: string) => ok({ screen: value })),
     deliverableOpen: vi.fn(async () => ok({ opened: 'archived.xlsx' })),
     ...overrides,
   } satisfies Partial<Bridge>;
@@ -55,7 +54,7 @@ function mount(overrides: Partial<Bridge> = {}) {
   return api;
 }
 /** The task list's footer: places to go, apart from the 这个任务 menu. */
-async function openTool(name: '任务记录与旧版流程' | '数据台') {
+async function openTool(name: '任务记录与旧版流程') {
   const tools = screen.queryByRole('navigation', { name: '更多工具' });
   if (!tools || tools.closest('[hidden]')) fireEvent.click(await screen.findByRole('button', { name: '展开任务列表' }));
   fireEvent.click(within(await screen.findByRole('navigation', { name: '更多工具' })).getByRole('button', { name }));
@@ -81,28 +80,20 @@ afterEach(() => {
 });
 
 describe('task history response ownership', () => {
-  it('ignores old A task responses in both the history and current data strip after selecting B', async () => {
-    const currentA = deferred<Answer<TaskDetail>>();
+  it('ignores old A task responses in the current history after selecting B', async () => {
     const historyA = deferred<Answer<TaskDetail>>();
-    let readsA = 0;
     const taskRead = vi.fn<Bridge['task']>((id) => id === a.id
-      ? (++readsA === 1 ? currentA.promise : historyA.promise)
+      ? historyA.promise
       : Promise.resolve(ok(detail(b))));
     mount({ task: taskRead });
     await openInitialHistory();
-    await waitFor(() => expect(readsA).toBe(2));
+    await waitFor(() => expect(taskRead).toHaveBeenCalledWith(a.id));
     await openBHistory();
 
     await act(async () => historyA.resolve(ok(detail(a))));
     expect(screen.getByRole('heading', { name: b.title })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: a.title })).toBeNull();
 
-    fireEvent.click(screen.getByRole('button', { name: '工作区' }));
-    await openTool('数据台');
-    expect(await screen.findByText('bbbbbb · locked')).toBeTruthy();
-    await act(async () => currentA.resolve(ok(detail(a))));
-    expect(screen.getByText('bbbbbb · locked')).toBeTruthy();
-    expect(screen.queryByText('aaaaaa · locked')).toBeNull();
   });
 
   it('keeps B history mounted when the export started on A finishes', async () => {
@@ -122,10 +113,6 @@ describe('task history response ownership', () => {
     expect(screen.getByRole('button', { name: '导出 Excel' })).toBeTruthy();
     // An obsolete refresh must be rejected before it clears B or starts an A read.
     expect(api.task).toHaveBeenCalledTimes(readsBeforeCompletion);
-
-    fireEvent.click(screen.getByRole('button', { name: '工作区' }));
-    await openTool('数据台');
-    expect(screen.getByText('bbbbbb · locked')).toBeTruthy();
   });
 
 
@@ -141,7 +128,7 @@ describe('task history response ownership', () => {
       ? latePreview.promise
       : Promise.resolve(ok({ task: b.id, sha256: '2'.repeat(64), page })));
     const previewClose = vi.fn<NonNullable<Bridge['previewClose']>>(async () => ok({ stopped: true }));
-    const api = mount({ task: taskRead, previewOpen, previewClose });
+    mount({ task: taskRead, previewOpen, previewClose });
     await openInitialHistory();
     fireEvent.click(await screen.findByRole('button', { name: '预览第 1 版交付物' }));
     await waitFor(() => expect(previewOpen).toHaveBeenCalledWith(a.id, '1'.repeat(64), '.xlsx'));
@@ -152,7 +139,6 @@ describe('task history response ownership', () => {
     expect(screen.queryByText('表格预览')).toBeNull();
     expect(screen.getByRole('heading', { name: b.title })).toBeTruthy();
     expect(previewClose).toHaveBeenCalledTimes(1);
-    expect(vi.mocked(api.paneVisible!).mock.calls.map(([value]) => value)).not.toContain('preview');
   });
 
   it('can open a later preview after an earlier preview request rejects', async () => {
@@ -164,7 +150,7 @@ describe('task history response ownership', () => {
     const previewOpen = vi.fn<NonNullable<Bridge['previewOpen']>>((id) => id === a.id
       ? Promise.reject(new Error('preview read failed'))
       : Promise.resolve(ok({ task: b.id, sha256: '2'.repeat(64), page })));
-    const api = mount({ task: taskRead, previewOpen });
+    mount({ task: taskRead, previewOpen });
     await openInitialHistory();
     fireEvent.click(await screen.findByRole('button', { name: '预览第 1 版交付物' }));
     expect(await screen.findAllByText('preview read failed')).not.toHaveLength(0);
@@ -181,7 +167,6 @@ describe('task history response ownership', () => {
     expect(screen.getByText('20.00')).toBeTruthy();
     expect(screen.queryAllByText('preview read failed')).toHaveLength(0);
     expect(previewOpen).toHaveBeenCalledWith(b.id, '2'.repeat(64), '.xlsx');
-    expect(vi.mocked(api.paneVisible!).mock.calls.map(([value]) => value)).not.toContain('preview');
   });
 
   it('keeps B document visible when the document read started on A arrives late', async () => {

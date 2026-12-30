@@ -168,7 +168,12 @@ def test_the_next_month_route_adopts_what_the_practice_task_confirmed(tmp_path):
     matches = FinanceStore(september).structure_proposal_list({"dataset_id": dataset["id"]})["proposals"][0]["template_matches"]
     assert len(matches) == expected["matched"]
     assert sum(1 for match in matches if match["auto_apply"]) == expected["auto_apply"]
-    assert [match["sheet"] for match in matches if not match["auto_apply"]] == [expected["differs"]]
+    assert all(match["auto_apply"] for match in matches)
+    assert expected["closing_sheet"] == "05·合并资产负债表" and expected["closing_date"] == "2026-09-30"
+    table = next(t for t in AnalysisStore(september).state()["datasets"] if t["name"] == expected["closing_sheet"])
+    row = AnalysisStore(september).read_dataset(table["id"])["rows"][0]
+    assert "col_B_期末余额2026_09_30" in row
+    assert "col_B_期末余额2026_08_31" not in row
 
 
 

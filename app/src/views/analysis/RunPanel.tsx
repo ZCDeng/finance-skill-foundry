@@ -22,7 +22,8 @@ import { DisclosureSummary } from '../../components/Disclosure.js';
 import { formatPeriod } from '../../lib/period.js';
 import { decimalToFixed, groupDigits } from '../../lib/figures.js';
 
-export function RunPanel({ analysis, analyses, runs, drafts = [], datasets, superseded = [], busy, question, versionPicker, versionNote, onPick, onChat, onOpen, onSource, onSaveMethod, onDrilldown, onAdjustScope }: {
+export function RunPanel({ analysis, analyses, runs, drafts = [], datasets, superseded = [], busy, readOnly, question, versionPicker, versionNote, onPick, onChat, onOpen, onSource, onSaveMethod, onDrilldown, onAdjustScope }: {
+  readOnly?: boolean;
   analysis: AnalysisRevision; analyses: AnalysisRevision[]; runs: AnalysisRun[]; drafts?: AnalysisDraft[]; datasets: DatasetSnapshot[]; busy: boolean;
   /** Snapshots a newer file has replaced (analysis-state superseded_datasets): a result that read one says 待重算. */
   superseded?: string[];
@@ -75,7 +76,7 @@ export function RunPanel({ analysis, analyses, runs, drafts = [], datasets, supe
     {draftReference && <p className="analysis-version-note">当前结果是最新文稿引用的那次计算{showTechnical ? '；之后的探查和重试保留在「中间步骤」里' : ''}。</p>}
   </div> : null;
   const resultActions = run ? <div className="analysis-actions">
-    <Button variant={runPresentationRole(run) === 'business' ? 'default' : 'outline'} type="button" disabled={busy} onClick={() => onChat(`请把分析「${analysis.question}」的计算 ${run.id} 整理成可编辑的经营分析文稿，区分计算结果、假设与专业判断。`)}>整理成文稿</Button>
+    {!readOnly && <Button variant={runPresentationRole(run) === 'business' ? 'default' : 'outline'} type="button" disabled={busy} onClick={() => onChat(`请把分析「${analysis.question}」的计算 ${run.id} 整理成可编辑的经营分析文稿，区分计算结果、假设与专业判断。`)}>整理成文稿</Button>}
     <Button variant="outline" ref={evidenceButton} type="button" aria-expanded={evidence} aria-controls={`analysis-evidence-${analysis.task_id}`} onClick={() => setEvidence(!evidence)}>查看本次计算依据</Button>
     {onAdjustScope && run.engine === 'finance' && <Button variant="outline" type="button" disabled={busy} onClick={() => onAdjustScope(run)}>调整范围</Button>}
   </div> : null;
@@ -115,7 +116,7 @@ export function RunPanel({ analysis, analyses, runs, drafts = [], datasets, supe
         {run.outputs?.map((output) => <div key={output.path} className="analysis-actions">
         <span>{output.path}</span><Button variant="outline" type="button" disabled={busy} aria-label={`打开文件 ${output.path}`}
           onClick={() => onOpen(run, output.path)}>打开文件</Button></div>)}</details>}
-      {analysis.sql && <details className="analysis-details"><DisclosureSummary>保存这次分析方法</DisclosureSummary><form className="analysis-method-form" onSubmit={(event) => {
+      {!readOnly && analysis.sql && <details className="analysis-details"><DisclosureSummary>保存这次分析方法</DisclosureSummary><form className="analysis-method-form" onSubmit={(event) => {
         event.preventDefault(); if (methodName.trim()) onSaveMethod(analysis.id, methodName.trim());
       }}><label>方法名称<Input className="min-w-0 flex-1" value={methodName} onChange={(event) => setMethodName(event.target.value)} placeholder={analysis.question} disabled={busy}  /></label>
         <Button variant="outline" type="submit" disabled={busy || !methodName.trim()}>保存为方法</Button></form>

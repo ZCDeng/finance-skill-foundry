@@ -34,6 +34,16 @@ def generated(tmp_path_factory) -> Path:
     return out
 
 
+def test_september_uses_real_month_end_dates():
+    book = load_workbook(next(BUNDLED.glob("*2026年09月_月结*.xlsx")), read_only=True)
+    try:
+        values = [v for sheet in book for row in sheet.values for v in row if isinstance(v, str)]
+        assert "期末余额\n2026-09-30" in values
+        assert all("2026-09-31" not in v and "9月31日" not in v for v in values)
+    finally:
+        book.close()
+
+
 def test_demo_pack_plants_the_documented_differences(generated: Path, tmp_path: Path) -> None:
     out = generated
     names = sorted(path.name for path in out.iterdir())

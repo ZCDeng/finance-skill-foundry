@@ -9,6 +9,7 @@ account item, or its run_metric result set; and, outside revenue/profit/cost/exp
 bridge, by the finance engine's own output of that amount or a server-side structured_aggregate of it.
 Every tightening has its opposite here, and every piece of guidance is followed literally once.
 """
+from record_helpers import damage_record
 import json
 from pathlib import Path
 from types import SimpleNamespace
@@ -1341,7 +1342,6 @@ def _as_saved_before_policy_5(analysis, draft):
     """Rewrite the stored draft as one saved before this PR: its check answered the item from a script-built
     bridge, and it carries no record of the policy it was checked under."""
     from foundry.analysis import _hash
-    from foundry.fsutil import write_json_atomic
 
     path = analysis._object_path('drafts', draft['id'])
     stored = {key: value for key, value in json.loads(path.read_text()).items()
@@ -1353,7 +1353,7 @@ def _as_saved_before_policy_5(analysis, draft):
     old = {**check, 'status': 'pass', 'issues': [], 'requirements': requirements,
            'checks': {'numbers': {'status': 'pass'}, 'coverage': {'status': 'pass'}, 'provenance': {'status': 'pass'}}}
     record = {**stored, 'explanation_check': old, 'quality': old}
-    write_json_atomic(path, {**record, '_integrity_hash': _hash(record)})
+    damage_record(path, {**record, '_integrity_hash': _hash(record)})
     return record
 
 
@@ -1386,7 +1386,6 @@ def test_replaying_a_draft_checked_under_an_older_policy_rechecks_it(analysis, t
 def test_a_runtime_retry_of_a_draft_checked_under_an_older_policy_rechecks_it(analysis, tmp_path):
     from foundry.analysis import _hash
     from foundry.finance_completion_operations import CompletionOperationStore
-    from foundry.fsutil import write_json_atomic
 
     service = FinanceStore(analysis.task)
     service.session_id = 'session-a'
@@ -1402,7 +1401,7 @@ def test_a_runtime_retry_of_a_draft_checked_under_an_older_policy_rechecks_it(an
         attempt.pop('draft_id', None)
         attempt.pop('completion_id', None)
     raw['_integrity_hash'] = _hash(raw)
-    write_json_atomic(path, raw)
+    damage_record(path, raw)
 
     again = service.save_completion_draft(operation['id'], 'call-1', request)
 
@@ -1661,7 +1660,6 @@ def test_a_draft_that_policy_5_completed_on_an_ungated_name_is_checked_again(ana
     """Under completion policy 5 a script value answered NetProfit and the draft completed. The inverted
     gate changes that verdict, so a resend must not replay the policy-5 draft."""
     from foundry.analysis import _hash
-    from foundry.fsutil import write_json_atomic
 
     case = _label_case(analysis, tmp_path, 'NetProfit')
     service = FinanceStore(analysis.task)
@@ -1674,7 +1672,7 @@ def test_a_draft_that_policy_5_completed_on_an_ungated_name_is_checked_again(ana
         **check['requirements'], 'coverage': {'status': 'pass'}, 'original_requirements_completed': True,
         'items': [{**item, 'status': 'answered'} for item in check['requirements']['items']]}}
     record = {**stored, 'check_policy_version': 5, 'explanation_check': old, 'quality': old}
-    write_json_atomic(path, {**record, '_integrity_hash': _hash(record)})
+    damage_record(path, {**record, '_integrity_hash': _hash(record)})
 
     again = service.save_explanation_draft(request)
 
@@ -2008,7 +2006,6 @@ def test_a_draft_that_policy_6_completed_on_a_price_volume_name_is_checked_again
     """Under completion policy 6 a script value answered price_volume and the draft completed. The narrowed
     quantity exemption changes that verdict, so a resend must not replay the policy-6 draft."""
     from foundry.analysis import _hash
-    from foundry.fsutil import write_json_atomic
 
     case = _label_case(analysis, tmp_path, 'price_volume')
     service = FinanceStore(analysis.task)
@@ -2021,7 +2018,7 @@ def test_a_draft_that_policy_6_completed_on_a_price_volume_name_is_checked_again
         **check['requirements'], 'coverage': {'status': 'pass'}, 'original_requirements_completed': True,
         'items': [{**item, 'status': 'answered'} for item in check['requirements']['items']]}}
     record = {**stored, 'check_policy_version': 6, 'explanation_check': old, 'quality': old}
-    write_json_atomic(path, {**record, '_integrity_hash': _hash(record)})
+    damage_record(path, {**record, '_integrity_hash': _hash(record)})
 
     again = service.save_explanation_draft(request)
 
@@ -2580,7 +2577,6 @@ def test_a_draft_that_policy_7_left_pending_on_a_two_input_finance_run_is_checke
     draft stayed pending. The rule changed, so a resend must not replay that verdict."""
     from foundry.analysis import _hash
     from foundry.finance_completion import COMPLETION_POLICY_VERSION
-    from foundry.fsutil import write_json_atomic
 
     case = _scenario_case(tmp_path, 'cash_13_weeks', ('receipts', 'payments'))
     facts = case.service.prepare_explanation({'run_ids': [case.run['id']]})['facts']
@@ -2595,7 +2591,7 @@ def test_a_draft_that_policy_7_left_pending_on_a_two_input_finance_run_is_checke
         **check['requirements'], 'coverage': {'status': 'needs_attention'}, 'original_requirements_completed': False,
         'items': [{**item, 'status': 'pending', 'locations': []} for item in check['requirements']['items']]}}
     record = {**stored, 'check_policy_version': 7, 'explanation_check': old, 'quality': old}
-    write_json_atomic(path, {**record, '_integrity_hash': _hash(record)})
+    damage_record(path, {**record, '_integrity_hash': _hash(record)})
 
     again = case.service.save_explanation_draft(request)
 
@@ -3096,7 +3092,6 @@ def test_a_draft_policy_9_completed_with_a_second_unbacked_value_is_checked_agai
     The rule changed, so a resend must not replay that verdict."""
     from foundry.analysis import _hash
     from foundry.finance_completion import COMPLETION_POLICY_VERSION
-    from foundry.fsutil import write_json_atomic
 
     fake = {**REVENUE_ROWS[1], 'value': '52000.0000'}
     _run, request = _second_value_request(analysis, monthly, [*REVENUE_ROWS, fake], {
@@ -3114,7 +3109,7 @@ def test_a_draft_policy_9_completed_with_a_second_unbacked_value_is_checked_agai
         **check['requirements'], 'coverage': {'status': 'pass'}, 'original_requirements_completed': True,
         'items': [{**item, 'status': 'answered'} for item in check['requirements']['items']]}}
     record = {**stored, 'check_policy_version': 9, 'explanation_check': old, 'quality': old}
-    write_json_atomic(path, {**record, '_integrity_hash': _hash(record)})
+    damage_record(path, {**record, '_integrity_hash': _hash(record)})
 
     again = service.save_explanation_draft(draft_request)
 
@@ -3772,7 +3767,6 @@ def test_a_draft_policy_10_completed_on_a_revenue_account_total_is_checked_again
     must not replay that verdict."""
     from foundry.analysis import _hash
     from foundry.finance_completion import COMPLETION_POLICY_VERSION
-    from foundry.fsutil import write_json_atomic
 
     case = _pnl_account_case(tmp_path, 'revenue')
     run, claim = _account_total_claim(case.service, case.context, 'revenue')
@@ -3787,7 +3781,7 @@ def test_a_draft_policy_10_completed_on_a_revenue_account_total_is_checked_again
         **check['requirements'], 'coverage': {'status': 'pass'}, 'original_requirements_completed': True,
         'items': [{**item, 'status': 'answered'} for item in check['requirements']['items']]}}
     record = {**stored, 'check_policy_version': 10, 'explanation_check': old, 'quality': old}
-    write_json_atomic(path, {**record, '_integrity_hash': _hash(record)})
+    damage_record(path, {**record, '_integrity_hash': _hash(record)})
 
     again = case.service.save_explanation_draft(request)
 
@@ -4021,7 +4015,6 @@ def test_a_draft_policy_11_completed_over_a_dropped_level_is_checked_again(tmp_p
     """Policy 11 completed the original requirement over a dropped legacy level; a resend must not replay it."""
     from foundry.analysis import _hash
     from foundry.finance_completion import COMPLETION_POLICY_VERSION
-    from foundry.fsutil import write_json_atomic
 
     analysis, datasets, _legacy = _legacy_revenue(tmp_path)
     service = FinanceStore(analysis.task)
@@ -4034,7 +4027,7 @@ def test_a_draft_policy_11_completed_over_a_dropped_level_is_checked_again(tmp_p
     check = stored['explanation_check']
     old = {**check, 'requirements': {**check['requirements'], 'original_requirements_completed': True}}
     record = {**stored, 'check_policy_version': 11, 'explanation_check': old, 'quality': old}
-    write_json_atomic(path, {**record, '_integrity_hash': _hash(record)})
+    damage_record(path, {**record, '_integrity_hash': _hash(record)})
 
     again = service.save_explanation_draft(request)
 

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from foundry.errors import FoundryError
-from foundry.task import Task, TaskStore, resolve_task
+from foundry.task import TASK_ID_RE, Task, TaskStore, resolve_task
 from foundry.window import Window, WindowStore
 
 
@@ -42,11 +42,24 @@ def resolve_context(
     if session_id and not (root / "tasks").is_dir():
         raise FoundryError(f"unknown session {session_id}; run record-session before calling tools")
     tasks = TaskStore(root)
-    task = resolve_task(tasks, explicit=task_id, session_id=session_id)
     row = None
+    if session_id and tasks.db:
+        binding = tasks.db.bound_session(session_id)
+        if not binding:
+            raise FoundryError(f"unknown session {session_id}; run record-session before calling tools")
+        owner, row = binding
+        if (not TASK_ID_RE.fullmatch(owner) or row.get("task_id") != owner
+                or row.get("session_id") != session_id):
+            raise FoundryError("session registration does not match its task")
+        if task_id and task_id != owner:
+            raise FoundryError(f"session {session_id} already belongs to task {owner}, not {task_id}")
+        task = Task(tasks, owner)
+    else:
+        task = resolve_task(tasks, explicit=task_id, session_id=session_id)
     if session_id:
         assert task is not None
-        row = next(item for item in task.sessions() if item["session_id"] == session_id)
+        if row is None:
+            row = next(item for item in task.sessions() if item["session_id"] == session_id)
         window_id = window_id or row.get("window_id")
     store = WindowStore(root)
     window = store.get(window_id) if window_id else None

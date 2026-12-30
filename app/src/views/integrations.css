@@ -1,0 +1,28 @@
+@layer layout {
+  .wa-shell .wa-integrations {
+    overflow-wrap: anywhere;
+  }
+  .wa-shell .wa-integrations .wa-form > button {
+    align-self: end;
+    justify-content: center;
+    text-align: center;
+  }
+  .wa-shell .wa-integrations .wa-primary {
+    color: var(--fnd-on-accent);
+  }
+  .wa-shell .wa-integrations .wa-subscriptions {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr));
+    gap: 12px 16px;
+  }
+  .wa-shell .wa-integrations .wa-subscriptions > :last-child,
+  .wa-shell .wa-integrations .wa-subscriptions > label:last-of-type {
+    grid-column: 1 / -1;
+  }
+  .wa-shell .wa-integrations .wa-subscriptions label {
+    display: flex;
+    align-items: center;
+    min-height: 32px;
+    gap: 8px;
+  }
+}

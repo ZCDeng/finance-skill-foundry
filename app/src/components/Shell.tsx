@@ -2,7 +2,7 @@ import type { ReactNode } from 'react';
 import './components.css';
 import { APP_NAME, FoundrySidebar } from './FoundrySidebar.js';
 
-export type Screen = 'overview' | 'analysis' | 'workbench' | 'formulator' | 'tasks' | 'deliverables' | 'settings';
+export type Screen = 'overview' | 'analysis' | 'workbench' | 'tasks' | 'deliverables' | 'settings';
 
 export interface ShellProps {
   screen: Screen;
@@ -34,9 +34,8 @@ export function Shell({
   overview = true,
   children,
 }: ShellProps) {
-  const embedded = screen === 'formulator';
   return (
-    <div className="fnd-shell" data-screen={screen} data-embedded={embedded ? 'yes' : 'no'}>
+    <div className="fnd-shell" data-screen={screen}>
       <div className="fnd-sidebar-rail">
         <FoundrySidebar
           screen={screen}

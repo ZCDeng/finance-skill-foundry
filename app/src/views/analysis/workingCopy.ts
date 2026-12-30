@@ -16,3 +16,40 @@ export function writeCopy(key: string, value: unknown): boolean {
 export function removeCopy(key: string): void {
   try { sessionStorage.removeItem(PREFIX + key); } catch { /* The in-memory copy remains usable. */ }
 }
+
+import type { ChapterBlock } from './ReportEditor.js';
+import { request } from '../../web/api.js';
+import { webSession } from '../../lib/webBridge.js';
+
+export type ChapterLease = { token: string; version: number; content: ChapterBlock[]; expires: number };
+
+/** A chapter has one ordered stream of saves. A late response cannot overwrite newer typing. */
+export class ChapterWriter {
+  private pending?: ChapterBlock[];
+  private flight?: Promise<void>;
+  private version: number;
+  constructor(private url: string, private hash: string, private lease: ChapterLease) {
+    this.version = lease.version;
+  }
+  change(content: ChapterBlock[]) { this.pending = content; }
+  async renew(release = false) {
+    return request<ChapterLease>(this.url + '/lease', await webSession(), {
+      content_hash: this.hash, token: this.lease.token, release,
+    });
+  }
+  async flush(): Promise<void> {
+    if (this.flight) return this.flight;
+    this.flight = this.write();
+    try { await this.flight; } finally { this.flight = undefined; }
+  }
+  private async write() {
+    while (this.pending) {
+      const content = this.pending;
+      const saved = await request<{ version: number }>(this.url, await webSession(), {
+        token: this.lease.token, version: this.version, content_hash: this.hash, content,
+      });
+      this.version = saved.version;
+      if (this.pending === content) this.pending = undefined;
+    }
+  }
+}

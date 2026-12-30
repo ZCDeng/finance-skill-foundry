@@ -384,14 +384,17 @@ def test_mcp_background_tools_accept_matching_granted_scope_without_context_id(t
     client = McpClient(grant["env"])
     try:
         _handshake(client)
+        denied = client.request(3, "tools/call", {"name":"finance_background_save",
+            "arguments":{"text":"不可代经理签署", "basis":"professional_judgment", "scope":scope}})
+        assert denied["result"]["isError"] is True
         saved = client.request(
             4,
             "tools/call",
             {
                 "name": "finance_background_save",
                 "arguments": {
-                    "text": "华东客户结构变化由经理确认。",
-                    "basis": "professional_judgment",
+                    "text": "假设华东客户结构发生变化。",
+                    "basis": "user_assumption",
                     "scope": scope,
                     "effective_from": "2026-08",
                 },

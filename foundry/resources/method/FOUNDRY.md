@@ -43,6 +43,8 @@ For high-frequency analysis, prefer the finance tools when their contract matche
 
 Before drafting, call `prepare_explanation` with the successful `run_ids` that answer the registered requirements. This returns stable facts bound to the run output and source scope, including exact values, display values, units, semantics, evidence groups, and automatic supporting tables. Ordinary SQL results are supported. Choose relevant material facts; do not mechanically narrate every table cell. Inspect the referenced source cells through `drilldown_fact` where source tracing is available.
 
+Before saving, compare the current request to the actual `drilldown_fact` results. Match run, period, organization, row and column. A successful call on a component leaves a requested total unchecked. Check the returned provenance, nonempty rows and remaining pages. Recheck replaced runs.
+
 Use `save_explanation_draft` with `fact_ids` and `{{fact:FACT_ID}}` placeholders for amounts in `body`; the service renders display values and binds exact calculation claims automatically. Existing manual claims with real `run_id`, `row`, `column`, and `value` remain valid. Keep exact arithmetic separate from rounded display. For ratios, declare numerator and denominator accounts and their signs. For period comparisons, bind both periods explicitly even when both sides use the actual scenario. Distinguish `amount_change` from `profit_impact`: higher costs reduce profit. Never replace missing comparison data with zero without an explicit, disclosed policy.
 
 Use `finance_background_list` to reuse applicable business context within the authorized task, ledger, organization, and effective period. Save manager-provided context with `finance_background_save` and its explicit scope and effective dates. Classify manager assumptions and judgment as `user_assumption` or `professional_judgment`; source facts need an authorized dataset and a matching passage. External references require source and retrieval date. Expired context and context from another ledger are not evidence for the current explanation. An arithmetic contribution is not evidence of an operational cause.
@@ -98,3 +100,5 @@ The four close methods carry the workflow. The four packs only route a question 
 | `close` | Pack: route period close onto the four methods; management P&L, tie-outs, and journal drafts, not a live ledger close |
 | `bva` | Pack: route budget variance onto `variance-analysis` and `explain_variance` |
 | `cash` | Pack: route receivables aging and 13-week cash onto `finance_scenario_save` / `finance_scenario_run`; no payment tool |
+
+期间结果按工作空间和版本保存。财务分析先行，经营分析在财务经理确认财务基数后运行。遇到 FINANCE_BASIS_UNCONFIRMED，先用 finance_basis_propose 引用成功的财务分析结果行列，并请经理确认。助手无权确认。

@@ -10,6 +10,7 @@ snapshots.
 from __future__ import annotations
 
 import shutil
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol
@@ -164,6 +165,7 @@ class SourceRefreshService:
         self.task = task
         self.allowed = None if allowed is None else set(allowed)
         self.store = AnalysisStore(task)
+        self._writing = None
         self.root = self.store._inside(self.store.root / "source_batches")
         self.checkpoint_root = self.store._inside(self.store.root / "source_checkpoints")
 
@@ -303,12 +305,28 @@ class SourceRefreshService:
         return self.allowed is None or row.get("dataset_id") in self.allowed
 
     def batches(self) -> list[dict[str, Any]]:
-        return sorted(
-            [self.store._read(path) for path in self.root.glob("*.json")]
-            if self.root.exists()
-            else [],
-            key=lambda row: (row.get("seq", 0), row["created_at"], row["id"]),
-        )
+        return self.store._list("source_batches")
+
+    @contextmanager
+    def _publication(self):
+        # Stage the dataset and publication record under one lock. Other SQL
+        # readers see either the previous pair or the committed new pair.
+        repo = self.task.store.db
+        with exclusive(self.task.lock_path, timeout=10):
+            with repo.transaction() if repo else nullcontext() as connection:
+                self._writing = connection
+                try:
+                    yield
+                finally:
+                    self._writing = None
+
+    def _persist(self, path, record):
+        if self.task.store.db:
+            self.task.store.db.save_analysis(self.task.id, path.relative_to(self.store.root), record, db=self._writing)
+        else:
+            record["seq"] = self.store._next_seq()
+            record["_integrity_hash"] = _hash(record)
+        write_json_atomic(path, record)
 
     def batches_in_view(self) -> list[dict[str, Any]]:
         """Every batch as a reader whose snapshot ceiling is ``allowed`` reads it; the manager (None) reads them as
@@ -512,10 +530,8 @@ class SourceRefreshService:
                 description["capabilities"], scope_record
             ),
         )
-        with exclusive(self.task.lock_path, timeout=10):
-            record["seq"] = self.store._next_seq()
-            record["_integrity_hash"] = _hash(record)
-            write_json_atomic(self._batch_path(record["id"]), record)
+        with self._publication():
+            self._write_batch_record(record)
         return record
 
     def _publish_rows(
@@ -535,7 +551,7 @@ class SourceRefreshService:
     ) -> dict[str, Any]:
         _reject_secrets(rows)
         _reject_secrets(checkpoint or {})
-        with exclusive(self.task.lock_path, timeout=10):
+        with self._publication():
             source_identity = _scope_identity(scope_record)
             prior = self._latest_published_for_identity(source_identity)
             batch_input = (
@@ -671,9 +687,7 @@ class SourceRefreshService:
         return record
 
     def _write_batch_record(self, record: dict[str, Any]) -> None:
-        record["seq"] = self.store._next_seq()
-        record["_integrity_hash"] = _hash(record)
-        write_json_atomic(self._batch_path(record["id"]), record)
+        self._persist(self._batch_path(record["id"]), record)
 
     def _write_dataset_snapshot(
         self,
@@ -736,9 +750,7 @@ class SourceRefreshService:
         folder.mkdir(parents=True, exist_ok=False)
         (folder / record["source_file"]).write_bytes(encoded_source)
         (folder / "data.json").write_bytes(encoded_data)
-        record["seq"] = self.store._next_seq()
-        record["_integrity_hash"] = _hash(record)
-        write_json_atomic(folder / "meta.json", record)
+        self._persist(folder / "meta.json", record)
         return record
 
     def _batch_path(self, batch_id: str) -> Path:

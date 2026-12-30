@@ -1,0 +1,28 @@
+{
+  "reference_created": false,
+  "reference_seconds": 0.128,
+  "controls": 83,
+  "pass": 79,
+  "break": 4,
+  "datasets": 42,
+  "drafts": 1,
+  "pages": 2,
+  "pdf_bytes": 569009,
+  "synthetic": true,
+  "roles": {
+    "analyst": 1280,
+    "manager": 1440,
+    "viewer": 390,
+    "admin": 1280
+  },
+  "downloads": {
+    "FA-Foundry-templates.zip": {
+      "sha256": "3df94ff6a38cb019f9682fa1fa685e4f1f5b690fbf3a57ca4e12f6bd4de2cb1d",
+      "bytes": 62003
+    },
+    "FA-Foundry-Team.pdf": {
+      "sha256": "22ebe9bd65dac4f07f16e566080d3d96f03f6dc8b919256c80be7c51248108ea",
+      "bytes": 569009
+    }
+  }
+}

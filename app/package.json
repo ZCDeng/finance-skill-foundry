@@ -3,26 +3,15 @@
   "productName": "FA Foundry",
   "version": "0.15.0-beta.1",
   "private": true,
-  "description": "Desktop surface for the finance skill foundry: tasks, their inputs, and every version of what they produced",
-  "main": "dist-electron/main.js",
+  "description": "Web workspace for financial analysis, reporting and review",
   "type": "commonjs",
   "scripts": {
-    "dev": "concurrently -k \"npm run dev:vite\" \"npm run dev:electron\"",
+    "dev": "vite",
     "dev:vite": "vite",
-    "dev:electron": "tsc -p tsconfig.electron.json && electron .",
-    "build": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.electron.json && vite build",
+    "build": "tsc -p tsconfig.json --noEmit && vite build",
     "test": "vitest run",
     "test:watch": "vitest",
-    "clean:electron": "rm -rf dist-electron dist-vite",
-    "package": "npm run foundry:check && npm run formulator:check && npm run formulator:gate && npm run clean:electron && npm run build && electron-builder --mac --dir --arm64",
-    "package:signed": "npm run foundry:check && npm run formulator:check && npm run formulator:gate && npm run clean:electron && npm run build && electron-builder --mac --dir --arm64 -c.mac.identity=\"$CSC_NAME\" -c.mac.hardenedRuntime=true -c.mac.gatekeeperAssess=false -c.mac.entitlements=signing/entitlements.mac.plist -c.mac.entitlementsInherit=signing/entitlements.mac.plist -c.mac.sign=signing/sign-macho-only.cjs",
-    "notarize": "sh scripts/notarize-app.sh",
-    "dist": "npm run foundry:check && npm run formulator:check && npm run formulator:gate && npm run clean:electron && npm run build && electron-builder --mac --arm64",
-    "foundry": "node scripts/build-foundry.mjs",
-    "foundry:check": "node scripts/build-foundry.mjs --check",
-    "formulator": "node scripts/build-formulator.mjs",
-    "formulator:check": "node scripts/build-formulator.mjs --check",
-    "formulator:gate": "node scripts/gate-formulator.mjs"
+    "test:browser": "python3 tests/check_web_bridge.py"
   },
   "devDependencies": {
     "@internationalized/date": "^3.12.4",
@@ -37,9 +26,6 @@
     "@vitest/coverage-v8": "4.1.10",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
-    "concurrently": "9.1.2",
-    "electron": "43.4.0",
-    "electron-builder": "26.15.3",
     "jsdom": "27.0.0",
     "motion": "^15.0.3",
     "react": "19.2.8",
@@ -52,16 +38,17 @@
     "vitest": "4.1.10"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "1.30.0",
     "@tiptap/extension-image": "3.31.3",
     "@tiptap/extension-table": "3.31.3",
     "@tiptap/extension-text-align": "3.31.3",
     "@tiptap/pm": "3.31.3",
     "@tiptap/react": "3.31.3",
     "@tiptap/starter-kit": "3.31.3",
-    "docx": "9.7.1",
+    "@univerjs/core": "1.7.0",
+    "@univerjs/preset-sheets-core": "1.7.0",
+    "@univerjs/presets": "1.7.0",
+    "@univerjs/sheets": "1.7.0",
     "linkedom": "0.18.13",
-    "mammoth": "1.12.2",
     "pdfjs-dist": "6.3.289"
   }
 }

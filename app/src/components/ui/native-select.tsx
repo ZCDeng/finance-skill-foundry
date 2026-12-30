@@ -5,7 +5,7 @@ import { cx } from '@/utils/cx.js';
 import '../components.css';
 
 /*
- * Native <select> whose platform menu paints above Electron WebContentsView panes,
+ * Native <select>
  * styled with BoardUI field tokens and Remix Icon chevron.
  */
 function NativeSelect({

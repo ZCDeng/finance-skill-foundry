@@ -51,13 +51,7 @@ describe('FoundryCommandPalette', () => {
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 
-  it('filters commands by Chinese text and notifies Electron native-cover while open', () => {
-    const coverEvents: boolean[] = [];
-    const listener = (event: Event) => {
-      coverEvents.push(Boolean((event as CustomEvent<{ open: boolean }>).detail?.open));
-    };
-    window.addEventListener('foundry:workspace-native-cover', listener);
-
+  it('filters commands by Chinese text', () => {
     const onOpenStep = vi.fn();
     const { rerender } = render(
       <FoundryCommandPalette
@@ -75,7 +69,6 @@ describe('FoundryCommandPalette', () => {
       />,
     );
 
-    expect(coverEvents).toEqual([true]);
 
     const input = screen.getByPlaceholderText('搜索页面、财务任务、分析步骤或快捷动作…');
     fireEvent.change(input, { target: { value: '经营分析' } });
@@ -100,7 +93,5 @@ describe('FoundryCommandPalette', () => {
         onOpenStep={onOpenStep}
       />,
     );
-    expect(coverEvents).toEqual([true, false]);
-    window.removeEventListener('foundry:workspace-native-cover', listener);
   });
 });

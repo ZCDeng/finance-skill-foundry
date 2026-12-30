@@ -1,5 +1,6 @@
 import hashlib
 import json
+from record_helpers import damage_record
 from types import SimpleNamespace
 
 import pytest
@@ -226,9 +227,9 @@ def test_unreadable_applied_dependency_fails_closed_without_staling_book_values(
     run = native(case, adjustment)
     path = case.store._path("adjustments", adjustment["id"])
     if damage == "missing":
-        path.unlink()
+        damage_record(path)
     else:
-        path.write_text('{}')
+        damage_record(path, {})
     assert UNAVAILABLE in eligibility(case, run)["reason_codes"]
     assert eligibility(case, run, "profit")["counts_as_amount_evidence"]
 
@@ -242,9 +243,9 @@ def test_unreadable_relevant_descendant_chain_fails_closed(case, damage):
     if damage == "approved_record":
         record = json.loads(path.read_text())
         record["label"] = "damaged approval"
-        path.write_text(json.dumps(record))
+        damage_record(path, record)
     else:
-        path.unlink()
+        damage_record(path)
     assert UNAVAILABLE in eligibility(case, run)["reason_codes"]
 
 
@@ -255,7 +256,7 @@ def test_unrelated_damaged_record_is_not_a_global_invalidator(case):
     path = case.store._path("adjustments", other["id"])
     record = json.loads(path.read_text())
     record["label"] = "damaged unrelated approval"
-    path.write_text(json.dumps(record))
+    damage_record(path, record)
     assert eligibility(case, run)["counts_as_amount_evidence"]
 
 

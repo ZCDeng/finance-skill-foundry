@@ -54,6 +54,9 @@ function mount({ details, caliber, runs = [] as CollectionRun[], extra = {} as P
       details, caliber,
       runs: runs.map((row) => ({ id: row.id, created_at: row.created_at, as_of: row.params.as_of, group_by: row.params.group_by, caliber: row.caliber, inputs: {}, figures: {} })),
     }
+      : command === 'collection-group' ? {figures:{receivable:'1000.00',collected:'550.00',
+        arrears_opening:'0.00',arrears_collected:'0.00',collection_rate_current:'0.5500',
+        arrears_recovery_rate:null,collection_rate_total:'0.5500'}}
       : command === 'collection-run-read' ? runs.find((row) => row.id === spec?.run)
       : command === 'collection-run' ? (runs.push(run('9', 'confirmed')), runs.at(-1))
       : {};
@@ -92,6 +95,27 @@ it('lets the manager confirm the columns the system recognised, and asks for the
   expect(await screen.findByText('已确认「海口 receivable」的列。')).toBeTruthy();
 });
 
+it('keeps a column edit across identical refreshes and adopts changed server mappings', async () => {
+  const details = [table('receivable', '1', false)];
+  const calls = mount({ details, caliber: { defaults, confirmed: null, proposed: null, effective: defaults, versions: [] } });
+  const panel = (refreshKey: number) => <BillingPanel taskId="t" period="2026-08" refreshKey={refreshKey} />;
+  const { rerender } = render(panel(0));
+  const label = '海口 receivable 账期';
+  fireEvent.change(await screen.findByLabelText(label), { target: { value: '' } });
+  const count = calls.mock.calls.length;
+  details[0] = table('receivable', '1', false);
+  rerender(panel(1));
+  await waitFor(() => expect(calls.mock.calls.length).toBeGreaterThan(count));
+  expect(screen.getByText('还缺：账期。')).toBeTruthy();
+  const replacement = table('receivable', '1', false);
+  replacement.columns.push('新账期');
+  replacement.proposal!.mapping.period = '新账期';
+  details[0] = replacement;
+  rerender(panel(2));
+  await waitFor(() => expect((screen.getByLabelText(label) as HTMLSelectElement).value).toBe('新账期'));
+  expect(screen.queryByText('还缺：账期。')).toBeNull();
+});
+
 it('shows the assistant’s 口径 proposal with its reason, confirmed only by the manager’s click', async () => {
   const proposed = { version: 2, params: variant, note: '客户习惯用全部实收', status: 'proposed' as const, by: 'assistant', at };
   const billingCall = mount({
@@ -104,7 +128,7 @@ it('shows the assistant’s 口径 proposal with its reason, confirmed only by t
   expect(within(note).getByText('综合收缴率 = 本年全部实收 ÷ 本年应收（预收和清欠都算进分子）')).toBeTruthy();
   expect(billingCall).not.toHaveBeenCalledWith('t', 'collection-caliber-confirm', expect.anything());
   fireEvent.click(within(note).getByRole('button', { name: '确认这个口径' }));
-  await waitFor(() => expect(billingCall).toHaveBeenCalledWith('t', 'collection-caliber-confirm', { version: 2 }));
+  await waitFor(() => expect(billingCall).toHaveBeenCalledWith('t', 'collection-caliber-confirm', { version: 2, expected_version: null }));
 });
 
 it('runs on the confirmed tables with the date and the reported rate, and shows the rates, the gap and the rows to look at', async () => {
@@ -155,7 +179,7 @@ it('puts a newer assistant proposal in front of the old confirmation, and finds 
     // The assistant proposes 账期 from another column, later than the confirmation.
     details[0] = { ...confirmed, columns: [...confirmed.columns, '所属账期'],
       proposal: { mapping: { ...confirmed.proposal!.mapping, period: '所属账期' }, by: 'assistant', at: '2026-10-09T09:00:00Z' } };
-    await vi.advanceTimersByTimeAsync(8000);
+    window.dispatchEvent(new Event('fnd:server-changed'));
     expect(await screen.findByText('助手提议了新的对应')).toBeTruthy();
     await waitFor(() => expect((screen.getByLabelText('海口 receivable 账期') as HTMLSelectElement).value).toBe('所属账期'));
     fireEvent.click(screen.getByRole('button', { name: '确认这些列' }));
@@ -303,4 +327,37 @@ it('says so when the whole no longer adds up to what the run filed', async () =>
   expect((await within(section).findByRole('alert')).textContent).toBe(
     '从明细重新加总的本年应收 1,000.00、当期已收 821.20，和这次计算记下的 1,001.00、821.20 不一致。请重新计算后再拆。');
   expect(within(section).queryByText(/等于这次计算结果的数/)).toBeNull();
+});
+
+it('keeps both pending proposals available for the manager to choose', async () => {
+  const first = { version: 2, params: variant, note: '口径甲', status: 'proposed' as const, by: 'assistant', at };
+  const second = { ...first, version: 3, note: '口径乙' };
+  const billingCall = mount({
+    details: [table('receivable','1',true), table('receipt','2',true)],
+    caliber: { defaults, confirmed: null, proposed: second, effective: defaults, versions: [first, second] },
+  });
+  render(<BillingPanel taskId="t" period="2026-08" />);
+  const proposals = await screen.findAllByRole('note', {name: '助手提议的口径'});
+  expect(proposals).toHaveLength(2);
+  fireEvent.click(within(proposals[0]).getByRole('button', { name:'确认这个口径' }));
+  await waitFor(() => expect(billingCall).toHaveBeenCalledWith('t','collection-caliber-confirm',{version:2,expected_version:null}));
+});
+
+it('combines confirmed city runs using the verified server amounts and resets when the selection changes', async () => {
+  const runs = [run('1','confirmed'),run('2','confirmed'),run('3','trial')];
+  const call = mount({details:[table('receivable','1',true),table('receipt','2',true)],
+    caliber:{defaults,confirmed:null,proposed:null,effective:defaults,versions:[]},runs});
+  render(<BillingPanel taskId="t" period="2026-08"/>);
+  await screen.findByRole('article',{name:'收缴率结果'});
+  const expand=await screen.findByText('集团收缴率汇总');
+  fireEvent.click(expand);
+  const panel=within(expand.closest('details')!);
+  const checks=panel.getAllByRole('checkbox');
+  expect(checks).toHaveLength(2);
+  checks.forEach(box=>fireEvent.click(box));
+  fireEvent.click(panel.getByRole('button',{name:'按金额汇总'}));
+  expect(await panel.findByText('55.00%')).toBeTruthy();
+  expect(call).toHaveBeenCalledWith('t','collection-group',{run_ids:[runs[0].id,runs[1].id]});
+  fireEvent.click(checks[1]);
+  expect(panel.queryByText('55.00%')).toBeNull();
 });

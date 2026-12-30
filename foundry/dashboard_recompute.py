@@ -223,7 +223,9 @@ def recipe_of(source, run: dict, *, elsewhere: bool) -> dict:
         if spec.get("adjustment_ids"):
             raise NotRerun("这次计算用了调整分录，调整属于上一版口径，换资料要你重新确认")
         if elsewhere and context.get("account_map_id"):
-            raise NotRerun("这次计算用了科目映射，映射在原任务里，带不过来")
+            from foundry.account_shelf import load
+            if not load(source.task, context["account_map_id"]):
+                raise NotRerun("原任务的科目映射尚未发布到工作空间")
         recipe = {
             "engine": "finance", "operation": revision["operation"], "spec": spec, "revision_id": revision["id"],
             "context": {key: context.get(key) for key in ("id", "name", "scopes", "policies", "account_map_id", "reporting_profile")},
@@ -366,7 +368,8 @@ def run_again(target, recipe: dict, bindings: dict[str, str], move: tuple[str, s
         saved = target.save_context({
             "name": name, "bindings": bindings, "scopes": scopes, "policies": context.get("policies") or {},
             **({"reporting_profile": context["reporting_profile"]} if context.get("reporting_profile") else {}),
-            **({} if elsewhere else {"account_map_id": context.get("account_map_id"), "parent_id": context["id"]}),
+            "account_map_id": context.get("account_map_id"),
+            **({} if elsewhere else {"parent_id": context["id"]}),
         })
         spec = dict(recipe["spec"])
         if recipe["operation"] == "scenario":
@@ -384,13 +387,14 @@ def run_again(target, recipe: dict, bindings: dict[str, str], move: tuple[str, s
         scope = {**scope, "period": move[1]}
     if recipe["engine"] in SCRIPT_ENGINES:
         return target.analysis.run_script({
+            "theme": revision.get("theme", "finance"),
             "code": revision["code"], "language": revision["engine"], "bindings": bindings, "question": revision["question"],
             "timeout_seconds": revision.get("timeout_seconds", 30), "assumptions": revision.get("assumptions", []),
             "result_file": revision.get("result_file"), "result_role": revision.get("result_role"), "scope": scope,
             "period_binding": revision.get("period_binding"),
         }, session_id=target.session_id, context_revision=target.context_revision, allowed=target.allowed), said
     spec = {key: revision.get(key) for key in (
-        "question", "engine", "sql", "aggregate_plan", "parameters", "parameter_metadata", "relationships", "metrics",
+        "question", "theme", "engine", "sql", "aggregate_plan", "parameters", "parameter_metadata", "relationships", "metrics",
         "grain", "assumptions", "missing_inputs", "conversion_rules", "result_role", "max_rows", "timeout_seconds", "period_binding")
         if revision.get(key) is not None}
     if spec.get("engine") != "structured_aggregate":

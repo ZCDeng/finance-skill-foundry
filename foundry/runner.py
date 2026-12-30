@@ -1,4 +1,4 @@
-"""Local calculation runner with a real, fail-closed macOS sandbox.
+"""Local calculation runner with fail-closed macOS and Linux sandboxes.
 
 The caller is a trusted broker: copy the selected input versions into
 ``workspace/inputs`` before calling. ``workspace/uploads`` is also readable.
@@ -20,6 +20,8 @@ import os
 from pathlib import Path
 import selectors
 import signal
+import shutil
+import tempfile
 import stat
 import subprocess
 import sys
@@ -39,9 +41,19 @@ _READY = b"\x1eFOUNDRY_RUNNER_READY\x1e\n"
 def runner_capabilities() -> dict[str, Any]:
     """Report the installed primitive; each execution verifies initialization."""
     available = sys.platform == "darwin" and SANDBOX_EXEC.is_file() and os.access(SANDBOX_EXEC, os.X_OK)
+    backend = "macos-seatbelt"
+    if sys.platform == "linux" and not getattr(sys, "frozen", False):
+        from foundry.compute import linux_sandbox
+
+        if address := os.getenv("FOUNDRY_SCRIPT_SOCKET"):
+            available = Path(address).is_socket()
+            backend = "linux-worker"
+        else:
+            available = linux_sandbox.available()
+            backend = "linux-nsjail"
     return {
         "available": available,
-        "backend": "macos-seatbelt" if available else None,
+        "backend": backend if available else None,
         "languages": ["python", "shell"] if available else [],
         "network": False,
         "child_processes": False,
@@ -84,7 +96,9 @@ def _profile(output: Path, script: Path, input_dirs: list[Path], runtime: list[P
     if context_file:
         read_files.append(context_file)
     ancestors = {parent for path in [*read_dirs, *read_files] for parent in path.parents}
-    quote = lambda path: json.dumps(str(path), ensure_ascii=False)
+    def quote(path):
+        return json.dumps(str(path), ensure_ascii=False)
+
     rules = ["(version 1)", "(deny default)", "(allow sysctl-read)"]
     rules += [f"(allow file-read-metadata (literal {quote(path)}))" for path in sorted(ancestors)]
     rules += [f"(allow file-read* (subpath {quote(path)}))" for path in read_dirs]
@@ -188,6 +202,8 @@ def run_script(
         return result
     result["code_hash"] = hashlib.sha256(code.encode()).hexdigest()
     process: subprocess.Popen[bytes] | None = None
+    linux = result["environment"]["backend"] == "linux-nsjail"
+    ramdisk = None
     try:
         workspace = Path(workspace).resolve(strict=True)
         if not workspace.is_dir():
@@ -221,6 +237,14 @@ def run_script(
         output = run_root / "output"
         output.mkdir(mode=0o700)
         result["workspace"] = str(output)
+        if result["environment"]["backend"] == "linux-worker":
+            from foundry.compute.script_worker import execute
+            try:
+                result.update(execute(os.environ["FOUNDRY_SCRIPT_SOCKET"], result, workspace, output, timeout, cancel_check, context))
+                return result
+            except (OSError, KeyError, TypeError, ValueError) as exc:
+                result.update(status="unavailable", stderr=f"脚本隔离服务不可用：{exc}")
+                return result
         executable = Path(sys.executable).resolve(strict=True)
         site_paths = sorted({str(Path(sysconfig.get_paths()[key]).resolve()) for key in ("purelib", "platlib")})
         frozen = bool(getattr(sys, "frozen", False))
@@ -240,6 +264,13 @@ def run_script(
             f"sys.path.extend({site_paths!r})\n"
             f"os.write(2, {_READY!r})\n"
         )
+        if linux:
+            from foundry.compute import linux_sandbox
+
+            filters = next((int(line.split(":")[1]) for line in Path("/proc/self/status").read_text().splitlines()
+                            if line.startswith("Seccomp_filters:")), -1)
+            bootstrap = ("import runpy\n"
+                         f"runpy.run_path('/runner_entry.py')['verify_linux']({filters})\n") + bootstrap
         if language == "python":
             bootstrap += f"exec(compile({code!r}, '<analysis-script>', 'exec'), {{'__name__': '__main__'}})\n"
         else:
@@ -269,12 +300,20 @@ def run_script(
                     "output_bytes": MAX_OUTPUT_BYTES, "output_files": MAX_OUTPUT_FILES},
         )
         interpreter_args = ["--_foundry-runner-bootstrap", str(script)] if frozen else ["-I", "-S", "-B", str(script)]
+        command = [str(SANDBOX_EXEC), "-p", profile, str(executable), *interpreter_args]
+        capture_dir = output
+        if linux:
+            ramdisk = tempfile.TemporaryDirectory(dir=linux_sandbox.OUTPUT_MOUNT)
+            capture_dir = Path(ramdisk.name)
+            command = linux_sandbox.command(executable, script, input_dirs, capture_dir, context_file, env, timeout)
+            result["environment"]["sandbox_profile_hash"] = hashlib.sha256(json.dumps(command).encode()).hexdigest()
+            result["environment"]["limits"]["address_space_bytes"] = 512 * 1024**2
         process = subprocess.Popen(
-            [str(SANDBOX_EXEC), "-p", profile, str(executable), *interpreter_args],
-            cwd=output, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+            command,
+            cwd=output, env={} if linux else env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
             stderr=subprocess.PIPE, close_fds=True, start_new_session=True,
         )
-        stdout, stderr, stop_reason = _capture(process, output, timeout, cancel_check)
+        stdout, stderr, stop_reason = _capture(process, capture_dir, timeout, cancel_check)
         ready = stderr.startswith(_READY)
         if ready:
             stderr = stderr[len(_READY):]
@@ -283,10 +322,16 @@ def run_script(
         if not ready:
             result["status"] = stop_reason or "unavailable"
             result["stderr"] = "OS-isolated runner did not initialize. " + result["stderr"]
-        files = _files(output)
+        files = _files(capture_dir)
         if len(files) > MAX_OUTPUT_FILES or sum(size for _, size in files) > MAX_OUTPUT_BYTES:
             result.update(status="output_limit", stderr=result["stderr"] + "\nOutput files exceed runner limits.")
-        elif ready:
+        elif ready and (not linux or result["status"] == "succeeded"):
+            if linux:
+                for path, _ in files:
+                    destination = output / path.relative_to(capture_dir)
+                    destination.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(path, destination)
+                files = _files(output)
             result["outputs"] = [
                 {"path": str(file.relative_to(output)), "size": size, "sha256": _hash_file(file)}
                 for file, size in sorted(files)
@@ -304,5 +349,7 @@ def run_script(
             for stream in (process.stdout, process.stderr):
                 if stream is not None:
                     stream.close()
+        if ramdisk is not None:
+            ramdisk.cleanup()
         result["duration_seconds"] = round(time.monotonic() - started, 3)
     return result

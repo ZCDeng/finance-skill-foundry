@@ -41,6 +41,10 @@ def preview_workbook_sheet(
 ) -> dict[str, Any]:
     """Render a bounded window without recalculating formulas or opening external links."""
     data = source if isinstance(source, bytes) else source.read_bytes()
+    # Large archived sheets use a row index instead of materialising both Excel workbooks.
+    if len(data) > 512 * 1024 and not prefetch:
+        from foundry.workbook_tiles import indexed_sheet
+        return indexed_sheet(data, sheet_name).page(start_row, start_col, focus_range)
     formulas = open_workbook_bytes(data)
     try:
         names = [sheet.title for sheet in formulas.worksheets]

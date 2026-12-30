@@ -1,0 +1,60 @@
+name: fa-foundry
+services:
+  render:
+    build:
+      context: ..
+      dockerfile: deploy/render.Dockerfile
+    network_mode: none
+    init: true
+    shm_size: 512mb
+    volumes:
+      - renderer:/run/foundry
+  api:
+    build:
+      context: ..
+      dockerfile: deploy/api.Dockerfile
+    init: true
+    environment:
+      FOUNDRY_RENDER_SOCKET: /run/foundry/render.sock
+      FOUNDRY_LOCAL: "0"
+      FOUNDRY_BILLING_MEMORY_MB: ${FOUNDRY_BILLING_MEMORY_MB:-}
+      FOUNDRY_BILLING_MAX_JOBS: ${FOUNDRY_BILLING_MAX_JOBS:-0}
+      FOUNDRY_BILLING_THREADS: ${FOUNDRY_BILLING_THREADS:-2}
+      FOUNDRY_BILLING_LOW_MEMORY: ${FOUNDRY_BILLING_LOW_MEMORY:-0}
+      FOUNDRY_SESSION_KEY: ${FOUNDRY_SESSION_KEY:-}
+      FOUNDRY_TRANSFER_KEY: ${FOUNDRY_TRANSFER_KEY:-}
+      FOUNDRY_OIDC_ISSUER: ${FOUNDRY_OIDC_ISSUER:-}
+      FOUNDRY_OIDC_CLIENT_ID: ${FOUNDRY_OIDC_CLIENT_ID:-}
+      FOUNDRY_OIDC_CLIENT_SECRET: ${FOUNDRY_OIDC_CLIENT_SECRET:-}
+      FOUNDRY_DATABASE_URL: ${FOUNDRY_DATABASE_URL:-}
+      FOUNDRY_REDIS_URL: ${FOUNDRY_REDIS_URL:-}
+      FOUNDRY_BLOB_URL: ${FOUNDRY_BLOB_URL:-}
+      FOUNDRY_BLOB_TOKEN: ${FOUNDRY_BLOB_TOKEN:-}
+      FOUNDRY_ALLOWED_MODEL_HOSTS: ${FOUNDRY_ALLOWED_MODEL_HOSTS:-}
+      FOUNDRY_OCR_URL: ${FOUNDRY_OCR_URL:-}
+      FOUNDRY_PUBLIC_ORIGIN: ${FOUNDRY_PUBLIC_ORIGIN:-}
+      FOUNDRY_ACCOUNTS: ${FOUNDRY_ACCOUNTS:-}
+      FOUNDRY_DELIVERY_ENABLED: ${FOUNDRY_DELIVERY_ENABLED:-0}
+      FOUNDRY_PUBLIC_URL: ${FOUNDRY_PUBLIC_ORIGIN:-}
+      FOUNDRY_SMTP_FROM: ${FOUNDRY_SMTP_FROM:-}
+      FOUNDRY_SMTP_HOST: ${FOUNDRY_SMTP_HOST:-}
+      FOUNDRY_SMTP_USER: ${FOUNDRY_SMTP_USER:-}
+      FOUNDRY_SMTP_PASSWORD: ${FOUNDRY_SMTP_PASSWORD:-}
+      FOUNDRY_PROFILE_KEY: ${FOUNDRY_PROFILE_KEY:-}
+    volumes:
+      - data:/data
+      - renderer:/run/foundry
+    depends_on:
+      - render
+  web:
+    build:
+      context: ..
+      dockerfile: deploy/web.Dockerfile
+    depends_on:
+      api:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${FOUNDRY_PORT:-5273}:8080"
+volumes:
+  data:
+  renderer:

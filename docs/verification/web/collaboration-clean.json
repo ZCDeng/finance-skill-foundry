@@ -1,0 +1,94 @@
+{
+  "before": {
+    "replicas": 2,
+    "chat": {
+      "viewer_turn_ms": 452,
+      "frames": 4,
+      "resumed_frames": 2
+    },
+    "clients": [
+      "analyst",
+      "viewer"
+    ],
+    "samples_ms": [
+      1658,
+      976,
+      1536,
+      787,
+      394,
+      190,
+      176,
+      391,
+      165,
+      213,
+      152,
+      213,
+      205,
+      216,
+      155,
+      142,
+      133,
+      155,
+      167,
+      209
+    ],
+    "p95_ms": 1536,
+    "reconnect_ms": 4997,
+    "subscriptions": {
+      "viewer": 2,
+      "analyst": 2
+    },
+    "different_cards_committed": true,
+    "stale_write": 409,
+    "unauthorized_approval": 403,
+    "revoked_session": 401,
+    "private_thread_isolated": true,
+    "audit_verified": true
+  },
+  "after": {
+    "replicas": 2,
+    "chat": {
+      "viewer_turn_ms": 133,
+      "frames": 4,
+      "resumed_frames": 2
+    },
+    "clients": [
+      "analyst",
+      "viewer"
+    ],
+    "samples_ms": [
+      188,
+      63,
+      49,
+      150,
+      50,
+      83,
+      65,
+      69,
+      166,
+      67,
+      49,
+      35,
+      48,
+      34,
+      49,
+      50,
+      33,
+      34,
+      33,
+      34
+    ],
+    "p95_ms": 166,
+    "reconnect_ms": 1863,
+    "subscriptions": {
+      "viewer": 2,
+      "analyst": 2
+    },
+    "different_cards_committed": true,
+    "stale_write": 409,
+    "unauthorized_approval": 403,
+    "revoked_session": 401,
+    "private_thread_isolated": true,
+    "audit_verified": true
+  }
+}

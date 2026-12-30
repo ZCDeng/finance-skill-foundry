@@ -18,7 +18,7 @@ def test_rename_preserves_metadata_directory_and_history(tmp_path: Path) -> None
     task.bind_window("window-one")
     task.register_deliverable(window_id="window-one", kind="brief", text="原稿", cause="test")
     original = {**task.meta(), "future_extension": {"ledger": True}}
-    task.meta_path.write_text(json.dumps(original), encoding="utf-8")
+    task.save_meta(original)
     history = {
         path.relative_to(task.root): path.read_bytes()
         for path in task.root.rglob("*")

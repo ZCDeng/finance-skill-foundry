@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from record_helpers import damage_record
 import io
 import json
 import re
@@ -595,7 +596,7 @@ def _as_older_snapshot(work: AnalysisStore, dataset_id: str) -> None:
     record.pop("workbook_health")
     record.pop("_integrity_hash")
     record["_integrity_hash"] = _hash(record)
-    path.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
+    damage_record(path, record)
 
 
 def test_on_demand_check_reads_the_verified_archive_and_writes_nothing(work: AnalysisStore, tmp_path: Path) -> None:

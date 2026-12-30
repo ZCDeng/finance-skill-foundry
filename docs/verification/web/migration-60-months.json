@@ -1,0 +1,25 @@
+{
+  "import_seconds": 45.689,
+  "rows": {
+    "property": 45880,
+    "receivable": 4849944,
+    "receipt": 4238604
+  },
+  "preparation_seconds": 30.102,
+  "bills": 2116800,
+  "compute_seconds": [
+    6.558,
+    5.799,
+    5.239
+  ],
+  "median_seconds": 5.799,
+  "peak_worker_bytes": 1767161856,
+  "limit_seconds": 15,
+  "host": "macOS-27.4-arm64-arm-64bit-Mach-O",
+  "within_limits": true,
+  "months": 60,
+  "last_month": "2026-08",
+  "restored": "85803366.48",
+  "ledger": "85803366.48",
+  "backtest_groups": 9
+}

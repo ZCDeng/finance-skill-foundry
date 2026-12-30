@@ -37,11 +37,7 @@ export function syncDarkClass(force?: boolean): void {
   document.documentElement.classList.toggle('dark', isDark);
 }
 
-/**
- * Keeps BoardUI's `.dark` class on `<html>` synchronized with Electron's
- * `nativeTheme.themeSource` (`prefers-color-scheme: dark`) and `/design-system.html`'s
- * `data-theme` attribute.
- */
+/** Keep the theme in sync with system changes and the saved appearance. */
 export function ThemeBridge() {
   useEffect(() => {
     syncDarkClass();

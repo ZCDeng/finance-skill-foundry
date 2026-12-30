@@ -6,6 +6,7 @@ import base64
 import copy
 import io
 import re
+import uuid
 from decimal import Decimal
 from pathlib import Path
 from typing import Any
@@ -15,7 +16,7 @@ from xml.etree import ElementTree as ET
 from openpyxl import load_workbook
 from openpyxl.utils.cell import get_column_letter, range_boundaries
 
-from foundry.analysis_data import MAX_COLUMNS, MAX_ROWS, MAX_SOURCE_BYTES, excel_number, json_value
+from foundry.analysis_data import MAX_COLUMNS, MAX_ROWS, MAX_SOURCE_BYTES, excel_number
 from foundry.errors import FoundryError
 
 # Formats a report can be imported from. PPTX is read for review only: it is never a template or an export
@@ -107,6 +108,12 @@ def validate_report_source(source: Any) -> dict[str, Any]:
     }
 
 
+def migrate_report_document(document: dict[str, Any]) -> dict[str, Any]:
+    """Upgrade a copy. Old records and their content hashes stay byte-for-byte intact."""
+    clean = validate_report_document(document)
+    return validate_report_document({**clean, "schema_version": 2})
+
+
 def validate_report_document(
     document: Any,
     *,
@@ -118,8 +125,9 @@ def validate_report_document(
     itself adds to an export (a projection's estimate declaration and labels); an author's text never gets it."""
     if not isinstance(document, dict):
         raise FoundryError("report document must be an object")
-    if document.get("schema_version") != 1:
-        raise FoundryError("report document schema_version must be 1")
+    version = document.get("schema_version")
+    if type(version) is not int or version not in (1, 2):
+        raise FoundryError("report document schema_version must be 1 or 2")
     if document.get("template_version") != REPORT_TEMPLATE_VERSION:
         raise FoundryError("report document template_version must be annual-v1")
     metadata = document.get("metadata", {})
@@ -146,8 +154,21 @@ def validate_report_document(
         "max_text": MAX_DOCUMENT_TEXT + max(0, text_headroom),
     }
     clean_content: list[dict[str, Any]] = []
-    for node in content:
+    identities = set()
+    for index, node in enumerate(content):
         normalized = _validate_node(node, source_ids, registered_source_ids, budget, parent=None)
+        if version == 2:
+            # A block is a top-level editor unit. Table rows and inline runs
+            # travel with it, and have no independent lease or merge identity.
+            if normalized["type"] == "doc":
+                raise FoundryError("a revision cannot contain a nested document")
+            identity = node.get("block_id")
+            if identity is None:
+                identity = uuid.uuid5(uuid.NAMESPACE_URL, f"foundry:block:{index}:{normalized['type']}").hex
+            if not isinstance(identity, str) or not SOURCE_ID.fullmatch(identity) or identity in identities:
+                raise FoundryError("report block_id must be a unique 32-character id")
+            normalized["block_id"] = identity
+            identities.add(identity)
         if normalized["type"] == "doc":
             clean_content.extend(normalized.get("content", []))
         else:
@@ -155,7 +176,7 @@ def validate_report_document(
     if budget["text"] > budget["max_text"]:
         raise FoundryError("report document text exceeds 1 MiB limit")
     result = {
-        "schema_version": 1,
+        "schema_version": version,
         "template_version": REPORT_TEMPLATE_VERSION,
         "metadata": clean_metadata,
         "content": clean_content,
@@ -479,8 +500,10 @@ def _parse_markdown_inline(value: str) -> list[dict[str, Any]]:
         else:
             close = _find_unescaped(value, "]", start + 1)
             if close == -1 or close + 1 >= len(value) or value[close + 1] != "(":
-                append_text(value[start:start + 1])
-                index = start + 1
+                # Keep a footnote reference in one run for HTML and Word.
+                note = NOTE_REF.match(value, start)
+                index = note.end() if note else start + 1
+                append_text(value[start:index])
                 continue
             href_end = _find_unescaped(value, ")", close + 2)
             if href_end == -1:
@@ -768,6 +791,15 @@ def _split_markdown_row(line: str) -> list[str]:
 def _markdown_numeric_like(text: str) -> bool:
     return bool(re.fullmatch(r"[(（]?-?(?:¥|￥|\$)?\s*\d[\d,]*(?:\.\d+)?%?[)）]?", text))
 
+
+
+def negative_figure(text: str) -> bool:
+    """The accounting sign survives plain-text interchange and drives rich format styling."""
+    return bool(re.fullmatch(
+        r"(?:[-−]|[(（][-−]?)[¥￥$]?\s*\d[\d,]*(?:\.\d+)?[%％]?[)）]?"
+        r"(?:\s*(?:个百分点|百万元|万元|亿元|千元|元|平方米|㎡|天|倍|户|人|笔|万|亿))?(?:\s*[(（][^（）()]{1,8}[)）])?",
+        text.strip(),
+    ))
 
 
 def _node_source_columns(node: dict[str, Any]) -> list[Any]:

@@ -3,7 +3,7 @@
   "shortcuts": [
     {
       "id": "readiness",
-      "section": "月结",
+      "section": "月结工具箱",
       "label": "资料体检",
       "skill": "setup",
       "keywords": [
@@ -16,7 +16,7 @@
     },
     {
       "id": "structure",
-      "section": "月结",
+      "section": "月结工具箱",
       "label": "说明表结构",
       "skill": "setup",
       "keywords": [
@@ -28,7 +28,7 @@
     },
     {
       "id": "close-walk",
-      "section": "月结",
+      "section": "月结工具箱",
       "label": "走一遍月结",
       "skill": "close",
       "keywords": [
@@ -40,7 +40,7 @@
     },
     {
       "id": "suggest-controls",
-      "section": "月结",
+      "section": "月结工具箱",
       "label": "建议勾稽控制",
       "skill": "close",
       "keywords": [
@@ -53,7 +53,7 @@
     },
     {
       "id": "bank-rec",
-      "section": "月结",
+      "section": "月结工具箱",
       "label": "银行对账",
       "skill": "reconciliation",
       "keywords": [
@@ -66,7 +66,7 @@
     },
     {
       "id": "subledger-rec",
-      "section": "月结",
+      "section": "月结工具箱",
       "label": "总账对明细账",
       "skill": "reconciliation",
       "keywords": [
@@ -79,7 +79,7 @@
     },
     {
       "id": "intercompany-rec",
-      "section": "月结",
+      "section": "月结工具箱",
       "label": "内部往来核对",
       "skill": "reconciliation",
       "keywords": [
@@ -92,7 +92,7 @@
     },
     {
       "id": "accrual-je",
-      "section": "月结",
+      "section": "月结工具箱",
       "label": "计提凭证草稿",
       "skill": "journal-entry",
       "keywords": [
@@ -105,7 +105,7 @@
     },
     {
       "id": "depreciation-je",
-      "section": "月结",
+      "section": "月结工具箱",
       "label": "折旧摊销草稿",
       "skill": "journal-entry",
       "keywords": [

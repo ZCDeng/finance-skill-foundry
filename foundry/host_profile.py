@@ -3,15 +3,12 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
-import sys
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
 
 from foundry.caliber import table_key
 from foundry.errors import FoundryError
-from foundry.launch_formulator import formulator_bin
 from foundry.probe import run_probe
 from foundry.tags import EXTERNAL, OUTSIDE, RECOMPUTED
 from foundry.task import TaskStore
@@ -95,26 +92,10 @@ async def _smoke_period(var_root: Path, fixtures: Path) -> None:
     require("本期计算底稿" in await call("workpaper"), "workpaper came back empty")
     answer = await call("query-locked", text="host-smoke 重算", tables="gl", splitBy="unit_id")
     require(answer.startswith(OUTSIDE), "expected a tagged recompute")
-    try:
-        require("url" in json.loads(await call("launch-formulator")), "missing launch spec")
-    finally:
-        stopped = json.loads(await call("stop-formulator"))
-        require(stopped.get("stopped") == "formulator", "failed to release the lease")
 
 
 def host_smoke(var_root: Path, fixtures: Path) -> int:
     if run_probe(var_root / "probe", fixtures) != 0:
         raise FoundryError("host smoke fixture probe failed")
-    skip = "FOUNDRY_SKIP_FORMULATOR_EXEC"
-    previous = os.environ.get(skip)
-    if not Path(formulator_bin()).exists():
-        print("host-smoke: Data Formulator 未安装，launch/stop 只走 spec 分支，未起真实进程", file=sys.stderr)
-        os.environ[skip] = "1"
-    try:
-        asyncio.run(_smoke_period(var_root / "smoke", fixtures.resolve()))
-    finally:
-        if previous is None:
-            os.environ.pop(skip, None)
-        else:
-            os.environ[skip] = previous
+    asyncio.run(_smoke_period(var_root / "smoke", fixtures.resolve()))
     return 0

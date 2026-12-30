@@ -3,7 +3,7 @@
 const SETTINGS_WORKBOOK_ID = "foundryWorkbookId";
 
 const state = {
-  token: sessionStorage.getItem("foundryBridgeToken") || "",
+  csrf: "", task: "",
   workbookId: "",
   context: null,
   preview: null,
@@ -90,21 +90,22 @@ async function rememberWorkbookId() {
 }
 
 async function api(path, payload, method = "POST") {
-  const response = await fetch(path, {
+  if (!state.task) throw new Error("请先连接任务");
+  const response = await fetch(`/api/tasks/${state.task}/excel/${path.slice(5)}`, {
     method,
     headers: {
       "Content-Type": "application/json",
-      Authorization: `Bearer ${state.token}`,
+      "X-CSRF-Token": state.csrf,
     },
     body: method === "GET" ? undefined : JSON.stringify({ workbook_id: state.workbookId, ...(payload || {}) }),
   });
   const data = await response.json();
-  if (!response.ok || data.error) throw new Error((data.error && data.error.message) || response.statusText);
+  if (!response.ok || data.error) throw new Error((data.error && data.error.message) || data.detail || response.statusText);
   return data;
 }
 
 async function telemetry(event, details = {}) {
-  if (!state.token || !state.workbookId) return;
+  if (!state.task || !state.workbookId) return;
   try {
     await api("/api/telemetry", { event, host: state.host, details });
   } catch (error) {
@@ -560,18 +561,18 @@ async function guard(action) {
 Office.onReady((info) => {
   state.host = hostInfo(info);
   $("host").textContent = `${state.host.host} ${state.host.version} · 绑定读取 ${state.host.excelApi11 ? "可用" : "不可用"} · 保存 ${state.host.excelApi111 ? "可用" : "不可用"}`;
-  $("token").value = state.token;
   $("fieldPreset").onchange = () => { $("advancedFields").hidden = $("fieldPreset").value !== "advanced"; };
   $("metricKind").onchange = updateMetricControls;
   $("metricMode").onchange = () => { $("advancedMetric").hidden = $("metricMode").value !== "advanced"; updateMetricControls(); };
   updateMetricControls();
-  $("saveToken").onclick = () => guard(async () => {
-    state.token = $("token").value.trim();
-    sessionStorage.setItem("foundryBridgeToken", state.token);
+  $("connect").onclick = () => guard(async () => {
+    clearPreview();
+    state.context = null;
+    state.task = $("task").value;
     await rememberWorkbookId();
     await registerWorkbook();
     await refreshContext();
-    setStatus("已连接本地桥，工作簿已注册。", "ok");
+    setStatus("已连接分析任务，工作簿已注册。", "ok");
   });
   $("refreshContext").onclick = () => guard(async () => { await refreshContext(); setStatus("上下文已刷新。", "ok"); });
   $("bindingList").onchange = () => { state.selectedBindingId = $("bindingList").value; clearPreview("绑定区域已切换，请重新预览写入。"); };
@@ -586,9 +587,13 @@ Office.onReady((info) => {
   $("saveWorkbook").onclick = () => guard(saveWorkbook);
   guard(async () => {
     await rememberWorkbookId();
-    if (state.token) {
-      await registerWorkbook();
-      await refreshContext();
-    }
+    const session = await fetch("/api/session");
+    if (!session.ok) throw new Error("请先登录 FA Foundry");
+    state.csrf = (await session.json()).csrfToken;
+    const response = await fetch("/api/tasks");
+    if (!response.ok) throw new Error("当前账号无法访问任务");
+    const tasks = await response.json();
+    $("task").replaceChildren(...tasks.map(task => new Option(task.title, task.id)));
+    if (!tasks.length) setStatus("请先在 FA Foundry 新建任务。");
   });
 });

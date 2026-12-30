@@ -96,7 +96,7 @@ async def _wait(tools, job):
 
 def test_real_rosters_and_batching(session):
     async def run():
-        for seat, count in (("period", 11), ("f3", 1), ("analysis", 81), ("child", 45), ("author", 15)):
+        for seat, count in (("period", 9), ("f3", 1), ("analysis", 92), ("child", 45), ("author", 15)):
             tools = _tools(session, seat=seat, search=lambda q: [])
             assert len(tools) == count
             assert list(tools) == [c["name"] for c in tools_for_seat(seat)]

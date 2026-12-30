@@ -1,0 +1,179 @@
+{
+  "rows": {
+    "property": 91760,
+    "receivable": 9699888,
+    "receipt": 8477208
+  },
+  "import_seconds": 117.74,
+  "compute_seconds": [
+    31.899,
+    40.395,
+    42.826
+  ],
+  "median_seconds": 40.395,
+  "peak_worker_bytes": 2177286144,
+  "limit_seconds": 45,
+  "within_limits": true,
+  "host": "macOS-27.4-arm64-arm-64bit-Mach-O",
+  "result": {
+    "window": {
+      "year_start": "2026-01",
+      "as_of": "2026-08-31",
+      "as_of_period": "2026-08"
+    },
+    "figures": {
+      "receivable": "227064331.68",
+      "collected": "186465171.20",
+      "collection_rate_current": "0.8212",
+      "month_receivable": "28380221.44",
+      "month_collected": "18583099.84",
+      "collection_rate_month": "0.6548",
+      "arrears_opening": "207286003.44",
+      "arrears_collected": "20314407.28",
+      "arrears_recovery_rate": "0.0980",
+      "collection_rate_total": "0.4761",
+      "outstanding": "227570756.64",
+      "advance_balance": "0.00",
+      "waiver": "2897155.12",
+      "waiver_rate": "0.0126",
+      "households": 91792,
+      "households_settled": 37072,
+      "household_rate": "0.4039",
+      "properties_billed": 91792
+    },
+    "related": {
+      "owners": [
+        "地产"
+      ],
+      "only": {
+        "receivable": "3593960.22",
+        "collected": "217250.85",
+        "collection_rate_current": "0.0604",
+        "month_receivable": "449311.23",
+        "month_collected": "0.00",
+        "collection_rate_month": "0.0000",
+        "arrears_opening": "20541613.38",
+        "arrears_collected": "441023.37",
+        "arrears_recovery_rate": "0.0215",
+        "collection_rate_total": "0.0273",
+        "outstanding": "23477299.38",
+        "advance_balance": "0.00",
+        "waiver": "1038.42",
+        "waiver_rate": "0.0003",
+        "households": 1410,
+        "households_settled": 0,
+        "household_rate": "0.0000",
+        "properties_billed": 1410
+      },
+      "excluded": {
+        "receivable": "223470371.46",
+        "collected": "186247920.35",
+        "collection_rate_current": "0.8334",
+        "month_receivable": "27930910.21",
+        "month_collected": "18583099.84",
+        "collection_rate_month": "0.6653",
+        "arrears_opening": "186744390.06",
+        "arrears_collected": "19873383.91",
+        "arrears_recovery_rate": "0.1064",
+        "collection_rate_total": "0.5025",
+        "outstanding": "204093457.26",
+        "advance_balance": "0.00",
+        "waiver": "2896116.70",
+        "waiver_rate": "0.0128",
+        "households": 90382,
+        "households_settled": 37072,
+        "household_rate": "0.4102",
+        "properties_billed": 90382
+      }
+    },
+    "quality": [
+      {
+        "code": "void_bills",
+        "rows": 6240,
+        "amount": "1038745.92",
+        "lines": [
+          "receivable24.csv 第 444132 行",
+          "receivable24.csv 第 444133 行",
+          "receivable24.csv 第 444134 行",
+          "receivable24.csv 第 444135 行",
+          "receivable24.csv 第 444136 行",
+          "receivable24.csv 第 444137 行",
+          "receivable24.csv 第 444138 行",
+          "receivable24.csv 第 444139 行",
+          "receivable24.csv 第 444140 行",
+          "receivable24.csv 第 444141 行"
+        ]
+      },
+      {
+        "code": "red_letter_lines",
+        "rows": 2160,
+        "amount": "-88038.00",
+        "lines": [
+          "receivable24.csv 第 99219 行",
+          "receivable24.csv 第 101267 行",
+          "receivable24.csv 第 103315 行",
+          "receivable24.csv 第 105363 行",
+          "receivable24.csv 第 107411 行",
+          "receivable24.csv 第 109459 行",
+          "receivable24.csv 第 111507 行",
+          "receivable24.csv 第 113555 行",
+          "receivable24.csv 第 115603 行",
+          "receivable24.csv 第 117651 行"
+        ]
+      },
+      {
+        "code": "bills_without_property",
+        "rows": 6058818,
+        "amount": "1064344160.85",
+        "lines": [
+          "receivable24.csv 第 18434 行",
+          "receivable24.csv 第 18435 行",
+          "receivable24.csv 第 18436 行",
+          "receivable24.csv 第 18437 行",
+          "receivable24.csv 第 18438 行",
+          "receivable24.csv 第 18439 行",
+          "receivable24.csv 第 18440 行",
+          "receivable24.csv 第 18441 行",
+          "receivable24.csv 第 18442 行",
+          "receivable24.csv 第 18443 行"
+        ]
+      },
+      {
+        "code": "repeated_properties",
+        "rows": 57350,
+        "amount": "0.00",
+        "lines": [
+          "property24.csv 第 2050 行",
+          "property24.csv 第 2051 行",
+          "property24.csv 第 2052 行",
+          "property24.csv 第 2053 行",
+          "property24.csv 第 2054 行",
+          "property24.csv 第 2055 行",
+          "property24.csv 第 2056 行",
+          "property24.csv 第 2057 行",
+          "property24.csv 第 2058 行",
+          "property24.csv 第 2059 行"
+        ]
+      }
+    ],
+    "labels": [
+      {
+        "code": "arrears_labelled_current",
+        "rows": 560,
+        "amount": "75375.20",
+        "lines": [
+          "receipt24.csv 第 5217197 行",
+          "receipt24.csv 第 5223341 行",
+          "receipt24.csv 第 5229485 行",
+          "receipt24.csv 第 5235629 行",
+          "receipt24.csv 第 5241773 行",
+          "receipt24.csv 第 5247917 行",
+          "receipt24.csv 第 5254061 行",
+          "receipt24.csv 第 5260205 行",
+          "receipt24.csv 第 5270255 行",
+          "receipt24.csv 第 5270297 行"
+        ]
+      }
+    ]
+  }
+}

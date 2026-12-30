@@ -5,10 +5,9 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from foundry.analysis import AnalysisStore, _assert_id, _hash, _new
+from foundry.analysis import AnalysisStore, _assert_id, _new
 from foundry.analysis_data import archived_numeric_parser
 from foundry.errors import FoundryError
-from foundry.fsutil import write_json_atomic
 from foundry.locking import exclusive
 from foundry.task import sha256_bytes
 from foundry.workbook_bindings import (
@@ -347,9 +346,7 @@ class FinanceFiles:
                 diagnostics=result.get("diagnostics", []),
                 verification=patch_record.get("verification", []),
             )
-            record["seq"] = self.analysis._next_seq()
-            record["_integrity_hash"] = _hash(record)
-            write_json_atomic(record_path, record)
+            record = self.analysis._write_locked(record_path, record)
         return record
 
     # ------------------------------------------------------------------
@@ -650,10 +647,16 @@ class FinanceFiles:
             "sha256": run["output_sha256"],
         }
 
+    def _rollforward_shelf(self):
+        from foundry.sample_marker import is_sample
+        from foundry.workbook_rollforward import RollforwardTemplates
+
+        return RollforwardTemplates(self.task.store.var_root, sample=is_sample(self.task))
+
     def rollforward_templates(self, spec: dict[str, Any]) -> dict[str, Any]:
         """Saved mappings, only those whose sheets match the chosen workbook when one is named."""
         from foundry.finance_controls import workbook_sheets
-        from foundry.workbook_rollforward import RollforwardTemplates, matching_sheet, public_template, sheet_pattern
+        from foundry.workbook_rollforward import matching_sheet, public_template, sheet_pattern
 
         spec = spec if isinstance(spec, dict) else {}
         pattern, current = None, None
@@ -662,7 +665,7 @@ class FinanceFiles:
             current = workbook_sheets(source.read_bytes())
             pattern = sheet_pattern(current)
         templates = []
-        for record in RollforwardTemplates(self.task.store.var_root).list():
+        for record in self._rollforward_shelf().list():
             if pattern is not None and record.get("sheet_pattern") != pattern:
                 continue
             template = public_template(record)
@@ -678,7 +681,7 @@ class FinanceFiles:
 
     def rollforward_template_save(self, spec: dict[str, Any]) -> dict[str, Any]:
         """Keep a previewed mapping for next month, without this month's snapshots. Manager only."""
-        from foundry.workbook_rollforward import RollforwardTemplates, public_template, template_mappings
+        from foundry.workbook_rollforward import public_template, template_mappings
 
         self._manager_only("save a roll-forward template")
         if not isinstance(spec, dict):
@@ -687,7 +690,7 @@ class FinanceFiles:
         name = spec.get("name")
         if not isinstance(name, str) or not name.strip() or len(name.strip()) > 80 or any(ch in name for ch in "\r\n\t"):
             raise FoundryError("rollforward template name must be one line of 1 to 80 characters")
-        record = RollforwardTemplates(self.task.store.var_root).create(
+        record = self._rollforward_shelf().create(
             name=name.strip(),
             sheet_pattern=plan["sheet_pattern"],
             sheet_count=len(plan["sheet_names"]),

@@ -18,7 +18,6 @@ from foundry.caliber import (
 )
 from foundry.catalog import quote_ident
 from foundry.errors import LockRefused, QueryRefused
-from foundry.locking import exclusive
 from foundry.task import Filed, register_window_deliverable, task_for
 from foundry.tags import CLAIMED, OUTSIDE, RECOMPUTED
 from foundry.window import QUERYABLE, Window, WindowStore
@@ -114,7 +113,7 @@ def _record_followup(
     }
     workpaper = None
     schedule_id = None
-    with exclusive(window.root / ".lock"):
+    with window.lifecycle_lock() as db:
         schedule = None
         if build_schedule is not None:
             schedule = build_schedule(item_id=next_followup_id(load_schedules(window)))
@@ -124,7 +123,7 @@ def _record_followup(
             handle.write(json.dumps(payload, ensure_ascii=False, default=_json_default) + "\n")
         if schedule is not None:
             workpaper = persist_schedules(window, [schedule], replace=False)
-        window._set_state("FollowUp")
+        window._set_state("FollowUp", db=db)
     if workpaper is not None:
         # The cause names the schedule this answer added, so a workpaper version
         # traces back to the one follow-up that grew it. Without it the timeline

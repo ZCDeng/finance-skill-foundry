@@ -1,3 +1,5 @@
+import type { PageId } from '../web/menu.js';
+import { matchesPage } from '../web/analysis.js';
 import { CARD_ACTION, type ConversationCardAction } from '../bridge.js';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { RiAlertLine, RiArrowUpLine, RiFileAddLine, RiFolderOpenLine, RiMessage3Line, RiRefreshLine, RiToolsLine, RiWallet3Line } from '@remixicon/react';
@@ -21,7 +23,7 @@ import { DatasetPreview } from './analysis/DatasetPreview.js';
 import { DashboardView, useDashboard, type BoardTour } from './analysis/Dashboard.js';
 import { MonthBrief } from './analysis/MonthBrief.js';
 import { formatPeriod } from '../lib/period.js';
-import { DashboardPinContext } from './analysis/dashboardModel.js';
+import { DashboardPinContext, type Dashboard } from './analysis/dashboardModel.js';
 import { MaterialsFileList, materialsAnchor } from './analysis/MaterialsFileList.js';
 import { SourceRefreshPanel } from './analysis/SourceRefreshPanel.js';
 import { BillingPanel } from './analysis/BillingPanel.js';
@@ -50,6 +52,11 @@ type Selection = { analysis?: string; draft?: string };
 export type { AnalysisSection } from './analysis/steps.js';
 export type AnalysisChatOptions = { submit?: boolean; requestId?: string; targetTaskId?: string };
 type Props = {
+  remoteBoard?: Dashboard | null;
+  workspaceState?: AnalysisState;
+  onWorkspaceRefresh?(): void;
+  page?: PageId;
+  readOnly?: boolean;
   task: TaskRow | null;
   tasks: TaskRow[];
   active?: boolean;
@@ -82,9 +89,9 @@ const PAGE_ARTICLES: Partial<Record<AnalysisSection, [article: string, label: st
 const EXAMPLES = ['本月利润为什么没有达到预算？', '哪些客户需要优先跟进回款？', '回款晚两周，现金余额会怎样？'];
 
 /** All figures are rendered as received. In particular, Decimal strings never pass through Number. */
-export function Analysis({ task, tasks, active: visible = true, embedded = false, section, onSectionChange, onPick, onNew, onChat, onLocatorPreview, draftRequest, runRequest, operationsRequest, onOpenTarget, tour, progress }: Props) {
+export function Analysis({ remoteBoard, workspaceState, onWorkspaceRefresh, page, readOnly: forcedReadOnly, task, tasks, active: visible = true, embedded = false, section, onSectionChange, onPick, onNew, onChat, onLocatorPreview, draftRequest, runRequest, operationsRequest, onOpenTarget, tour, progress }: Props) {
   const [state, setState] = useState<AnalysisState | null>(null);
-  const [place, setPlace] = useState<AnalysisSection>('materials');
+  const [place, setPlace] = useState<AnalysisSection>(page && section ? section : 'materials');
   // 汇报 opens on whichever of its three was last open.
   const lastReport = useRef<ReportView>('dashboard');
   const [question, setQuestionState] = useState(() => readCopy<string>(`${task?.id ?? 'new'}:question`) ?? '');
@@ -128,7 +135,8 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
   const handledOpsRequest = useRef(0);
   const pendingRunTarget = useRef<{ taskId: string; analysisId: string; runId: string; routeStep?: boolean } | null>(null);
   // One scope per task, edited from the 资料 page and the finance settings alike.
-  const analysisScope = useAnalysisScope(task?.id, task?.title ?? '', state?.datasets ?? [], scopeRefresh.version, scopeRefresh.quiet);
+  const supplied = workspaceState !== undefined;
+  const analysisScope = useAnalysisScope(forcedReadOnly || page === 'reports' ? undefined : task?.id, task?.title ?? '', (workspaceState ?? state)?.datasets ?? [], scopeRefresh.version, scopeRefresh.quiet);
   // Held here, not in the workbench: it unmounts when the tab changes, and a run
   // it started keeps going. One entry per task, so a run in another task neither
   // shows here nor unlocks this one.
@@ -138,7 +146,8 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
   // The task's board, read here so 钉到看板 on the result page and the 看板 tab change the same one. Opening the
   // task recomputes the cards whose files have newer versions; the task is read again to draw the new runs.
   const board = useDashboard(task?.id, {
-    canRecompute: Boolean(bridge()?.financeCall) && !(task?.lifecycle_status && task.lifecycle_status !== 'active'),
+    remoteBoard,
+    canRecompute: !page && Boolean(bridge()?.financeCall) && !(task?.lifecycle_status && task.lifecycle_status !== 'active'),
     onRecomputed: () => { if (task) void refresh(task.id); },
   });
   const currentTask = useRef(task?.id);
@@ -172,12 +181,17 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
   }, [section]);
   const step = stepOf(place);
   // The assistant may have proposed a card since the board was read.
-  useEffect(() => { if (place === 'dashboard') void board.load().catch(() => undefined); }, [place, board.load]);
+  useEffect(() => { if (place === 'dashboard' && !supplied) void board.load().catch(() => undefined); }, [place, board.load, supplied]);
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const refresh = useCallback(async (taskId: string, options?: { scope?: boolean | 'quiet' }) => {
     // A completed operation may belong to a task the manager has left. It must
     // not invalidate an in-flight read for the newly selected task.
     if (currentTask.current !== taskId) return;
+    if (supplied) {
+      if (options?.scope) setScopeRefresh(({version}) => ({version:version+1, quiet:options.scope === 'quiet'}));
+      onWorkspaceRefresh?.();
+      return;
+    }
     const request = ++readVersion.current;
     const api = bridge();
     if (!api?.analysisState) throw new Error('此版本未连接分析服务。资料与成果尚未读取。');
@@ -185,13 +199,13 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
     if (active.current && currentTask.current === taskId && request === readVersion.current) {
       setState(value);
       if (options?.scope) setScopeRefresh(({ version }) => ({ version: version + 1, quiet: options.scope === 'quiet' }));
-      window.dispatchEvent(new Event('fnd:task-changed'));
+      if (options?.scope !== 'quiet') window.dispatchEvent(new Event('fnd:task-changed'));
     }
-  }, []);
+  }, [supplied, onWorkspaceRefresh]);
   useEffect(() => {
     const selection = readCopy<Selection>(`${task?.id}:selection`);
     setState(null); setDataset(null); setSelectedAnalysis(selection?.analysis ?? null); setSelectedDraft(selection?.draft ?? null);
-    setOpsView('health');
+    setOpsView(page === 'ops/contracts' || page === 'ops/projects' ? 'c2c' : 'health');
     pendingRunTarget.current = null;
     setError(''); setNotice('');
     const pending = pendingStart.current;
@@ -202,13 +216,14 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
     }
     setQuestionState(readCopy<string>(`${task?.id ?? 'new'}:question`) ?? '');
     setPlace(section ? sectionOf(section) : 'materials');
-    if (!task) return;
+    // The Web workspace already receives the authorized run list from its parent.
+    if (!task || supplied) return;
     const taskId = task.id;
     setLoading(true);
     void refresh(taskId).catch((failure: unknown) => {
       if (active.current && currentTask.current === taskId) setError(errorText(failure));
     }).finally(() => { if (active.current && currentTask.current === taskId) setLoading(false); });
-  }, [task?.id, refresh]);
+  }, [task?.id, refresh, supplied]);
   useEffect(() => {
     const previous = previousVisibility.current;
     previousVisibility.current = { visible, taskId: task?.id };
@@ -222,20 +237,20 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
     }).finally(() => { if (active.current && currentTask.current === taskId) setLoading(false); });
   }, [visible, task?.id, refresh]);
   useEffect(() => {
-    if (!visible || !task) return;
+    if (!visible || !task || supplied) return;
     const taskId = task.id;
-    let cancelled = false;
-    let timer: ReturnType<typeof setTimeout>;
-    const poll = async () => {
+    const changed = () => {
       if (!operation.current && document.visibilityState !== 'hidden') {
-        try { await refresh(taskId, { scope: 'quiet' }); }
-        catch { /* Keep the last readable results. Explicit refresh reports actionable failures. */ }
+        void refresh(taskId, { scope: 'quiet' }).catch(() => undefined);
       }
-      if (!cancelled) timer = setTimeout(() => void poll(), 5000);
     };
-    timer = setTimeout(() => void poll(), 5000);
-    return () => { cancelled = true; clearTimeout(timer); };
-  }, [visible, task?.id, refresh]);
+    window.addEventListener('fnd:server-changed', changed);
+    document.addEventListener('visibilitychange', changed);
+    return () => {
+      window.removeEventListener('fnd:server-changed', changed);
+      document.removeEventListener('visibilitychange', changed);
+    };
+  }, [visible, task?.id, refresh, supplied]);
 
   async function perform(work: (taskId: string) => Promise<void>, options?: { rethrow?: boolean }) {
     if (!task || operation.current) return;
@@ -326,21 +341,32 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
     catch (failure) { if (active.current) setError(errorText(failure)); }
     finally { operation.current = false; if (active.current) setBusy(false); }
   }
-  const view = state?.task_id === task?.id ? state : null;
+  const available = workspaceState ?? state;
+  const view = available?.task_id === task?.id ? available : null;
+  const checkedBoard = useRef<string | undefined>(undefined);
+  useEffect(() => {
+    if (forcedReadOnly || !remoteBoard || !view || !task || checkedBoard.current === remoteBoard.id) return;
+    checkedBoard.current = remoteBoard.id;
+    if (remoteBoard.cards.some(card => !view.runs.some(run => run.id === card.run_id))) {
+      void refresh(task.id, {scope:'quiet'}).catch(() => undefined);
+    }
+  }, [forcedReadOnly, remoteBoard, view, task, refresh]);
   // A newer file came in (added again, refreshed, next month's tables confirmed): the board may have cards to recompute.
   const replacedKey = (view?.superseded_datasets ?? []).join(',');
   const boardLoad = board.load;
-  useEffect(() => { if (replacedKey) void boardLoad().catch(() => undefined); }, [replacedKey, boardLoad]);
+  useEffect(() => { if (replacedKey && !supplied) void boardLoad().catch(() => undefined); }, [replacedKey, boardLoad, supplied]);
   // Read while 资料 is open, as the panel did when it lived alone: the summary and each file's row share it.
   const readiness = useReadiness(task && view && place === 'materials' ? task.id : null, view?.datasets);
   // 回款健康 and 合同到收款 are 经营分析's: each keeps its own version picker so they never mix.
   const operational = useMemo(() => new Set((view?.analyses ?? []).filter((row) => isOperationsAnalysis(row, view?.runs ?? [])).map((row) => row.id)),
     [view?.analyses, view?.runs]);
-  const financeAnalyses = view?.analyses.filter((row) => !operational.has(row.id)) ?? [];
-  const operationsAnalyses = view?.analyses.filter((row) => operational.has(row.id)) ?? [];
+  const routedAnalyses = page && view ? view.analyses.filter(row =>
+    matchesPage(page,row,view.runs.filter(r => r.analysis_id === row.id).at(-1))) : undefined;
+  const financeAnalyses = routedAnalyses ?? view?.analyses.filter((row) => !operational.has(row.id)) ?? [];
+  const operationsAnalyses = routedAnalyses ?? view?.analyses.filter((row) => operational.has(row.id)) ?? [];
   const c2cAnalyses = operationsAnalyses.filter((row) => isContractToCashAnalysis(row, view?.runs ?? []));
   const healthAnalyses = operationsAnalyses.filter((row) => !isContractToCashAnalysis(row, view?.runs ?? []));
-  const financeRuns = view?.runs.filter((run) => !operational.has(run.analysis_id)) ?? [];
+  const financeRuns = view?.runs.filter((run) => financeAnalyses.some(a => a.id === run.analysis_id)) ?? [];
   const referencedRuns = view?.drafts.at(-1)?.run_ids ?? [];
   const lastSuccessful = view && (referencedRuns.map((id) => financeRuns.find((run) => run.id === id && runPresentationRole(run) === 'business')).find(Boolean)
     ?? [...financeRuns].reverse().find((row) => runPresentationRole(row) === 'business')
@@ -442,14 +468,14 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
       let id = analysis.id;
       if (spec) {
         const api = bridge(); if (!api?.analysisSave) throw new Error('此版本暂不支持保存分析。');
-        const next = unwrap(await api.analysisSave(taskId, spec)); id = next.id;
+        const next = unwrap(await api.analysisSave(taskId, page ? { ...spec, theme: page.startsWith('ops') || page === 'topics/:id/ops' ? 'operations' : 'finance' } : spec)); id = next.id;
         analysisEdits.current.delete(analysisKey); removeCopy(analysisKey);
         await refresh(taskId); if (currentTask.current === taskId && selectionNow.current.analysis === analysis.id) setSelectedAnalysis(id);
       }
       await handoff(`请调整分析「${analysis.question}」的范围或假设。先读取分析版本 ${id}，保留之前结果。`, undefined, { targetTaskId: taskId });
     })} onSave={(spec) => perform((taskId) => timeWait('analysis.run', async (note) => {
       const api = bridge(); if (!api?.analysisSave || !api.analysisRun) throw new Error('此版本暂不支持保存并运行分析。');
-      const next = unwrap(await api.analysisSave(taskId, spec));
+      const next = unwrap(await api.analysisSave(taskId, page ? { ...spec, theme: page.startsWith('ops') || page === 'topics/:id/ops' ? 'operations' : 'finance' } : spec));
       analysisEdits.current.delete(analysisKey); removeCopy(analysisKey);
       if (currentTask.current === taskId && selectionNow.current.analysis === analysis.id) setSelectedAnalysis(next.id);
       // Save and run are distinct records; refresh the saved definition even if execution fails.
@@ -462,8 +488,9 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
       <Technical><details className="analysis-details"><DisclosureSummary>{definitionCopy(analysis).detailSummary}</DisclosureSummary><pre className="analysis-source-text fnd-scroll-fade">{definitionCopy(analysis).detail}</pre></details></Technical>
       <div className="analysis-actions"><Button variant="outline" type="button" disabled={busy} onClick={() => void chat(`请读取${definitionCopy(analysis).kind}分析版本 ${analysis.id}，继续调整或重跑，保存新的运行记录。`)}>调整或重跑此分析</Button></div>
     </div>) : null;
-  const financeWorkbench = task && view && view.datasets.length > 0
-    ? <FinanceWorkbench key={`${task.id}:finance`} taskId={task.id} datasets={view.datasets} runs={view.runs} busy={busy} scope={analysisScope}
+  const financeWorkbench = task && view && view.datasets.length > 0 && !forcedReadOnly &&
+    (!page || ['fin/pnl','fin/variance','fin/volume','fin/map','fin/adjust','fin/waterfall','ops/cash','ops/aging','ops/drivers','ops/statements','ops/scenarios'].includes(page))
+    ? <FinanceWorkbench page={page} key={`${task.id}:finance`} taskId={task.id} datasets={view.datasets} runs={view.runs} busy={busy} scope={analysisScope}
       comparesBudget={Boolean(analysis && (analysis.operation === 'variance' || Object.keys(analysis.bindings ?? {}).some(isBudgetAlias)))}
       openRequest={scopeRequest} running={financeRunning[task.id] ?? ''} outcome={financeOutcome[task.id]}
       onRunning={(label, active) => setFinanceRunning((current) => {
@@ -487,8 +514,8 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
   /** One result with its version picker: 财务分析 shows the finance versions, 经营分析 the 回款健康 ones. */
   const resultOf = (shown: AnalysisRevision, list: AnalysisRevision[], onAdjustScope?: (run: AnalysisRun) => void) => !task || !view ? null :
     <div className={arrival !== 'idle' ? 'analysis-arrival-wrap fnd-arrival' : 'analysis-arrival-wrap'} data-arrival={arrival === 'fading' ? 'fading' : undefined}>
-    <RunPanel key={`${task.id}:${runOpens}`} analysis={shown} analyses={view.analyses} runs={view.runs} drafts={view.drafts} datasets={view.datasets} superseded={view.superseded_datasets} busy={busy}
-      question={task.title}
+    <RunPanel key={`${task.id}:${runOpens}`} analysis={shown} analyses={routedAnalyses ?? view.analyses} runs={routedAnalyses ? view.runs.filter(run => routedAnalyses.some(a => a.id === run.analysis_id)) : view.runs} drafts={view.drafts} datasets={view.datasets} superseded={view.superseded_datasets} busy={busy}
+      question={task.title} readOnly={forcedReadOnly}
       versionPicker={<SearchableSelect label="分析版本" compact value={shown.id}
         triggerText={`第 ${list.findIndex((row) => row.id === shown.id) + 1} 版（共 ${list.length} 版）· ${when(shown.created_at)}`}
         options={[...list].reverse().map((row) => ({ value: row.id, label: row.question, meta: `第 ${list.indexOf(row) + 1} 版 · ${when(row.created_at)}` }))}
@@ -518,7 +545,7 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
         }) as Answer<FinanceDrilldown>);
       }} /></div>;
   const reportCounts = { dashboard: board.dashboard?.cards.filter((card) => card.state !== 'explore').length ?? 0, drafts: view?.drafts.length ?? 0 };
-  const readOnly = Boolean(task?.lifecycle_status && task.lifecycle_status !== 'active');
+  const readOnly = forcedReadOnly || Boolean(task?.lifecycle_status && task.lifecycle_status !== 'active');
   const preferences = usePreferences();
   // 本期不做, kept per task in 设置's file: the step stays open, its state reads 本期不做, 下一步 passes it by.
   const skipped: SkippableStep[] = (task && preferences.preferences.skipped_steps[task.id]) || [];
@@ -607,7 +634,7 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
         value={task?.id ?? ''} disabled={busy} options={tasks.map((row) => ({ value: row.id, label: row.title, meta: when(row.created_at) }))}
         onChange={onPick} placeholder="搜索任务" />{task && <Button variant="outline" type="button" disabled={busy} onClick={() => onPick('')}>新建分析任务</Button>}</div>}
     </header>}
-    {(!embedded || !task || question) && <form className="analysis-composer fnd-fold-inset" onSubmit={(event) => {
+    {!page && (!embedded || !task || question) && <form className="analysis-composer fnd-fold-inset" onSubmit={(event) => {
       event.preventDefault(); if ((!task && !question.trim()) || busy) return;
       if (task) void chat(question.trim() || undefined); else void create();
     }}>
@@ -628,7 +655,7 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
     {error && <p role="alert" className="analysis-message analysis-message--error">{error}</p>}
     {notice && <p role="status" className="analysis-message">{notice}</p>}
     {task && <>
-      <StepNav step={step} states={states} onStep={choose} tools={<>
+      {!page && <StepNav step={step} states={states} onStep={choose} tools={<>
         {view && view.datasets.length > 0 && bridge()?.financeCall ? (
           <Popover open={briefPopoverOpen} onOpenChange={setBriefPopoverOpen}>
             <PopoverTrigger asChild>
@@ -649,13 +676,13 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
           setMaterialsRefresh((count) => count + 1);
           void perform((taskId) => refresh(taskId, { scope: true }));
         }}>
-          <RiRefreshLine size={13} aria-hidden />刷新</Button></>} />
+          <RiRefreshLine size={13} aria-hidden />刷新</Button></>} />}
       <DashboardPinContext.Provider value={pinBoard}>
-      <section role="tabpanel" id={`analysis-panel-${step}`} aria-labelledby={step === 'methods' ? undefined : `analysis-tab-${step}`}
+      <section role={page ? undefined : "tabpanel"} id={`analysis-panel-${step}`} aria-labelledby={page || step === 'methods' ? undefined : `analysis-tab-${step}`}
         aria-label={step === 'methods' ? '方法库' : undefined} className="analysis-content">
-        {view && step !== 'methods' ? <StepIntro step={step} states={states} canSkip={preferences.available && !readOnly}
+        {!page && view && step !== 'methods' ? <StepIntro step={step} states={states} canSkip={preferences.available && !readOnly}
           onSkip={(on) => { if (isSkippable(step)) skip(step, on); }} onScope={() => choose('scope')} /> : null}
-        {step === 'report' && isReportView(place) ? <ReportNav view={place} counts={reportCounts} onView={choose} /> : null}
+        {!page && step === 'report' && isReportView(place) ? <ReportNav view={place} counts={reportCounts} onView={choose} /> : null}
         {/* The first read draws the shape of the step; a refresh over what is already shown keeps the quiet line. */}
         {loading && (view ? <p role="status" className="analysis-note">正在读取任务资料与成果…</p>
           : <Loading label="正在读取任务资料与成果…">{place === 'results' ? <SkeletonCards /> : <SkeletonRows />}</Loading>)}
@@ -687,14 +714,14 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
           : <AnalysisEmpty title="先把资料加进来" body="资料里写的期间、组织和单位会列在这里，点一下就能采用。"
             onAddFiles={embedded ? () => void perform(addFiles) : undefined} onChat={() => void chat(question.trim() || undefined)} />)}
         {view && place === 'operations' && <>
-          <OperationsNav
+          {!page && <OperationsNav
             view={opsView}
             counts={{
               health: healthAnalyses.length || undefined,
               c2c: c2cAnalyses.length || undefined,
             }}
             onView={setOpsView}
-          />
+          />}
           {opsView === 'health' && <>
             <div className="analysis-section-heading"><div><h3><SectionIcon icon={RiWallet3Line} segment="operations" />回款与现金</h3><p className="analysis-note">用月结套表看回款健康、风险雷达与生死线测算。</p></div>
               {view.datasets.length && !readOnly ? <AskLink ask="collection-health" label={healthAnalysis ? '让助手重算回款健康' : '让助手做回款健康分析'} disabled={busy} /> : null}</div>
@@ -729,7 +756,7 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
           contextId={[...view.runs].reverse().find((run) => run.finance_context_id)?.finance_context_id} />}
         {view && place === 'results' && <>
           {!analysis && financeWorkbench}
-          {!analysis ? <AnalysisEmpty title="从资料到可检查的结果" body="选好资料、确认范围并计算后，结果和依据会出现在这里。"
+          {!analysis && page ? <p className="wa-notice">还没有此项分析的运行记录。</p> : !analysis ? <AnalysisEmpty title="从资料到可检查的结果" body="选好资料、确认范围并计算后，结果和依据会出现在这里。"
             onChat={() => void chat(question.trim() || undefined)}
             asks={view.datasets.length ? <AskLink ask="readiness" label="让助手做资料体检" disabled={busy} /> : undefined} /> : <>
             {resultOf(analysis, financeAnalyses, financeWorkbench ? (run) => setScopeRequest((value) => ({ count: value.count + 1, contextId: run.finance_context_id ?? undefined })) : undefined)}
@@ -739,7 +766,7 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
           </>}
           {analysis && financeWorkbench}
         </>}
-        {view && place === 'dashboard' && <DashboardView task={{ id: task.id, title: task.title, period: formatPeriod(task.period) }} state={board} runs={view.runs} analyses={view.analyses} datasets={view.datasets}
+        {view && place === 'dashboard' && <DashboardView grouped={!!page} task={{ id: task.id, title: task.title, period: formatPeriod(task.period) }} state={board} runs={view.runs} analyses={view.analyses} datasets={view.datasets}
           // The run the card reads, not the version's primary one: RunPanel opens on the run kept here.
           superseded={view.superseded_datasets ?? []} readOnly={readOnly} tour={tour} onOpenResult={openResult} />}
         {view && place === 'close' && <MonthCloseControlCenter taskId={task.id} refreshKey={`${view.datasets.length}:${view.runs.length}:${view.drafts.length}`} busy={busy}
@@ -786,7 +813,7 @@ export function Analysis({ task, tasks, active: visible = true, embedded = false
             const next = unwrap(await api.analysisMethodApply(taskId, methodId, bindings, parameters)); await refresh(taskId);
             if (currentTask.current === taskId) { setSelectedAnalysis(next.id); choose('results'); setNotice('已生成分析版本，可以调整范围后计算。'); }
           })} />}
-        {view && step !== 'methods' && step !== 'report' ? <StepNext next={nextStep(step, skipped)} onStep={choose} /> : null}
+        {!page && view && step !== 'methods' && step !== 'report' ? <StepNext next={nextStep(step, skipped)} onStep={choose} /> : null}
       </section>
       </DashboardPinContext.Provider>
     </>}

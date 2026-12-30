@@ -1,0 +1,212 @@
+{
+  "collected": 7291,
+  "passed_unique": 7290,
+  "unverified": {
+    "tests/test_analysis_workbook_import.py::test_user_property_workbooks_register_readonly_in_tmp": "set FOUNDRY_PROPERTY_WORKBOOK_FIXTURE to run local property workbook fixture"
+  },
+  "initial_collected": 7284,
+  "initial_fixed_sources": false,
+  "changed_since_start": [
+    "app/src/views/ScopedFigures.tsx",
+    "app/src/views/ScopedLookup.tsx",
+    "app/src/views/scoped-figures.css",
+    "app/tests/check_web_bridge.py",
+    "app/tests/web-bridge.test.ts",
+    "deploy/README.md",
+    "foundry/analysis.py",
+    "foundry/brief.py",
+    "foundry/certified.py",
+    "foundry/db/__init__.py",
+    "foundry/finance_completion_operations.py",
+    "foundry/query.py",
+    "foundry/references.py",
+    "foundry/source_refresh.py",
+    "foundry/window.py",
+    "foundry/workpaper.py",
+    "migrations/001_workspace.sql",
+    "tests/record_helpers.py",
+    "tests/test_analysis_period.py",
+    "tests/test_analysis_workbench.py",
+    "tests/test_dashboard_repair.py",
+    "tests/test_dataset_display_name.py",
+    "tests/test_finance_adjustment_current_reuse.py",
+    "tests/test_finance_aging_requirement_labels.py",
+    "tests/test_finance_completion_fingerprint.py",
+    "tests/test_finance_completion_operations.py",
+    "tests/test_finance_delivery_verification.py",
+    "tests/test_finance_deterministic_terminal_delivery.py",
+    "tests/test_finance_e01_content_hash_contract.py",
+    "tests/test_finance_files.py",
+    "tests/test_finance_native_drafts.py",
+    "tests/test_finance_professional_registration_identity.py",
+    "tests/test_finance_public_text_verification.py",
+    "tests/test_finance_regression_closure.py",
+    "tests/test_finance_rule_epochs.py",
+    "tests/test_finance_runtime_ordering.py",
+    "tests/test_finance_saved_delivery.py",
+    "tests/test_finance_service.py",
+    "tests/test_finance_transaction_reviews.py",
+    "tests/test_integrations.py",
+    "tests/test_migrate_var.py",
+    "tests/test_pg_repository.py",
+    "tests/test_requirement_evidence_paths.py",
+    "tests/test_result_semantics.py",
+    "tests/test_session_views.py",
+    "tests/test_session_writes.py",
+    "tests/test_source_refresh.py",
+    "tests/test_task_rename.py",
+    "tests/test_workbook_health.py",
+    "tools/finance_professional_bootstrap.py",
+    "tools/migrate_var_to_pg.py"
+  ],
+  "initial_failed_or_error": 103,
+  "initial_failures_passing_after_recheck": 103,
+  "added_tests_passing": 7,
+  "recheck_passed_unique": 273,
+  "batches": [
+    {
+      "batch": "full/0.xml",
+      "passed": 1943,
+      "failed": 39,
+      "error": 1,
+      "skipped": 3,
+      "pg_counts": {
+        "workspaces": 962,
+        "records": 10724,
+        "tasks": 977,
+        "runs": 857
+      }
+    },
+    {
+      "batch": "full/1.xml",
+      "passed": 1693,
+      "failed": 18,
+      "skipped": 2,
+      "pg_counts": {
+        "workspaces": 646,
+        "records": 10356,
+        "tasks": 579,
+        "runs": 526
+      }
+    },
+    {
+      "batch": "full/2.xml",
+      "passed": 1723,
+      "skipped": 1,
+      "failed": 21,
+      "pg_counts": {
+        "workspaces": 931,
+        "records": 10153,
+        "tasks": 926,
+        "runs": 711
+      }
+    },
+    {
+      "batch": "full/3.xml",
+      "passed": 1816,
+      "failed": 24,
+      "pg_counts": {
+        "workspaces": 733,
+        "records": 6454,
+        "tasks": 717,
+        "runs": 359
+      }
+    },
+    {
+      "batch": "recheck/locked.xml",
+      "passed": 147,
+      "pg_counts": {
+        "workspaces": 118,
+        "records": 2203,
+        "tasks": 52,
+        "runs": 57
+      }
+    },
+    {
+      "batch": "recheck/newest.xml",
+      "passed": 3,
+      "pg_counts": {
+        "workspaces": 1,
+        "records": 26,
+        "tasks": 1,
+        "runs": 3
+      }
+    },
+    {
+      "batch": "recheck/final.xml",
+      "passed": 131,
+      "pg_counts": {
+        "workspaces": 118,
+        "records": 1050,
+        "tasks": 113,
+        "runs": 87
+      }
+    },
+    {
+      "batch": "release/linux.xml",
+      "passed": 23
+    }
+  ],
+  "roster_sha256": "5e3c4980baa171ce938d5b6797dc83641de4d5701224a7fb7d9716bfcc923458",
+  "source_manifest_sha256": "b54924cbaa0448ac81879128175938084443f3b71741c4269ad78c11e73d8bb3",
+  "final_snapshot_note": "One test file was aligned to the existing isolated public-evaluation fixture after 13 failures. All 1,749 tests of its shard were repeated. No product or tool sources changed.",
+  "final_source_manifest_sha256": "8f3fca4ba63d40af94fc66949fde2861ad8365510ea7299061370559ba5ce20f",
+  "final_snapshot": {
+    "fixed_sources": true,
+    "source_file_count": 1282,
+    "postgres_collected": 7291,
+    "postgres_passed": 7285,
+    "postgres_skipped": 6,
+    "failed": 0,
+    "passed_unique_with_linux": 7290,
+    "batches": [
+      {
+        "batch": "release/full/0.xml",
+        "passed": 1984,
+        "skipped": 3,
+        "pg_counts": {
+          "workspaces": 966,
+          "records": 10887,
+          "tasks": 981,
+          "runs": 875
+        }
+      },
+      {
+        "batch": "release/full/1.xml",
+        "passed": 1711,
+        "skipped": 2,
+        "pg_counts": {
+          "workspaces": 646,
+          "records": 10373,
+          "tasks": 579,
+          "runs": 526
+        }
+      },
+      {
+        "batch": "release/repeat/2.xml",
+        "passed": 1748,
+        "skipped": 1,
+        "pg_counts": {
+          "workspaces": 921,
+          "records": 10224,
+          "tasks": 916,
+          "runs": 717
+        }
+      },
+      {
+        "batch": "release/full/3.xml",
+        "passed": 1842,
+        "pg_counts": {
+          "workspaces": 735,
+          "records": 6481,
+          "tasks": 717,
+          "runs": 359
+        }
+      },
+      {
+        "batch": "release/linux.xml",
+        "passed": 23
+      }
+    ]
+  }
+}

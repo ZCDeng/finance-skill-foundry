@@ -32,7 +32,7 @@ function ShortcutMenu({items, filter, anchor, close}: {
     <div ref={list} role="listbox" aria-label="财务指令" id="fa-chat-shortcuts">
       {options.map((item, i) => <button key={item.id} type="button" role="option" aria-selected={cursor === i}
         id={'fa-choice-' + i} onClick={() => close(item)}>
-        {item.label}<small>{item.section}</small>
+        {item.label}<small>{item.section === '月结' ? '月结工具箱' : item.section}</small>
       </button>)}
     </div>
     {!options.length && <small>没有匹配的指令</small>}
@@ -42,7 +42,7 @@ function ShortcutMenu({items, filter, anchor, close}: {
 type Props = {
   history: ConversationHistory;
   busy: boolean;
-  onSend: (text: string) => Promise<boolean>;
+  onSend: (text: string, queue?: boolean) => Promise<boolean>;
   onStop: () => void;
 };
 
@@ -110,13 +110,15 @@ export function ConversationComposer({history, busy, onSend, onStop}: Props) {
     setMenu(undefined);
     box.current?.focus();
   }
-  async function send() {
+  const canControl = !history.shared || history.canManage || (!!history.memberId && history.memberId===history.turnAuthor);
+  const enqueue = !!history.shared && running;
+  async function send(queue=enqueue) {
     if (!text.trim() || disabled || menu) return;
     const prefix = reference ? `基于修订 ${reference.revision}（${reference.draftId}）\n` : '';
-    if (await onSend(prefix + text.trim())) {
+    if (await onSend(prefix + text.trim(), queue)) {
       clearSent();
       setError('');
-      setNotice(running ? '已补充说明' : '');
+      setNotice(queue ? '已提交下一轮问题' : running ? '已补充说明' : '');
       box.current?.focus();
     }
   }
@@ -134,7 +136,7 @@ export function ConversationComposer({history, busy, onSend, onStop}: Props) {
         {reference && <Button type="button" size="chip" variant="outline" aria-label="移除修订引用"
           disabled={disabled} onClick={() => setReference(undefined)}>基于修订 {reference.revision}<RiCloseLine size={14}/></Button>}
         <textarea ref={box} aria-label="消息" rows={3} disabled={pending > 0} readOnly={busy || loading}
-          placeholder={pending ? '请先回答上面的问题' : running ? '补充说明，让助手调整方向' : '输入消息，/ 选择指令，§ 引用文稿'}
+          placeholder={pending ? '请先回答上面的问题' : enqueue ? '输入下一轮问题，回车排队' : running ? '补充说明，让助手调整方向' : '输入消息，/ 选择指令，§ 引用文稿'}
           value={text} onChange={event => update(event.target.value, event.target.selectionStart)}
           onKeyDown={event => {
             if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229 || event.shiftKey) return;
@@ -143,20 +145,22 @@ export function ConversationComposer({history, busy, onSend, onStop}: Props) {
           }}/>
         {menu && <ShortcutMenu items={shortcuts} filter={menu.filter} anchor={box} close={close}/>}
         <div className="fa-chat-actions">
-          <Button type="button" variant="ghost" size="icon" aria-label="添加附件" title="添加附件" disabled={disabled}
+          {history.seat!=='viewer' && <><Button type="button" variant="ghost" size="icon" aria-label="添加附件" title="添加附件" disabled={disabled}
             onClick={() => void attach([])}><RiAttachment2 size={18}/></Button>
           <Button type="button" variant="ghost" size="icon" title="快捷指令" aria-label="快捷指令" disabled={disabled}
             onClick={() => setMenu({start: box.current!.selectionStart, end: box.current!.selectionEnd, filter: ''})}>
             <RiSlashCommands2 size={18}/>
           </Button>
           <Button type="button" variant="ghost" size="icon" title="引用文稿修订" aria-label="引用文稿修订" disabled={disabled}
-            onClick={() => void bindDraft()}>§</Button>
+            onClick={() => void bindDraft()}>§</Button></>}
           <span/>
-          {running && <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onStop}>
+          {enqueue && canControl && <Button type="button" size="sm" variant="outline" disabled={disabled || !text.trim()}
+            onClick={() => void send(false)}>补充</Button>}
+          {running && canControl && <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onStop}>
             <RiStopFill size={14}/>停止</Button>}
           <Button type="button" size={running ? 'sm' : 'icon'} disabled={disabled || !text.trim()}
-            aria-label={running ? '补充' : '发送'} onClick={() => void send()}>
-            {running ? '补充' : <RiArrowUpLine size={18}/>}
+            aria-label={enqueue ? '排队发送' : running ? '补充' : '发送'} onClick={() => void send()}>
+            {enqueue ? '排队发送' : running ? '补充' : <RiArrowUpLine size={18}/>}
           </Button>
         </div>
       </div>

@@ -1,8 +1,7 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { Bridge } from '../src/bridge.js';
-import { PreferencesProvider } from '../src/components/Preferences.js';
 import { ControlsPanel } from '../src/views/analysis/ControlsPanel.js';
 import type { ControlList, ControlRow } from '../src/views/analysis/controls.js';
 
@@ -80,13 +79,14 @@ it('copies the confirmation sheet for the person who compiled the books', async 
   expect(await screen.findByText(/已复制确认单（1 项）/)).toBeTruthy();
 });
 
-it('asks for a reviewer when an accepted difference waits on a second person', async () => {
+it('uses server identity to review without a typed name', async () => {
   const waiting: ControlRow = { ...broken, issue: { state: 'awaiting_review', blocking: true, disposition: { id: 'p1', decision: 'waived', reason: '已知', decided_by_name: '张会计' } } };
   const calls = mount((command) => command === 'finance-controls-list' ? listOf([waiting], true) : {});
   render(<ControlsPanel taskId="t" />);
-  fireEvent.change(await screen.findByLabelText('复核人'), { target: { value: '李经理' } });
+  await screen.findByText(/处置人 张会计/);
+  expect(screen.queryByLabelText('复核人')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: '复核通过' }));
-  await waitFor(() => expect(calls).toHaveBeenCalledWith('t', 'finance-control-disposition-review', { id: 'p1', reviewer: '李经理' }));
+  await waitFor(() => expect(calls).toHaveBeenCalledWith('t', 'finance-control-disposition-review', { id: 'p1' }));
   expect(screen.queryByRole('button', { name: '保存处置' })).toBeNull();
 });
 
@@ -112,14 +112,13 @@ it('lets an accepted difference be changed, and a stale control be retired with 
   await waitFor(() => expect(calls).toHaveBeenCalledWith('t', 'finance-controls-retire', { id: 'c2', reason: '已换用修正后的资料' }));
 });
 
-it('asks for the name of whoever accepts when a second review is required', async () => {
+it('never requests a local signature for dispositions', async () => {
   mount(() => listOf([broken], true));
   render(<ControlsPanel taskId="t" />);
   fireEvent.click(await screen.findByLabelText('接受差异并说明'));
   fireEvent.change(screen.getByLabelText('说明'), { target: { value: '已知' } });
   const save = screen.getByRole('button', { name: '保存处置' }) as HTMLButtonElement;
-  expect(save.disabled).toBe(true);
-  fireEvent.change(screen.getByLabelText('你的姓名'), { target: { value: '张会计' } });
+  expect(screen.queryByLabelText('你的姓名')).toBeNull();
   expect(save.disabled).toBe(false);
 });
 
@@ -281,49 +280,21 @@ it('turns second review on from a labelled switch', async () => {
   await waitFor(() => expect(calls).toHaveBeenCalledWith('t', 'finance-control-settings-save', { require_second_review: true }));
 });
 
-it('signs a disposition and offers the review with the current person\'s 署名, never as the reviewer of their own acceptance', async () => {
-  const people = [{ id: 'p1', name: '张三', role: 'manager' as const, signature: '财务部 张三' }];
-  const calls = mount((command) => command === 'finance-controls-list' ? listOf([broken]) : {});
-  const foundry = (globalThis as { foundry?: Partial<Bridge> }).foundry!;
-  Object.assign(foundry, {
-    preferencesGet: vi.fn(async () => ({ ok: true, value: { technical: false, brief_open: true, start: 'overview', samples_read: [], skipped_steps: {}, people, current_person: 'p1', tried: [], tips_open: true } })),
-    preferencesSet: vi.fn(),
-  });
-  const { unmount } = render(<PreferencesProvider><ControlsPanel taskId="t" /></PreferencesProvider>);
-  fireEvent.click(await screen.findByLabelText('接受差异并说明'));
-  fireEvent.change(screen.getByLabelText('说明'), { target: { value: '已知' } });
-  // Filled in, and still the manager's to change.
-  await waitFor(() => expect((screen.getByLabelText('你的姓名') as HTMLInputElement).value).toBe('财务部 张三'));
-  fireEvent.click(screen.getByRole('button', { name: '保存处置' }));
-  await waitFor(() => expect(calls).toHaveBeenCalledWith('t', 'finance-control-disposition-save', { control_id: 'c1', decision: 'waived', reason: '已知', decided_by_name: '财务部 张三' }));
-  unmount();
-
-  const waiting = (by: string): ControlRow => ({ ...broken, issue: { state: 'awaiting_review', blocking: true, disposition: { id: 'd1', decision: 'waived', reason: '已知', decided_by_name: by } } });
-  mount((command) => command === 'finance-controls-list' ? listOf([waiting('张会计')], true) : {});
-  Object.assign((globalThis as { foundry?: Partial<Bridge> }).foundry!, { preferencesGet: foundry.preferencesGet, preferencesSet: vi.fn() });
-  const second = render(<PreferencesProvider><ControlsPanel taskId="t" /></PreferencesProvider>);
-  expect(await screen.findByText(/处置人 张会计/)).toBeTruthy();
-  await waitFor(() => expect((screen.getByLabelText('复核人') as HTMLInputElement).value).toBe('财务部 张三'));
-  second.unmount();
-
-  mount((command) => command === 'finance-controls-list' ? listOf([waiting('财务部 张三')], true) : {});
-  Object.assign((globalThis as { foundry?: Partial<Bridge> }).foundry!, { preferencesGet: foundry.preferencesGet, preferencesSet: vi.fn() });
-  render(<PreferencesProvider><ControlsPanel taskId="t" /></PreferencesProvider>);
-  expect(await screen.findByText(/处置人 财务部 张三/)).toBeTruthy();
-  await waitFor(() => expect(foundry.preferencesGet).toHaveBeenCalledTimes(3));
-  await act(async () => {});
-  expect((screen.getByLabelText('复核人') as HTMLInputElement).value).toBe('');
+it('refuses to review the signed-in member’s own decision', async () => {
+  const waiting:ControlRow = {...broken,issue:{state:'awaiting_review', blocking:true,
+    disposition:{id:'d1', decision:'waived', reason:'已知', decided_by_name:'alice'}}};
+  mount(()=>({...listOf([waiting]),settings:{member_id:'alice',can_confirm:true,require_second_review:true}}));
+  render(<ControlsPanel taskId="t" />);
+  expect(await screen.findByText(/需要另一位财务经理复核/)).toBeTruthy();
+  expect((screen.getByRole('button',{name:'复核通过'}) as HTMLButtonElement).disabled).toBe(true);
+  expect(screen.queryByLabelText('复核人')).toBeNull();
 });
 
-it('reads the decider and the current 署名 as one person the way the backend does, whatever their case', async () => {
-  const people = [{ id: 'p1', name: 'Alice', role: 'reviewer' as const, signature: 'Alice Chen' }];
-  const waiting: ControlRow = { ...broken, issue: { state: 'awaiting_review', blocking: true, disposition: { id: 'd1', decision: 'waived', reason: '已知', decided_by_name: ' alice chen' } } };
-  mount((command) => command === 'finance-controls-list' ? listOf([waiting], true) : {});
-  const preferencesGet = vi.fn(async () => ({ ok: true, value: { technical: false, brief_open: true, start: 'overview', samples_read: [], skipped_steps: {}, people, current_person: 'p1', tried: [], tips_open: true } }));
-  Object.assign((globalThis as { foundry?: Partial<Bridge> }).foundry!, { preferencesGet, preferencesSet: vi.fn() });
-  render(<PreferencesProvider><ControlsPanel taskId="t" /></PreferencesProvider>);
-  expect(await screen.findByText(/处置人  ?alice chen/)).toBeTruthy();
-  await waitFor(() => expect(preferencesGet).toHaveBeenCalled());
-  await act(async () => {});
-  expect((screen.getByLabelText('复核人') as HTMLInputElement).value).toBe('');
+it('disables analyst decisions and displays the workspace review requirement', async () => {
+  mount(()=>({...listOf([broken]),settings:{member_id:'author',can_confirm:false,workspace_required:true,require_second_review:true}}));
+  render(<ControlsPanel taskId="t" />);
+  expect(await screen.findByText(/工作空间审批策略要求/)).toBeTruthy();
+  expect(screen.getByText(/复核需要财务经理权限/)).toBeTruthy();
+  expect(screen.getByLabelText('接受差异并说明').closest('fieldset')?.disabled).toBe(true);
+  expect(screen.getByRole('switch').hasAttribute('disabled')).toBe(true);
 });

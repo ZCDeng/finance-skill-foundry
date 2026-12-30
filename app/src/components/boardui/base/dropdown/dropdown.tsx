@@ -16,7 +16,6 @@ import {
   MENU_POPOVER_WIDTH,
 } from "@/components/boardui/base/dropdown/menu-styles.js";
 import { cx } from "@/utils/cx.js";
-import { useNativeCover } from "@/components/boardui/foundations/native-cover.js";
 import { useDismissOnOutsidePress, useTriggerToggle } from "@/utils/use-dismiss-on-outside-press.js";
 
 /**
@@ -75,8 +74,6 @@ const DropdownContext = createContext<DropdownContextValue | null>(null);
 export interface DropdownProps {
   isOpen?: boolean;
   onOpenChange?: (isOpen: boolean) => void;
-  /** Hide Electron native WebContentsView while open (defaults true for header/action menus). */
-  coversNative?: boolean;
   /** Trigger (a DropdownTrigger) followed by a DropdownPopover. */
   children: ReactNode;
 }
@@ -90,13 +87,12 @@ export interface DropdownProps {
  * props) and dismissal is restored via useDismissOnOutsidePress, the same
  * fix as Select and the date-picker family.
  */
-export function Dropdown({ isOpen: controlledOpen, onOpenChange, coversNative = true, children }: DropdownProps) {
+export function Dropdown({ isOpen: controlledOpen, onOpenChange, children }: DropdownProps) {
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLElement>(null);
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
 
   const isOpen = controlledOpen ?? uncontrolledOpen;
-  useNativeCover(coversNative && isOpen);
   const setOpen = (next: boolean) => {
     setUncontrolledOpen(next);
     onOpenChange?.(next);

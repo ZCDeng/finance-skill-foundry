@@ -58,7 +58,7 @@ def _compact(tool, *, short=False):
     view.input_schema = _without_help(tool.input_schema)
     if short and tool.name == "save_explanation_draft":
         view.description = (
-            "保存可编辑说明并校验。先完成所需下钻和 prepare_explanation，"
+            "保存可编辑说明并校验。先 prepare_explanation，核对指定合计的下钻及实算零值引用，"
             "使用相同 run_ids 和当前 requirements_id，优先采用 save_template_spec。"
             "仅在 repair_allowed 为真时按 completion.actions 修订并带 parent_id。"
             "只有核验通过的保存凭证才能作为交付结果。"

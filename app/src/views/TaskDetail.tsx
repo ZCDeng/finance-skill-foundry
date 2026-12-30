@@ -206,11 +206,11 @@ export function TaskDetail({
                                 // which version, and say where it opens.
                                 aria-label={
                                   isWorkbook(version)
-                                    ? `在表格软件里打开第 ${version.seq} 版交付物`
+                                    ? `下载工作簿第 ${version.seq} 版交付物`
                                     : `打开第 ${version.seq} 版交付物`
                                 }
                               >
-                                {isWorkbook(version) ? '在表格软件里打开' : '打开'}
+                                {isWorkbook(version) ? '下载工作簿' : '打开'}
                               </button>
                               {/*
                                 * The look, beside the handoff. A workbook row

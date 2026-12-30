@@ -55,3 +55,19 @@ def test_every_connection_in_the_kit_turns_extension_downloads_off() -> None:
         if re.search(r"\bduckdb\.connect\(", line)
     ]
     assert offenders == [], f"use duckdb_offline.connect: {offenders}"
+
+
+@pytest.mark.parametrize("low_memory,threads", [("0", 2), ("1", 1)])
+def test_billing_memory_profile_preserves_decimal_results_and_cleans_spill(tmp_path, monkeypatch, low_memory, threads):
+    monkeypatch.delenv("FOUNDRY_BILLING_THREADS", raising=False)
+    monkeypatch.setenv("FOUNDRY_BILLING_LOW_MEMORY", low_memory)
+    with duckdb_offline.billing_connection(":memory:", tmp_path) as connection:
+        assert connection.execute("SELECT current_setting('threads')").fetchone() == (threads,)
+        if low_memory == "1":
+            limit = connection.execute("SELECT current_setting('memory_limit')").fetchone()[0]
+            size, unit = limit.split()
+            assert unit == "MiB" and 243 < float(size) < 245
+        assert connection.execute("SELECT sum(i::DECIMAL(12,2) * 0.01) FROM range(101) t(i)").fetchone()[0] == 50.50
+        spill = Path(connection.directory.name)
+        assert spill.is_dir()
+    assert not spill.exists()

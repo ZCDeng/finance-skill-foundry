@@ -92,7 +92,7 @@
 .report-visual-data { min-width: 0; font-size: var(--fnd-size-small); }
 .report-visual-data[open] > summary { margin-bottom: 8px; }
 /*
- * The reading view injects the exported report HTML (electron/reports/format.ts), whose chart
+ * The reading view injects the exported report HTML (src/lib/reports/format.ts), whose chart
  * figures carry their own <summary>查看图表数据与说明</summary>. React's DisclosureSummary cannot
  * reach that markup, so this one scoped row redraws the quiet disclosure (DESIGN.md 折叠段落):
  * muted 12px/18px, a 14px Lucide chevron-right drawn as a mask, turned a quarter when open.
@@ -198,4 +198,13 @@
 }
 @layer layout {
 .report-prosemirror .report-note::before { content: attr(data-note-id); display: inline-flex; margin-right: 8px; color: var(--fnd-accent); font-size: var(--fnd-size-label); line-height: 1; vertical-align: super; font-weight: var(--fnd-weight-strong); }
+}
+
+@layer layout {
+.report-collaboration { display: grid; gap: 12px; min-width: 0; padding: 16px; border: 1px solid var(--fnd-line); border-radius: var(--fnd-radius-container); }
+.report-collaboration h3 { margin: 0 auto 0 0; }
+.report-collaboration .report-prosemirror { min-height: 220px; }
+.report-collaboration .report-comment { display: grid; grid-template-columns: minmax(0, 1fr) auto; }
+.report-collaboration .report-comment input { min-width: 0; }
+.report-collaboration p { margin: 0; overflow-wrap: anywhere; }
 }

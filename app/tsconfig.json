@@ -21,5 +21,5 @@
       "@/*": ["./src/*"]
     }
   },
-  "include": ["src", "tests", "electron", "vite.config.mts"]
+  "include": ["src", "tests", "vite.config.mts"]
 }

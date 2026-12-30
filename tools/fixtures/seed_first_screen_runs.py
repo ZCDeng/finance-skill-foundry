@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Seed three synthetic tasks for the first-screen check in tools/verify_ui_workspace.cjs.
+"""Seed three synthetic tasks for repeatable first-screen checks.
 
 Each task holds one analysis result of a kind 分析结果 must open on:
 

@@ -309,7 +309,7 @@ export function Deliverables({
               ) : null}
               <Button variant="outline" type="button" onClick={onOpenWorkbook}>
                 <RiFileExcel2Line size={14} aria-hidden />
-                {' 在表格软件里打开'}
+                {' 下载工作簿'}
                 <RiExternalLinkLine size={12} aria-hidden />
               </Button>
             </div>

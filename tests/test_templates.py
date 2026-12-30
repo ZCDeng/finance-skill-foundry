@@ -24,7 +24,8 @@ TABLES = {
     "补充数据模板_人数.xlsx": "人数",
 }
 MASTER_MAP_TEMPLATE = "补充数据模板_项目对照表.xlsx"
-ALL_TEMPLATES = sorted([*TABLES, MASTER_MAP_TEMPLATE])
+ALL_TEMPLATES = sorted([*TABLES, MASTER_MAP_TEMPLATE, "补充数据模板_收费明细导出规格.xlsx",
+                        "补充数据模板_催收成本与回收率.xlsx", "补充数据模板_往来调整清单.xlsx", "补充数据模板_预算执行表.xlsx"])
 
 
 def _cells(path: Path) -> dict:

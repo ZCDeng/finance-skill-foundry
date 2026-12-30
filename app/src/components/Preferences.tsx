@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import { bridge, type Feature, type Preferences } from '../bridge.js';
+import { bridge, isWebBridge, type Feature, type Preferences } from '../bridge.js';
+import { DEFAULT_PREFERENCES as DEFAULTS } from '../types/preferences.js';
 import { applyAccentPreference } from './boardui/theme/accent.js';
 
 /**
@@ -21,10 +22,17 @@ export type PreferencesState = {
 const AS_BEFORE: Preferences = {
   technical: true, brief_open: true, start: 'overview', accent: 'blue', samples_read: [], skipped_steps: {}, people: [], current_person: '', tried: [], tips_open: true, legacy_tools: true,
 };
-/** What a build that can keep the choices starts from until the saved file is read (electron/preferences.ts). */
-const DEFAULTS: Preferences = {
-  technical: false, brief_open: true, start: 'overview', accent: 'blue', samples_read: [], skipped_steps: {}, people: [], current_person: '', tried: [], tips_open: true, legacy_tools: false,
-};
+// Views replace the complete map. The web API merges task deltas, so untouched and
+// archived tasks must not be sent. An explicit empty list removes that task's marks.
+export function changedSteps(before: Preferences['skipped_steps'], next: Preferences['skipped_steps']) {
+  const changed: Preferences['skipped_steps'] = {};
+  for (const task of new Set([...Object.keys(before), ...Object.keys(next)])) {
+    const current = before[task] ?? [];
+    const updated = next[task] ?? [];
+    if (current.length !== updated.length || current.some(step => !updated.includes(step))) changed[task] = updated;
+  }
+  return changed;
+}
 
 const PreferencesContext = createContext<PreferencesState>({ preferences: AS_BEFORE, available: false, loaded: true, set: async () => {} });
 
@@ -48,7 +56,9 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     const before = preferences;
     setPreferences({ ...preferences, ...patch });
     try {
-      const answer = await api!.preferencesSet!(patch);
+      const update = isWebBridge() && patch.skipped_steps
+        ? { ...patch, skipped_steps: changedSteps(before.skipped_steps, patch.skipped_steps) } : patch;
+      const answer = await api!.preferencesSet!(update);
       setPreferences(answer.ok ? answer.value : before);
       if (!answer.ok) throw new Error(answer.message);
     } catch (failure) {

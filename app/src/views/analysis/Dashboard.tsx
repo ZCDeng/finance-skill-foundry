@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { PeriodCards, withTopicCards } from '../../web/publishedBoard.js';
+import { themeOrder } from '../../web/analysis.js';
+import { useContext, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { RiArrowRightLine, RiBarChartBoxLine, RiCheckLine, RiCloseLine, RiDashboardHorizontalLine, RiDownload2Line, RiPushpinLine, RiRefreshLine, RiSlideshow3Line, RiTableLine } from '@remixicon/react';
 import { bridge, when, type Answer, type AnalysisRevision, type AnalysisRun, type DatasetSnapshot } from '../../bridge.js';
 import { Figure } from '../../components/Figure.js';
@@ -30,7 +32,7 @@ import { cardSignature, isWhatIf, type CardDraft, type CarryAttempt, type CarryB
 import { newerRun, TEMPLATES, type Template } from './dashboardTemplates.js';
 import { drawsOn, figureView, rankItems, sameMatch } from './dashboardViews.js';
 import { acceptedCard, buildSnapshot, type SnapshotTask } from './dashboardSnapshot.js';
-import type { SnapshotFormat } from '../../../electron/reports/dashboard-snapshot.js';
+import type { SnapshotFormat } from '../../lib/reports/dashboard-snapshot.js';
 import { errorText, unwrap } from './shared.js';
 import './Dashboard.css';
 import { SectionIcon } from '../../components/SectionIcon.js';
@@ -53,7 +55,7 @@ const changedAmong = (board: Dashboard | null, ids: string[]) => (board?.cards ?
  * (``canRecompute``: the manager's own task, not archived): same calculation, newest files, each card back to 待认可.
  * ``onRecomputed`` then reads the task again, so the new runs are there to draw.
  */
-export function useDashboard(taskId: string | undefined, { canRecompute = false, onRecomputed }: { canRecompute?: boolean; onRecomputed?(): void } = {}) {
+export function useDashboard(taskId: string | undefined, { remoteBoard, canRecompute = false, onRecomputed }: { remoteBoard?: Dashboard | null; canRecompute?: boolean; onRecomputed?(): void } = {}) {
   const [dashboard, setDashboard] = useState<Dashboard | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [news, setNews] = useState<BoardNews | null>(null);
@@ -67,6 +69,9 @@ export function useDashboard(taskId: string | undefined, { canRecompute = false,
   after.current = onRecomputed;
   const recomputing = useRef(false);
   const show = useCallback((next: Dashboard | null) => {
+    // Reads and save responses can arrive in either order on different replicas.
+    const prior = current.current;
+    if (prior?.seq != null && (!next || (next.seq != null && next.seq < prior.seq))) return;
     current.current = next;
     setDashboard(next);
   }, []);
@@ -103,14 +108,18 @@ export function useDashboard(taskId: string | undefined, { canRecompute = false,
     if (read.dashboard && (read.recompute?.ready ?? 0) > 0 && allowed.current) void recompute(read.dashboard).catch(() => undefined);
     return read.dashboard;
   }, [recompute, show, taskId]);
+  const supplied = remoteBoard !== undefined;
   useEffect(() => {
     current.current = null;
     setDashboard(null);
-    setLoaded(false);
+    setLoaded(supplied);
     setNews(null);
     setCarryAttempt(null);
-    void load().catch(() => setLoaded(true));
-  }, [load]);
+    if (!supplied) void load().catch(() => setLoaded(true));
+  }, [load, supplied]);
+  useEffect(() => {
+    if (remoteBoard && remoteBoard.id !== current.current?.id) show(remoteBoard);
+  }, [remoteBoard, show]);
   const change = useCallback(async (edit: Edit) => {
     const api = bridge();
     if (!taskId || !api?.financeCall) throw new Error('此版本暂不支持看板。');
@@ -198,9 +207,10 @@ function accept(card: DashboardCard, signer: string): DashboardCard {
   return { ...card, state: 'accepted', ...(signer ? { accepted_by: signer } : {}) };
 }
 
-export function DashboardView({ task, state, runs, analyses, datasets, superseded = [], readOnly, tour, onOpenResult }: {
+export function DashboardView({ grouped, task, state, runs, analyses, datasets, superseded = [], readOnly, tour, onOpenResult }: {
   /** The task the board is on, as the page names it; without it the board has no export. */
   task?: SnapshotTask & { id: string };
+  grouped?: boolean;
   state: DashboardState;
   runs: AnalysisRun[];
   analyses: AnalysisRevision[];
@@ -211,7 +221,11 @@ export function DashboardView({ task, state, runs, analyses, datasets, supersede
   tour?: BoardTour;
   onOpenResult?(run: AnalysisRun): void;
 }) {
-  const { dashboard, loaded, load, change, news, dismiss } = state;
+  const { dashboard: monthly, loaded, load, change, news, dismiss } = state;
+  const {periodId,items} = useContext(PeriodCards);
+  const dashboard = withTopicCards(monthly, periodId, items);
+  const visibleRuns = items.length ? [...runs, ...items.map(item=>item.run)] : runs;
+  const fromTopic = (card: DashboardCard) => items.some(item=>item.card.id===card.id);
   const [tourAt, setTourAt] = useState(0);
   const root = useRef<HTMLDivElement>(null);
   const [busy, setBusy] = useState(false);
@@ -222,25 +236,27 @@ export function DashboardView({ task, state, runs, analyses, datasets, supersede
   const [presenting, setPresenting] = useState(false);
   const tried = useMarkTried();
   const replaced = useMemo(() => new Set(superseded), [superseded]);
-  const cards = dashboard?.cards ?? [];
+  const cards = (dashboard?.cards ?? []).filter(card => !grouped || !readOnly || acceptedCard(card));
   const board = cards.filter((card) => card.state !== 'explore');
   const proposed = cards.filter((card) => card.state === 'explore');
   // A what-if is never accepted, so it never waits for it.
   const waiting = board.filter((card) => card.state === 'pinned' && !isWhatIf(card.kind));
   const scenarios = board.filter((card) => isWhatIf(card.kind)).length;
-  const runOf = (card: DashboardCard) => runs.find((run) => run.id === card.run_id);
+  const runOf = (card: DashboardCard) => visibleRuns.find((run) => run.id === card.run_id);
   const contextOf = (run: AnalysisRun): FigureSourceContext => ({ run, analysis: analyses.find((row) => row.id === run.analysis_id), datasets, superseded: replaced });
   const stale = board.filter((card) => { const run = runOf(card); return run ? runIsStale(contextOf(run)) : false; });
-  const movable = board.flatMap((card) => { const next = newerRun(card, runs); return next && drawsOn(card, next) ? [{ card, next }] : []; });
+  const movable = board.filter(card=>!fromTopic(card)).flatMap((card) => { const next = newerRun(card, runs); return next && drawsOn(card, next) ? [{ card, next }] : []; });
 
   const act = (label: string, edit: Edit) => {
     setBusy(true); setError(''); setSaid('');
     void change(edit).then(() => setSaid(label), (failure) => setError(errorText(failure))).finally(() => setBusy(false));
   };
   const actions: CardActions = { readOnly, busy, act, onOpenResult, signer };
+  const cardActions = (card: DashboardCard) => fromTopic(card) ? {...actions, readOnly:true, onOpenResult:undefined} : actions;
   const accepted = board.filter(acceptedCard).length;
   // 汇报模式 shows what the one-page export would, then the what-ifs as what-ifs; a card still waiting stays off.
-  const laidOut = [...board.filter((card) => card.kind === 'figure'), ...board.filter((card) => card.kind !== 'figure')];
+  const groups = grouped ? themeOrder(board,visibleRuns,analyses) : [board];
+  const laidOut = groups.flatMap(rows => [...rows.filter(card => card.kind === 'figure'), ...rows.filter(card => card.kind !== 'figure')]);
   const shown = [...laidOut.filter((card) => card.state === 'accepted' && !isWhatIf(card.kind)), ...laidOut.filter((card) => isWhatIf(card.kind))];
   const canExport = Boolean(task && bridge()?.dashboardExport);
   // What each hint frames: the first figure that opens to its source, the 回款情景 card, and 导出一页纸 (or 汇报模式
@@ -260,12 +276,12 @@ export function DashboardView({ task, state, runs, analyses, datasets, supersede
     setBusy(true); setError(''); setSaid('');
     void (async () => {
       // Read once more first: a page is laid out from the board the manager is looking at, never one changed since.
-      const latest = await load();
+      const latest = withTopicCards(await load(),periodId,items);
       if (!latest || latest.id !== dashboard.id) {
         setError('看板刚在别处更新过，已重新读取，看过后再导出。');
         return;
       }
-      const snapshot = buildSnapshot({ board: latest, runs, contextOf, task, format, signer });
+      const snapshot = buildSnapshot({ board: grouped ? { ...latest, cards: themeOrder(latest.cards,visibleRuns,analyses).flat() } : latest, runs:visibleRuns, contextOf, task, format, signer });
       const out = unwrap(await api.dashboardExport!(task.id, format, snapshot));
       if ('cancelled' in out) return;
       const name = out.path.split(/[\\/]/).pop() ?? out.path;
@@ -287,12 +303,10 @@ export function DashboardView({ task, state, runs, analyses, datasets, supersede
   };
 
   if (!loaded) return <p role="status" className="analysis-note">正在读取看板…</p>;
-  const figures = board.filter((card) => card.kind === 'figure');
-  const charts = board.filter((card) => card.kind !== 'figure');
   return <div className="dashboard" ref={root}>
     {tour ? <TourHint at={tourAt} onStep={setTourAt} onEnd={tour.onEnd} /> : null}
     <div className="analysis-section-heading"><h3><SectionIcon icon={RiDashboardHorizontalLine} segment="report" />看板</h3></div>
-    <p className="analysis-note">每张卡都读自这个任务已经算好的结果，看过没问题就点「认可」。</p>
+    <p className="analysis-note">每张卡都读自已保存的计算结果。{items.length ? "专题发布的卡片只读，已纳入汇报和一页纸导出。" : "看过没问题就点「认可」。"}</p>
     {error && <p role="alert" className="analysis-message analysis-message--error">{error}</p>}
     {said && <p role="status" className="analysis-message">{said}</p>}
     {news ? <NewsLine news={news} onDismiss={dismiss} /> : null}
@@ -319,16 +333,24 @@ export function DashboardView({ task, state, runs, analyses, datasets, supersede
         <h4 id="dashboard-proposed" className="dashboard__group-title">助手提议</h4>
         <p className="analysis-note">助手提议的卡还不在看板上，钉住后才放上去。</p>
         {proposed.some((card) => card.kind === 'figure') && <div className="dashboard__figures">{proposed.filter((card) => card.kind === 'figure')
-          .map((card) => <BoardCard key={card.id} card={card} run={runOf(card)} contextOf={contextOf} actions={actions} />)}</div>}
+          .map((card) => <BoardCard key={card.id} card={card} run={runOf(card)} contextOf={contextOf} actions={cardActions(card)} />)}</div>}
         {proposed.some((card) => card.kind !== 'figure') && <div className="dashboard__charts">{proposed.filter((card) => card.kind !== 'figure')
-          .map((card) => <BoardCard key={card.id} card={card} run={runOf(card)} contextOf={contextOf} actions={actions} />)}</div>}
+          .map((card) => <BoardCard key={card.id} card={card} run={runOf(card)} contextOf={contextOf} actions={cardActions(card)} />)}</div>}
       </section>}
+      {groups.map((rows,index) => {
+        if (!rows.length) return null;
+        const figures = rows.filter(card => card.kind === 'figure');
+        const charts = rows.filter(card => card.kind !== 'figure');
+        return <div key={index} className="wa-stack">
+          {grouped && <h3>{index ? '经营情况' : '财务结果'}</h3>}
       {figures.length > 0 && <section aria-label="关键数字" className="dashboard__figures">
-        {figures.map((card) => <BoardCard key={card.id} card={card} run={runOf(card)} contextOf={contextOf} actions={actions} newer={movable.find((item) => item.card.id === card.id)?.next} spotlight={spotlit(card)} />)}
+        {figures.map((card) => <BoardCard key={card.id} card={card} run={runOf(card)} contextOf={contextOf} actions={cardActions(card)} newer={movable.find((item) => item.card.id === card.id)?.next} spotlight={spotlit(card)} />)}
       </section>}
       {charts.length > 0 && <section aria-label="图" className="dashboard__charts">
-        {charts.map((card) => <BoardCard key={card.id} card={card} run={runOf(card)} contextOf={contextOf} actions={actions} newer={movable.find((item) => item.card.id === card.id)?.next} spotlight={spotlit(card)} />)}
+        {charts.map((card) => <BoardCard key={card.id} card={card} run={runOf(card)} contextOf={contextOf} actions={cardActions(card)} newer={movable.find((item) => item.card.id === card.id)?.next} spotlight={spotlit(card)} />)}
       </section>}
+        </div>;
+      })}
       {!readOnly && <BoardAsks busy={busy} />}
       {!readOnly && <details className="analysis-details"><DisclosureSummary>从模板添加</DisclosureSummary>
         <TemplateChooser runs={runs} cards={cards} readOnly={readOnly} busy={busy} onAdd={addTemplate} compact />
@@ -336,7 +358,7 @@ export function DashboardView({ task, state, runs, analyses, datasets, supersede
     </>}
     {presenting && shown.length > 0 ? <BoardPresentation title={task ? [task.title, task.period].filter(Boolean).join(' · ') : '看板'} cards={shown}
       said={presentedSaid(shown, board.length - shown.length)} onClose={() => setPresenting(false)}
-      slide={(card) => <BoardCard key={card.id} card={card} run={runOf(card)} contextOf={contextOf} actions={actions} presenting />} /> : null}
+      slide={(card) => <BoardCard key={card.id} card={card} run={runOf(card)} contextOf={contextOf} actions={cardActions(card)} presenting />} /> : null}
     <AlertDialog open={confirmAll} onOpenChange={setConfirmAll}>
       <AlertDialogContent>
         <AlertDialogHeader>

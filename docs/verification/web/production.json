@@ -1,0 +1,165 @@
+{
+  "transport": {
+    "origin": "https://fa.d19.xin",
+    "https": true,
+    "index_assets": 3,
+    "anonymous": 401,
+    "invalid_login": 401,
+    "foreign_origin": 403,
+    "checked_utc": "2026-12-30T06:10:08+00:00"
+  },
+  "roles": {
+    "roles": [
+      "admin",
+      "manager",
+      "analyst",
+      "viewer"
+    ],
+    "cookies": "secure httponly strict",
+    "csrf_denial": 403,
+    "viewer_write": 403,
+    "analyst_manager_action": 403,
+    "storage": "PostgreSQL",
+    "checked_utc": "2026-12-30T06:10:24+00:00"
+  },
+  "workflow": {
+    "workspace": "acceptance",
+    "synthetic": true,
+    "versions": [
+      1,
+      2
+    ],
+    "same_file_changed_status": true,
+    "shared_with_manager": true,
+    "workspace_isolation": true,
+    "templates": 8,
+    "checked_utc": "2026-12-30T06:10:45+00:00"
+  },
+  "push": {
+    "workspace": "acceptance",
+    "synthetic": true,
+    "files_per_pack": 2,
+    "versions": [
+      1,
+      1,
+      2
+    ],
+    "revoked_status": 403,
+    "checked_utc": "2026-12-30T06:10:54+00:00"
+  },
+  "reference": {
+    "workspace": "acceptance",
+    "synthetic": true,
+    "controls": 83,
+    "datasets": 42,
+    "pass": 79,
+    "break": 4,
+    "pages": 2,
+    "pdf_bytes": 567842,
+    "elapsed": 293.77,
+    "checked_utc": "2026-12-30T06:14:58+00:00",
+    "pdf_sha256": "623b91868cd539a3d49f44dec385285723b695ab62f9b81c96e921b014c902dc"
+  },
+  "browser": {
+    "manager": {
+      "width": 1440,
+      "document_width": 1440,
+      "js_or_http_errors": []
+    },
+    "analyst": {
+      "width": 1280,
+      "document_width": 1280,
+      "js_or_http_errors": []
+    },
+    "viewer": {
+      "width": 390,
+      "document_width": 390,
+      "js_or_http_errors": []
+    },
+    "admin": {
+      "width": 1280,
+      "document_width": 1280,
+      "js_or_http_errors": []
+    },
+    "checked_utc": "2026-12-30T06:12:59+00:00"
+  },
+  "release": {
+    "origin": "https://fa.d19.xin",
+    "temporary_accounts_removed": 4,
+    "test_session_revoked": true,
+    "main_manager_login": true,
+    "main_manager_logout": true,
+    "checked_utc": "2026-12-30T06:15:55+00:00"
+  },
+  "services": {
+    "fa-d19-api-1": {
+      "image": "fa-d19-api:20261230.4",
+      "image_id": "sha256:feb7b704e0cc79e62777507cfa649d3e3b2e4543f9650902406503a973a1ff32",
+      "status": "running",
+      "network": "fa-d19_default",
+      "restart": "unless-stopped"
+    },
+    "fa-d19-db-1": {
+      "image": "postgres:17-alpine",
+      "image_id": "sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325",
+      "status": "running",
+      "network": "fa-d19_default",
+      "restart": "unless-stopped"
+    },
+    "fa-d19-redis-1": {
+      "image": "redis:7-alpine",
+      "image_id": "sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+      "status": "running",
+      "network": "fa-d19_default",
+      "restart": "unless-stopped"
+    },
+    "fa-d19-script-1": {
+      "image": "fa-d19-script:20261230.1",
+      "image_id": "sha256:00eb10f064334a1113a259d3e64700f5c55e7a137d62ff0a5250e1a5f0e378f6",
+      "status": "running",
+      "network": "none",
+      "restart": "unless-stopped"
+    },
+    "fa-d19-render-1": {
+      "image": "fa-d19-render:20261230.1",
+      "image_id": "sha256:783cb150325f0cbd230f039034cd8c8431b57492e2d965ba4b40b91ba90996ea",
+      "status": "running",
+      "network": "none",
+      "restart": "unless-stopped"
+    },
+    "fa-d19-web-1": {
+      "image": "fa-d19-web:20261230.1",
+      "image_id": "sha256:26a39c7fc0492d9d646f315abf5154e836b5dece951d703becbbca64278e6cfa",
+      "status": "running",
+      "network": "fa-d19_default",
+      "restart": "unless-stopped"
+    }
+  },
+  "deployment": "20261230.4",
+  "resource_check": {
+    "api_container_limit_mib": 810,
+    "billing_duckdb_mb": 256,
+    "billing_threads": 1,
+    "api_peak_cgroup_bytes": 848056320,
+    "api_oom_kills_during_retest": 0,
+    "first_attempt_oom": true,
+    "synthetic_receivables": 410902,
+    "synthetic_receipts": 359957,
+    "synthetic_properties": 11470,
+    "groups": 3
+  },
+  "initial_reference_build_seconds": 234.1,
+  "source_checksums": {
+    "foundry/duckdb_offline.py": "3ef768588f8b83c41ce8775c84bcd3e4dbf977b43cbe93445cb775cb3d50f9a0",
+    "foundry/period_result.py": "070a2713b0660cd21b031756d2125397f4db69c87eb074bc70b446b5df6c5da7",
+    "deploy/compose.single.yml": "dd979ad5da51923059a1e8bb45b931024d86242d9e3d11b1f17b83f1f1f6ae9d"
+  },
+  "formal_browser": {
+    "manager": {
+      "width": 1440,
+      "document_width": 1440,
+      "js_or_http_errors": []
+    },
+    "checked_utc": "2026-12-30T06:17:10+00:00"
+  }
+}

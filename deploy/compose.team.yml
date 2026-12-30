@@ -1,0 +1,36 @@
+services:
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: foundry
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}
+      FOUNDRY_DB_PASSWORD: ${FOUNDRY_DB_PASSWORD:?set FOUNDRY_DB_PASSWORD}
+    volumes:
+      - postgres:/var/lib/postgresql/data
+      - ../migrations:/migrations:ro
+      - ./init-db.sh:/docker-entrypoint-initdb.d/001-foundry.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d foundry"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  api:
+    environment:
+      FOUNDRY_DATABASE_URL: postgresql://foundry_app:${FOUNDRY_DB_PASSWORD}@db/foundry
+      FOUNDRY_REDIS_URL: redis://redis/0
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      render:
+        condition: service_started
+volumes:
+  postgres:

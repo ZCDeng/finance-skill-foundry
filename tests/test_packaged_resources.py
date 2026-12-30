@@ -18,7 +18,7 @@ from foundry.resources import resource_dir
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE_ROOT = ROOT / "foundry"
 RESOURCE_ROOT = PACKAGE_ROOT / "resources"
-MIRRORED_DIRS = ("method", "fixtures/period-smoke", "formulator-plugin")
+MIRRORED_DIRS = ("method", "fixtures/period-smoke")
 
 
 def _package_data_globs() -> list[str]:

@@ -158,10 +158,14 @@ class Reference:
                 "columns": {"revenue": "col_E_营业收入", "cost": "col_F_营业成本", "period_expense": "col_I_期间费用",
                             "impairment": "col_J_减值损失", "operating_profit": "col_K_营业利润",
                             "ar_end": "col_L_应收账款", "collection_rate_current": "col_M_本年收缴率"}}
+        from foundry.finance_basis import prepare_reference
+        inputs = prepare_reference(self.manager, context, {
+            "entities": [{"name": COMPANY, "values": group, "sensitivity": True}], "entity_tables": [city]
+        }, label=DECIDER)
         scenario = self.manager.save_scenario({
             "context_id": context["id"], "kind": "collection_health", "label": "回款健康（集团与城市公司）",
             # The group's 敏感性表 (毛利率 × 收缴率 → 距生死线) is on its board.
-            "inputs": {"entities": [{"name": COMPANY, "values": group, "sensitivity": True}], "entity_tables": [city]},
+            "inputs": inputs,
         })
         return self.manager.run_scenario({"scenario_id": scenario["id"]})
 

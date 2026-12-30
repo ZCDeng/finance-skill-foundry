@@ -167,12 +167,28 @@ def _operation_path(task: Task, operation_id: str) -> Path:
     return _task_inside(task, _operation_root(task) / f"{_operation_id(operation_id)}.json")
 
 
+def _operations(task: Task):
+    if task.store.db:
+        for key, record in task.store.db.items(task.id, "completion_operations").items():
+            yield _checked_operation(task, _operation_path(task, key), record)
+    else:
+        for path in _operation_root(task).glob("*.json"):
+            yield _read_operation_path(task, path)
+
+
 def _read_operation_path(task: Task, path: Path) -> dict[str, Any]:
     path = _task_inside(task, path)
     try:
-        record = json.loads(path.read_text(encoding="utf-8"))
+        record = (task.store.db.get(task.id, "completion_operations", path.stem)
+                  if task.store.db else json.loads(path.read_text(encoding="utf-8")))
     except (OSError, ValueError) as exc:
         raise FoundryError("completion operation is unavailable") from exc
+    return _checked_operation(task, path, record)
+
+
+def _checked_operation(task, path, record):
+    if not isinstance(record, dict):
+        raise FoundryError("completion operation is unavailable")
     check = dict(record)
     digest = check.pop("_integrity_hash", None)
     if not digest or digest != _hash(check) or record.get("task_id") != task.id or record.get("id") != path.stem:
@@ -181,10 +197,17 @@ def _read_operation_path(task: Task, path: Path) -> dict[str, Any]:
 
 
 def _write_operation(task: Task, record: dict[str, Any]) -> None:
-    record = json_value(record)
-    record.pop("_integrity_hash", None)
-    record["_integrity_hash"] = _hash(record)
-    write_json_atomic(_operation_path(task, record["id"]), record)
+    path = _operation_path(task, record["id"])
+    saved = json_value(record)
+    saved.pop("_integrity_hash", None)
+    if task.store.db and "seq" not in saved:
+        task.store.db.save_analysis(task.id, path.relative_to(task.root / "analysis"), saved)
+        record["seq"] = saved["seq"]
+    else:
+        saved["_integrity_hash"] = _hash(saved)
+        if task.store.db:
+            task.store.db.put(task.id, "completion_operations", saved["id"], saved)
+    write_json_atomic(path, saved)
 
 
 def _expire_record_locked(task: Task, record: dict[str, Any], clock: Clock | None) -> dict[str, Any]:
@@ -293,15 +316,12 @@ def list_completion_recoveries(task: Task, clock: Clock | None = None) -> dict[s
     parameter and returns no runtime request key, session id, snapshot ceiling,
     call id, or raw authority material.
     """
-    root = _operation_root(task)
     with exclusive(task.lock_path, timeout=10):
         saved_request_keys = _saved_completion_request_keys(task)
         saved_operation_revisions = _saved_operation_revisions(task)
         recoveries: list[dict[str, Any]] = []
-        if not root.exists():
-            return {"recoveries": recoveries}
-        for path in root.glob("*.json"):
-            record = _expire_record_locked(task, _read_operation_path(task, path), clock)
+        for entry in _operations(task):
+            record = _expire_record_locked(task, entry, clock)
             if record.get("status") not in {*TERMINAL, "repair_available"} or record.get("status") == "complete":
                 continue
             attempt = _latest_unsettled_payload(record)
@@ -375,7 +395,8 @@ class CompletionOperationStore:
                 stop_reason=None,
                 events=[{"type": "operation_started", "at": _iso(now)}],
             )
-            record["seq"] = AnalysisStore(self.task)._next_seq()
+            if not self.task.store.db:
+                record["seq"] = AnalysisStore(self.task)._next_seq()
             self._write_locked(record)
             return _public(record)
 
@@ -688,25 +709,10 @@ class CompletionOperationStore:
         return self._inside(self.root / f"{_operation_id(operation_id)}.json")
 
     def _list_locked(self) -> list[dict[str, Any]]:
-        if not self.root.exists():
-            return []
-        records = [self._read_path_locked(path) for path in self.root.glob("*.json")]
-        return sorted(records, key=lambda row: (row.get("seq", 0), row.get("created_at", ""), row["id"]))
+        return sorted(_operations(self.task), key=lambda row: (row.get("seq", 0), row.get("created_at", ""), row["id"]))
 
     def _read_locked(self, operation_id: str) -> dict[str, Any]:
-        return self._read_path_locked(self._path(operation_id))
-
-    def _read_path_locked(self, path: Path) -> dict[str, Any]:
-        path = self._inside(path)
-        try:
-            record = json.loads(path.read_text(encoding="utf-8"))
-        except (OSError, ValueError) as exc:
-            raise FoundryError("completion operation is unavailable") from exc
-        check = dict(record)
-        digest = check.pop("_integrity_hash", None)
-        if not digest or digest != _hash(check) or record.get("task_id") != self.task.id or record.get("id") != path.stem:
-            raise FoundryError("completion operation integrity check failed")
-        return record
+        return _read_operation_path(self.task, self._path(operation_id))
 
     def _write_locked(self, record: dict[str, Any]) -> None:
         _write_operation(self.task, record)

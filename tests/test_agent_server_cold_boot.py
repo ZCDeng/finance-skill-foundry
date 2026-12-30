@@ -500,7 +500,7 @@ def test_provider_budgets_preserve_every_contract_and_do_not_mutate_validators(t
     tools = build_tools(var_root=tmp_path, session_id="schema", seat="analysis",
                         workspace=tmp_path, search=lambda _: [])
     stages = {item["name"]: item["stage"] for item in tools_for_seat("analysis")}
-    assert len(stages) == 81
+    assert len(stages) == 92
     original = deepcopy({tool.name: tool.input_schema for tool in tools})
 
     def check_fields(source, projection):

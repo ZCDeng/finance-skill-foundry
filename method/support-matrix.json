@@ -378,6 +378,33 @@
         }
       },
       "professional_release": false
+    },
+    {
+      "method_id": "F13",
+      "name": "账龄组合坏账测算",
+      "basis": [
+        "management"
+      ],
+      "report_purpose": "management_analysis",
+      "effective_period": "manager-confirmed policy effective month",
+      "implementation": "provision_matrix",
+      "limit": "按确认比例估算组合减值。单项判断、政策合规判断和自动过账不在范围内。",
+      "resources": [
+        "accounting-basis.md",
+        "financial-statements/SKILL.md"
+      ],
+      "evidence": {
+        "deterministic": {
+          "status": "not_evaluated"
+        },
+        "live_model": {
+          "status": "not_evaluated"
+        },
+        "human_professional": {
+          "status": "not_reviewed"
+        }
+      },
+      "professional_release": false
     }
   ]
 }

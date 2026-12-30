@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('pdfjs-dist', () => ({ GlobalWorkerOptions: { workerSrc: '' }, getDocument: vi.fn() }));
 
-import { App } from '../src/App.js';
+import { TaskWorkspace as App } from '../src/TaskWorkspace.js';
 import type {
   AnalysisDraft,
   AnalysisDraftRow,
@@ -451,7 +451,7 @@ describe('the 成果库 side panel', () => {
     expect(sources.textContent).toContain('abcdef012345');
     expect(sources.textContent).toContain('华东区');
     expect(within(panel).getByRole('region', { name: '检查' }).textContent).toContain('数字引用需要处理');
-    fireEvent.click(within(panel).getByRole('button', { name: /^打开HTML/ }));
+    fireEvent.click(within(panel).getByRole('button', { name: /^下载HTML/ }));
     expect(onFile).toHaveBeenCalledWith(A, { kind: 'export', sha: htmlOfV2.sha256, format: 'html' }, 'open');
     fireEvent.change(within(panel).getByRole('combobox', { name: '和哪一版比较' }), { target: { value: v1Draft.draft_id } });
     await waitFor(() => expect(panel.querySelector('ins')).toBeTruthy());
@@ -471,7 +471,7 @@ describe('the 成果库 side panel', () => {
     const panel = screen.getByRole('complementary');
     expect(panel.textContent).toContain('距生死线（本年账单收缴率）、生死线收缴率');
     expect(panel.textContent).toContain('待认可 1 张；情景 1 张');
-    fireEvent.click(within(panel).getByRole('button', { name: /^打开/ }));
+    fireEvent.click(within(panel).getByRole('button', { name: /^下载/ }));
     expect(onFile).toHaveBeenCalledWith(A, { kind: 'dashboard', id: SNAPSHOT.id }, 'open');
     fireEvent.click(within(panel).getByRole('button', { name: /去这个任务的看板/ }));
     expect(onOpenTask).toHaveBeenCalledWith(A, 'dashboard');
@@ -483,8 +483,8 @@ describe('the 成果库 side panel', () => {
     fireEvent.click(screen.getByRole('button', { name: /^写回 Excel/ }));
     let panel = screen.getByRole('complementary');
     expect(panel.textContent).toContain('12 个');
-    fireEvent.click(within(panel).getByRole('button', { name: /在访达中显示/ }));
-    expect(onFile).toHaveBeenCalledWith(A, { kind: 'workbook', id: WORKBOOK.id }, 'reveal');
+    fireEvent.click(within(panel).getByRole('button', { name: /下载工作簿/ }));
+    expect(onFile).toHaveBeenCalledWith(A, { kind: 'workbook', id: WORKBOOK.id }, 'open');
     fireEvent.click(screen.getByRole('button', { name: /^收缴率计算/ }));
     panel = screen.getByRole('complementary');
     expect(panel.textContent).toContain('82.12%');
@@ -541,7 +541,6 @@ describe('opening 成果库 rows in the app', () => {
       deliverableOpen: vi.fn(async () => ok({ opened: 'archived.xlsx' })),
       harnessStatus: vi.fn(async () => ok({ wiring: { state: 'ready' as const }, consequence: null, origin: 'http://localhost:1' })),
       harnessOpen: vi.fn<NonNullable<Bridge['harnessOpen']>>(async (_intent, id) => ok({ sessionId: `session-${id}`, preset: 'analysis' })),
-      paneVisible: vi.fn(async (value: string) => ok({ screen: value })),
     } satisfies Partial<Bridge>;
     (globalThis as unknown as { foundry: Partial<Bridge> }).foundry = api;
     render(<App />);
@@ -586,7 +585,6 @@ describe('opening 成果库 rows in the app', () => {
       analysisState: vi.fn(async (id: string) => ok(stateOf(id === A.id ? A : archivedB))),
       harnessStatus: vi.fn(async () => ok({ wiring: { state: 'ready' as const }, consequence: null, origin: 'http://localhost:1' })),
       harnessOpen: vi.fn<NonNullable<Bridge['harnessOpen']>>(async (_intent, id) => ok({ sessionId: `session-${id}`, preset: 'analysis' })),
-      paneVisible: vi.fn(async (value: string) => ok({ screen: value })),
     } satisfies Partial<Bridge>;
     (globalThis as unknown as { foundry: Partial<Bridge> }).foundry = api;
     render(<App />);

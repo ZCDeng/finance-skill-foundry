@@ -9,7 +9,7 @@ from foundry.errors import FoundryError
 from foundry.analysis import AnalysisStore, _hash, _new
 from foundry.finance_completion_operations import CompletionOperationStore, list_completion_recoveries
 from foundry.finance_service import FinanceStore
-from foundry.fsutil import write_json_atomic
+from record_helpers import damage_record
 from foundry.task import TaskStore
 
 
@@ -238,7 +238,7 @@ def test_recoveries_exclude_settled_and_real_service_saved_before_settle(task):
         attempt.pop("draft_id", None)
         attempt.pop("completion_id", None)
     raw["_integrity_hash"] = _hash(raw)
-    write_json_atomic(path, raw)
+    damage_record(path, raw)
 
     assert result["completion_operation"]["id"] == saved_record["id"]
     assert result["completion_operation"]["revisions"][0]["call_id"] == "saved-call"
@@ -284,7 +284,7 @@ def test_recoveries_exclude_complete_operations_even_if_unsettled(task):
     raw["stop_reason"] = "complete"
     raw["finished_at"] = raw["updated_at"]
     raw["_integrity_hash"] = _hash(raw)
-    write_json_atomic(path, raw)
+    damage_record(path, raw)
 
     assert list_completion_recoveries(task) == {"recoveries": []}
 
@@ -304,7 +304,7 @@ def test_recoveries_fail_closed_on_corrupt_operation(task):
     path = task.root / "analysis" / "completion_operations" / f"{op['id']}.json"
     raw = __import__("json").loads(path.read_text())
     raw["status"] = "timed_out"
-    write_json_atomic(path, raw)
+    damage_record(path, raw)
 
     with pytest.raises(FoundryError, match="integrity"):
         list_completion_recoveries(task)
@@ -652,7 +652,7 @@ def test_late_settle_after_cancelled_or_failed_preserves_terminal_status(task):
     raw["stop_reason"] = "runtime_failed"
     raw["finished_at"] = raw["updated_at"]
     raw["_integrity_hash"] = _hash(raw)
-    write_json_atomic(failed_path, raw)
+    damage_record(failed_path, raw)
     late_failed = ops.settle(failed["id"], 1, draft("2"), completion("2", status="complete", repair_allowed=False))
     assert late_failed["status"] == "failed"
     assert late_failed["stop_reason"] == "runtime_failed"

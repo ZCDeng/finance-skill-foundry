@@ -1,5 +1,5 @@
-import { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { bridge, type PreviewSpec, type WorkbookPage } from '../bridge.js';
+import { lazy, Suspense, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { bridge, isWebBridge, type PreviewSpec, type WorkbookPage } from '../bridge.js';
 import { Button } from '../components/ui/button.js';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../components/ui/tabs.js';
 import './WorkbookPreviewPane.css';
@@ -35,7 +35,16 @@ function rowsOf(page: WorkbookPage) {
   return Array.from(rows);
 }
 
+const UniverWorkbook = lazy(() => import('./UniverWorkbook.js'));
+
 export function WorkbookPreviewPane({ preview }: { preview: PreviewSpec }) {
+  const fallback = <ArchivePreview preview={preview}/>;
+  return isWebBridge() ? <Suspense fallback={fallback}>
+    <UniverWorkbook key={preview.task + preview.sha256 + preview.page.sheet + preview.excel_range} preview={preview} fallback={fallback}/>
+  </Suspense> : fallback;
+}
+
+function ArchivePreview({preview}: {preview:PreviewSpec}) {
   const [page, setPage] = useState(preview.page);
   const [picked, setPicked] = useState<Cell | null>(null);
   const [problem, setProblem] = useState('');

@@ -3,7 +3,7 @@ import { createHash, webcrypto } from 'node:crypto';
 import { StrictMode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { AgentEvent, History } from '../electron/agent/client.js';
+import type { AgentEvent, History } from '../src/types/agent.js';
 import { ConversationPane } from '../src/views/conversation/ConversationPane.js';
 import { turnsOf } from '../src/views/conversation/conversation.js';
 import { press } from './press.js';
@@ -452,4 +452,22 @@ describe('recorded workbook sources', () => {
     expect(screen.queryByLabelText('原表定位')).toBeNull();
     expect(previewOpen).not.toHaveBeenCalled();
   });
+});
+
+it('queues another member’s question without sending it as steering or allowing stop', async () => {
+  const api=connect({shared:true, running:true, memberId:'b', turnAuthor:'a', canManage:false});
+  render(<ConversationPane {...props}/>);
+  const box=await input();
+  expect(screen.queryByRole('button',{name:'停止'})).toBeNull();
+  expect(screen.queryByRole('button',{name:'补充'})).toBeNull();
+  change(box,'下一轮核对预算');
+  fireEvent.click(button('排队发送'));
+  await waitFor(()=>expect(api.agentSend).toHaveBeenCalledWith('session',expect.objectContaining({text:'下一轮核对预算'})));
+  expect(api.agentControl).not.toHaveBeenCalled();
+  expect(await screen.findByText('已提交下一轮问题')).toBeTruthy();
+  api.emit({type:'start'},{type:'user',text:'下一轮核对预算',author:'b'});
+  expect(button('停止')).toBeTruthy();
+  change(box,'限定当月');
+  fireEvent.click(button('补充'));
+  expect(api.agentControl).toHaveBeenCalledWith('session','steer','限定当月');
 });

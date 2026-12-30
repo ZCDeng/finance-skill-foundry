@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseHTML } from 'linkedom';
-import { normalizeReportVisual, renderReportVisualSvg, reportVisualCaption, reportVisualMarkdown } from '../electron/reports/visuals.js';
+import { normalizeReportVisual, renderReportVisualSvg, reportVisualCaption, reportVisualMarkdown } from '../src/lib/reports/visuals.js';
 import contractFixtures from '../../tests/fixtures/report_visual_contract.json';
 
 function chart(overrides: Record<string, unknown> = {}) {

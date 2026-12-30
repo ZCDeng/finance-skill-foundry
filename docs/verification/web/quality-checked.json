@@ -1,0 +1,34 @@
+{
+  "baseline": "40e357c",
+  "baseline_s": [
+    1.3786,
+    1.2788,
+    1.143,
+    1.2127
+  ],
+  "web_s": [
+    1.8542,
+    1.8982,
+    1.6287,
+    1.6194
+  ],
+  "median_ratio": 1.3979129038731688,
+  "compared_tools": [
+    "advance",
+    "gap",
+    "migration",
+    "quality",
+    "resources",
+    "stress"
+  ],
+  "result_sha256": "c1489b125c4590c86c311de57905fd40dbaa9851ef8279384c11d0991ee4ec92",
+  "excluded_keys": [
+    "id",
+    "created_at"
+  ],
+  "input_rows": {
+    "property": 11470,
+    "receivable": 410902,
+    "receipt": 359957
+  }
+}

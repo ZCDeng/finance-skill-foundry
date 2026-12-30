@@ -286,6 +286,24 @@ def document_visuals(document: dict) -> list[dict]:
     return result
 
 
+def visual_pngs(document: dict) -> list[bytes]:
+    """Rasterize validated chart models only. Never accept user-provided SVG markup."""
+    from foundry.render.worker import render
+
+    visuals = document_visuals(document)
+    if len(visuals) > 20:
+        raise FoundryError("文稿最多包含 20 张图表，请按章节拆分。")
+    result = []
+    total = 0
+    for visual in visuals:
+        png = render("visual", visual=validate_visual(visual, allow_unresolved=False))
+        total += len(png)
+        if not png.startswith(b"\x89PNG\r\n\x1a\n") or len(png) > 1536 * 1024 or total > 12 * 1024 * 1024:
+            raise FoundryError("图表导出图片无效或超过容量，请拆分文稿。")
+        result.append(png)
+    return result
+
+
 def series_for_report(series: dict, *, selected_columns: list[str] | None = None) -> dict:
     """Transport displayed scalars losslessly while retaining the archive's original series."""
     result = copy.deepcopy(series)

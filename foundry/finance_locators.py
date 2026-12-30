@@ -59,6 +59,11 @@ def build_source_locator(
         letter = _row_column_letter(transformation, source_row) or _column_letter_for_field(
             transformation.get("header_columns"), _alias_candidates(field, aliases), row
         )
+        statement_letter = (row or {}).get("statement_column")
+        declaration = (transformation.get("structure") or {}).get("declaration") or {}
+        if (declaration.get("basis_kind") == "closed_statement" and isinstance(statement_letter, str)
+                and statement_letter in (declaration.get("statement_roles") or {})):
+            letter = statement_letter
         if letter and sheet:
             locator["excel_range"] = f"{sheet}!{letter}{source_row}"
     if kind == "pdf":
@@ -179,6 +184,51 @@ def _open_fact(store, fact_id: Any) -> dict[str, Any]:
     return {"status": "locator_forbidden"}
 
 
+def _bound_input_locator(store, run, row, column, refs):
+    """Price/volume and driver runs retain bound raw rows without cell locators."""
+    if (run.get("engine") != "finance" or column not in row or row[column] is None or not refs):
+        return None
+    # The bridge writes actual observations first, then the baseline. Changes
+    # link to a contributing input, never a fictional cell for a derived total.
+    ref = refs[-1] if column == "baseline" else refs[0]
+    if not isinstance(ref, dict):
+        return None
+    if column == "value" and "driver_model" in run["result"] and row.get("source_binding_ids"):
+        physical = ref.get("column")
+    elif "total_variance" in row:
+        revision = store.analysis.get_analysis(run["analysis_id"])
+        spec = revision.get("finance_spec") or {}
+        if revision.get("operation") != "variance" or spec.get("kind") != "price_quantity":
+            return None
+        field = {"price_contribution": "price", "interaction": "price",
+                 "quantity_contribution": "quantity", "volume_contribution": "quantity",
+                 "mix_contribution": "quantity", "total_variance": "quantity", "residual": "quantity",
+                 "actual": "quantity", "baseline": "quantity"}.get(column)
+        physical = spec.get("field_map", {}).get(field, field)
+    else:
+        return None
+    if not isinstance(physical, str) or not physical:
+        return None
+    sid, index = ref.get("dataset_id"), ref.get("row_index")
+    if sid not in run["bindings"].values() or type(index) is not int or index < 1:
+        return None
+    dataset = store.analysis.read_dataset(sid)
+    if index > len(dataset["rows"]):
+        return None
+    transform = dataset.get("transformation") or {}
+    original = transform.get("source_row_numbers")
+    number = original[index - 1] if original else ref["source_row"]
+    if physical not in dataset["rows"][index - 1]:
+        return None
+    locator = build_source_locator(dataset, number, field=physical)
+    if locator["kind"] == "xlsx":
+        letter = _column_letter_for_field(transform.get("header_columns"), (physical,), None)
+        if not letter or not locator.get("sheet"):
+            return None
+        locator["excel_range"] = f"{locator['sheet']}!{letter}{number}"
+    return {**locator, "row_index": index, "source_column": physical}
+
+
 def _open_run_cell(store, spec: dict) -> dict[str, Any]:
     try:
         run = store.analysis.get_run(str(spec["run_id"]))
@@ -197,10 +247,19 @@ def _open_run_cell(store, spec: dict) -> dict[str, Any]:
         return {"status": "locator_unavailable"}
     evidence = row.get("evidence") if isinstance(row.get("evidence"), dict) else {}
     refs = evidence.get(column, row.get("source_rows", [])) if column else row.get("source_rows", [])
-    locator = _locator_from_refs(refs)
+    locator = _locator_from_refs(refs) or _bound_input_locator(store, run, row, column, refs)
     if not locator:
         return {"status": "locator_unavailable"}
-    return _authorized_payload(store, run, locator)
+    result = _authorized_payload(store, run, locator)
+    if result["status"] == "ok":
+        if locator.get("kind") in {"csv", "json"}:
+            ref = next((r for r in refs if isinstance(r, dict) and r.get("source_locator") == locator), {})
+            if ref.get("row_index"):
+                result["locator"]["row_index"] = ref["row_index"]
+        chain = [r["finance_basis"] for r in refs if isinstance(r, dict) and r.get("finance_basis")]
+        if chain:
+            result["finance_basis"] = chain
+    return result
 
 
 def _fact_on_run(run: dict, fact_id: str) -> dict | None:

@@ -3,6 +3,7 @@ import json
 from copy import deepcopy
 
 import pytest
+from record_helpers import damage_record
 
 from foundry.analysis import _hash, _new
 from foundry.errors import FoundryError
@@ -155,7 +156,10 @@ def test_corrupt_context_or_source_is_refused_without_new_records(tmp_path, corr
     context = service.save_context({'bindings': bindings})
     path = (service._path('contexts', context['id']) if corruption == 'context'
             else service.analysis.root / 'datasets' / bindings['sales'] / 'data.json')
-    path.write_text('{}')
+    if corruption == 'context':
+        damage_record(path, {})
+    else:
+        path.write_text('{}')
     with pytest.raises((FoundryError, KeyError)):
         service.analysis_requirements_save(spec(bindings, context_id=context['id']))
     assert service.analysis._list('requirements') == []

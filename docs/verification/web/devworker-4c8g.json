@@ -1,0 +1,196 @@
+{
+  "import": {
+    "property": {
+      "rows": 45880,
+      "bytes": 6046154,
+      "seconds": 1.672
+    },
+    "receivable": {
+      "rows": 4849944,
+      "bytes": 585638693,
+      "seconds": 99.327
+    },
+    "receipt": {
+      "rows": 4238604,
+      "bytes": 478037397,
+      "seconds": 55.019
+    }
+  },
+  "solo": {
+    "seconds": [
+      12.197,
+      12.684,
+      12.432
+    ],
+    "median": 12.432,
+    "observed_slots": 1,
+    "min_host_available_mib": 4675,
+    "peak_group_mib": 3546,
+    "peak_api_mib": 2882,
+    "oom_kills": 0
+  },
+  "mixed2": {
+    "users": 10,
+    "simultaneous_submissions": 2,
+    "seconds": [
+      30.354,
+      29.86
+    ],
+    "distinct_saved": 2,
+    "equal_to_solo": true,
+    "read_requests": 518,
+    "p95_ms": 48.11,
+    "max_ms": 102.94,
+    "observed_slots": 2,
+    "min_host_available_mib": 3084,
+    "peak_group_mib": 4873,
+    "peak_api_mib": 4300,
+    "oom_kills": 0
+  },
+  "mixed3": {
+    "users": 10,
+    "simultaneous_submissions": 3,
+    "seconds": [
+      45.301,
+      32.178,
+      32.374
+    ],
+    "distinct_saved": 3,
+    "equal_to_solo": true,
+    "read_requests": 672,
+    "p95_ms": 53.12,
+    "max_ms": 177.7,
+    "observed_slots": 2,
+    "min_host_available_mib": 3091,
+    "peak_group_mib": 4877,
+    "peak_api_mib": 4299,
+    "oom_kills": 0
+  },
+  "six": {
+    "coverage": 72,
+    "first": "2020-09",
+    "last": "2026-08",
+    "property": 10000,
+    "receivable_count": 720000,
+    "receipt_count": 648000,
+    "monthly_reconciled": 60,
+    "restored_first": {
+      "month": "2021-09",
+      "balance": "1300000.00",
+      "developer": "0.00"
+    },
+    "restored_last": {
+      "month": "2026-08",
+      "balance": "7200000.00",
+      "developer": "0.00"
+    },
+    "current_year_receivable": "8000000.00",
+    "current_year_receipt": "7200000.00",
+    "initial_seconds": 33.789,
+    "repeat_seconds": 33.789
+  },
+  "migration": {
+    "seconds": [
+      59.776,
+      10.678,
+      10.67
+    ],
+    "months": 60,
+    "first": "2021-09",
+    "last": "2026-08",
+    "closing_balance": "85803366.48",
+    "observed_slots": 1,
+    "min_host_available_mib": 4732,
+    "peak_group_mib": 4870,
+    "peak_api_mib": 4299,
+    "oom_kills": 0
+  },
+  "initial": {
+    "solo": {
+      "seconds": [
+        24.025,
+        19.218,
+        19.099
+      ],
+      "median": 19.218
+    },
+    "mixed2": {
+      "users": 10,
+      "simultaneous_submissions": 2,
+      "seconds": [
+        38.206,
+        37.344
+      ],
+      "distinct_saved": 2,
+      "equal_to_solo": true,
+      "read_requests": 645,
+      "p95_ms": 49.32,
+      "max_ms": 103.72
+    },
+    "mixed3": {
+      "users": 10,
+      "simultaneous_submissions": 3,
+      "seconds": [
+        37.218,
+        36.281,
+        54.631
+      ],
+      "distinct_saved": 3,
+      "equal_to_solo": true,
+      "read_requests": 815,
+      "p95_ms": 41.58,
+      "max_ms": 115.65
+    },
+    "migration": "1024 MB limit reached"
+  },
+  "metadata": {
+    "release": "20261230.6",
+    "synthetic": true,
+    "origin": "https://fa.d19.xin",
+    "traffic": "10 HTTPS clients on the production host via the public Nginx virtual host, excluding WAN. Separate external SSE smoke test.",
+    "sample_interval_seconds": 1,
+    "slot_poll_seconds": 0.2,
+    "phase": "Import and first six-year run at 1024 MB. Final five-year benchmark, migration and repeated six-year checks at 1500 MB.",
+    "import_seconds": 156.018,
+    "three_runs_match_baseline": true
+  },
+  "settings": {
+    "cpu_quota_percent": 350,
+    "group_memory_high_mib": 4900,
+    "group_memory_max_mib": 5600,
+    "api_memory_max_mib": 4300,
+    "duckdb_mb": 1500,
+    "threads": 3,
+    "concurrent_jobs": 2,
+    "max_wait_seconds": 120
+  },
+  "public_event": {
+    "source": "external client over HTTPS",
+    "refresh_ms": 409.4,
+    "readback_ms": 1641.6,
+    "viewer_private_read": 403,
+    "analyst_rename": 403,
+    "readback": true
+  },
+  "formal_browser": {
+    "manager": {
+      "width": 1440,
+      "document_width": 1440,
+      "js_or_http_errors": []
+    },
+    "checked_utc": "2026-12-30T14:46:19+00:00"
+  },
+  "task_cleanup": {
+    "temporary_members_removed": 10,
+    "session_invalidated": true,
+    "formal_members": 4,
+    "formal_records": 0
+  },
+  "billing_logic_files": {
+    "foundry/compute/billing_limits.py": "ff5fc08cca08f53c94336413116a749494a4050b8697c46849ed172ce307d5ab",
+    "foundry/billing_detail.py": "6ba21ec1805945024b4cfaabba3fb6bee432d221320f30327c2f00c057f7e5e5",
+    "foundry/duckdb_offline.py": "0c32d18f339975817574b73c68e4b6526f30178074227260def8536fd41196ee",
+    "foundry/collection_toolkit.py": "29925fe6423f091430822eb82bba79398ada57d5c5b24ecf89378c7c601a789a",
+    "deploy/compose.single.yml": "7de46de09a652fb36a0e3045ba7fbecfd919e10396fba2b63620e58463250d56"
+  }
+}

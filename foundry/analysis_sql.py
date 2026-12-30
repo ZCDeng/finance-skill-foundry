@@ -501,7 +501,25 @@ def _stage_table(connection, alias: str, dataset: dict, expired: threading.Event
         )
 
 
-def execute_sql(datasets: dict[str, dict], spec: dict) -> dict:
+def execute_sql(datasets: dict[str, dict], spec: dict, *, var_root=None) -> dict:
+    from foundry.blobstore import enabled
+
+    if var_root is None or not enabled(var_root):
+        return _execute_sql(datasets, spec, None)
+    from foundry.compute.supervisor import QueryTimeout, supervised
+
+    try:
+        timeout = min(float(spec.get("timeout_seconds", 60)), 60)
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise FoundryError("SQL timeout must be positive and finite")
+        return supervised(_execute_sql, datasets, spec, var_root, timeout=timeout)
+    except QueryTimeout as exc:
+        return {"error": str(exc), "error_code": "timeout"}
+    except (FoundryError, ValueError, TypeError) as exc:
+        return {"error": str(exc), "error_code": "query_refused"}
+
+
+def _execute_sql(datasets, spec, var_root) -> dict:
     connection = None
     timer = None
     expired = threading.Event()
@@ -523,7 +541,7 @@ def execute_sql(datasets: dict[str, dict], spec: dict) -> dict:
             if connection is not None:
                 connection.interrupt()
 
-        timer = threading.Timer(spec.get("timeout_seconds", 15), interrupt)
+        timer = threading.Timer(min(spec.get("timeout_seconds", 60 if var_root else 15), 60), interrupt)
         timer.daemon = True
         timer.start()
 
@@ -538,7 +556,15 @@ def execute_sql(datasets: dict[str, dict], spec: dict) -> dict:
         for alias, dataset in datasets.items():
             if dataset["kind"] != "table":
                 continue
-            _stage_table(connection, alias, dataset, expired)
+            if var_root is not None and dataset.get("objects", {}).get("parquet"):
+                from foundry.compute.snapshots import parquet_path
+
+                columns = ", ".join(f"c{i} AS {quote_identifier(field['name'])}"
+                                    for i, field in enumerate(dataset["schema"]))
+                connection.execute(f"CREATE TABLE {quote_identifier(alias)} AS SELECT {columns} FROM read_parquet(?)",
+                                   [str(parquet_path(var_root, dataset))])
+            else:
+                _stage_table(connection, alias, dataset, expired)
             if expired.is_set():
                 raise FoundryError("SQL exceeded its execution time limit")
         connection.execute("SET enable_external_access=false")

@@ -7,7 +7,6 @@ import {
 } from 'react-aria-components';
 
 import { useDirection } from '@/components/boardui/foundations/direction.js';
-import { useNativeCover } from '@/components/boardui/foundations/native-cover.js';
 import { cx } from '@/utils/cx.js';
 import { buttonVariants } from './button.js';
 
@@ -28,7 +27,7 @@ export interface AlertDialogProps {
 
 /**
  * BoardUI AlertDialog on React Aria ModalOverlay (300ms iOS sheet scale/blur entrance,
- * automatic Electron WebContentsView cover lock, non-dismissable backdrop).
+ * non-dismissable backdrop).
  */
 function AlertDialog({ open: controlled, defaultOpen = false, onOpenChange, children }: AlertDialogProps) {
   const [uncontrolled, setUncontrolled] = useState(defaultOpen);
@@ -38,7 +37,6 @@ function AlertDialog({ open: controlled, defaultOpen = false, onOpenChange, chil
     if (controlled === undefined) setUncontrolled(next);
     onOpenChange?.(next);
   };
-  useNativeCover(open);
   return (
     <Ctx.Provider value={{ open, setOpen, descriptionId }}>
       {children}

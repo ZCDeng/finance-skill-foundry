@@ -13,6 +13,9 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import socket
+import threading
+import time
 import sys
 from typing import Any
 import uuid
@@ -23,6 +26,8 @@ from foundry.fsutil import write_json_atomic
 from foundry.locking import exclusive
 from foundry.task import TASK_ID_RE, Task, TaskStore, now_iso
 
+RENEW_SECONDS = 5
+LEASE_SECONDS = 20
 TERMINAL = {"completed", "failed", "cancelled"}
 COMMANDS = {
     "analysis-child-start", "analysis-script-start", "analysis-job-list",
@@ -69,25 +74,26 @@ def _process_identity(pid: int) -> dict[str, Any] | None:
     except PermissionError:
         return {"pid": pid, "birth": None}
     try:
-        inspected = subprocess.run(
-            ["/bin/ps", "-p", str(pid), "-o", "lstart=", "-o", "stat="],
-            capture_output=True, text=True, timeout=2,
-            env={"PATH": os.defpath, "LC_ALL": "C", "TZ": "UTC"},
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return {"pid": pid, "birth": None}
-    fields = inspected.stdout.split()
-    if inspected.returncode == 0 and len(fields) >= 6:
-        if fields[-1].startswith("Z"):
-            return None
-        return {"pid": pid, "birth": " ".join(fields[:-1])}
-    # The process can end between signal-zero and ps. Check that race without
-    # treating an unavailable ps implementation as proof of an exited runtime.
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return None
-    except PermissionError:
+        if sys.platform.startswith("linux"):
+            # /proc/<pid>/stat fields after the parenthesized command begin with state (3).
+            fields = Path(f"/proc/{pid}/stat").read_text().rsplit(")", 1)[1].split()
+            if fields[0] == "Z":
+                return None
+            return {"pid": pid, "birth": fields[19]}
+        if sys.platform == "darwin":
+            import ctypes
+            import struct
+
+            # Darwin PROC_PIDTBSDINFO, struct proc_bsdinfo: status and start timeval.
+            layout = struct.Struct("=12I48s6I2Q")
+            buffer = ctypes.create_string_buffer(layout.size)
+            read = ctypes.CDLL("/usr/lib/libproc.dylib").proc_pidinfo(pid, 3, 0, buffer, layout.size)
+            if read == layout.size:
+                info = layout.unpack(buffer.raw)
+                if info[1] == 5:  # SZOMB
+                    return None
+                return {"pid": pid, "birth": f"{info[-2]}.{info[-1]:06d}"}
+    except (IndexError, OSError, UnicodeError):
         pass
     return {"pid": pid, "birth": None}
 
@@ -118,6 +124,15 @@ class JobStore:
         self.lock_path = task.root / ".jobs.lock"
         self._safe(self.root)
 
+    def _guard(self):
+        db = self.task.store.db
+        return db.lock(self.task.id + "/jobs") if db else exclusive(self.lock_path, timeout=10)
+
+    def _job_ids(self):
+        db = self.task.store.db
+        keys = db.items(self.task.id, "jobs") if db else (path.stem for path in self.root.glob("*.json"))
+        return [key for key in keys if TASK_ID_RE.fullmatch(key)]
+
     def _safe(self, path: Path) -> Path:
         if not path.resolve().is_relative_to(self.task.root.resolve()):
             raise FoundryError("job path escapes its task")
@@ -135,7 +150,13 @@ class JobStore:
 
     def _read(self, job_id: str) -> dict[str, Any]:
         try:
-            record = json.loads(self._path(job_id).read_text(encoding="utf-8"))
+            path = self._path(job_id)
+            if self.task.store.db:
+                record = self.task.store.db.get(self.task.id, "jobs", job_id)
+                if record is None:
+                    raise ValueError("unknown job")
+            else:
+                record = json.loads(path.read_text(encoding="utf-8"))
         except (OSError, ValueError) as exc:
             raise FoundryError(f"job is unavailable: {job_id}") from exc
         if record.get("task_id") != self.task.id or record.get("id") != job_id:
@@ -145,6 +166,8 @@ class JobStore:
         return record
 
     def _write(self, record: dict[str, Any]) -> None:
+        if self.task.store.db:
+            self.task.store.db.put(self.task.id, "jobs", record["id"], record)
         write_json_atomic(self._path(record["id"]), record)
 
     @staticmethod
@@ -161,6 +184,11 @@ class JobStore:
         record = self.get(job_id, session_id=session_id)
         if record["status"] in TERMINAL:
             return record
+        if self._expired(record):
+            return self.settle(job_id, "failed", {}, session_id=record["session_id"],
+                               child_session_id=record["child_session_id"], only_if_expired=True)
+        if record.get("worker_host", socket.gethostname()) != socket.gethostname():
+            return record
         identity = record.get("runtime_identity") if record["kind"] == "child" else (
             record.get("worker_identity") or ({"pid": record["worker_pid"], "birth": None} if record.get("worker_pid") else None)
         )
@@ -174,7 +202,7 @@ class JobStore:
         return record
 
     def list(self, *, session_id: str | None = None) -> list[dict[str, Any]]:
-        records = [self.refresh(path.stem) for path in self.root.glob("*.json") if TASK_ID_RE.fullmatch(path.stem)]
+        records = [self.refresh(job_id) for job_id in self._job_ids()]
         return sorted((row for row in records if not session_id or row["session_id"] == session_id), key=lambda row: (row["created_at"], row["id"]))
 
     def create(self, context: CallContext, kind: str, spec: dict[str, Any], *, retry_of: str | None = None,
@@ -236,6 +264,7 @@ class JobStore:
             "status": "queued", "created_at": now_iso(), "cancel_requested": False,
             "retry_of": retry_of, "result": None, "events": [],
             "runtime_identity": runtime_identity,
+            "worker_host": socket.gethostname(), "lease_until": time.time() + LEASE_SECONDS,
         }
         # Historical registration is required for retries and closes the race
         # between resolving a parent and that parent refreshing its snapshots.
@@ -243,7 +272,7 @@ class JobStore:
             record["child_session_id"], role="analysis", parent_session_id=context.session_id,
             parent_context_revision=frozen["context_revision"],
         )
-        with exclusive(self.lock_path, timeout=10):
+        with self._guard():
             self._write(record)
         if kind == "script":
             self._launch(record)
@@ -257,11 +286,14 @@ class JobStore:
                 [*prefix, "--worker", record["id"],
                  "--var", str(self.task.store.var_root.resolve()), "--task", self.task.id],
                 cwd=str(Path(__file__).resolve().parent.parent),
-                env={"PATH": os.defpath, "LANG": "en_US.UTF-8"},
+                env={"PATH": os.defpath, "LANG": "en_US.UTF-8",
+                     **{k: os.environ[k] for k in ("FOUNDRY_DATABASE_URL", "FOUNDRY_VAR", "FOUNDRY_BLOB_ROOT",
+                                                   "FOUNDRY_BLOB_URL", "FOUNDRY_BLOB_TOKEN",
+                                                   "FOUNDRY_SCRIPT_SOCKET") if k in os.environ}},
                 stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 close_fds=True, start_new_session=True,
             )
-            with exclusive(self.lock_path, timeout=10):
+            with self._guard():
                 current = self.get(record["id"])
                 current["worker_pid"] = process.pid
                 current["worker_identity"] = _process_identity(process.pid)
@@ -273,19 +305,57 @@ class JobStore:
     def started(self, job_id: str, *, session_id: str, child_session_id: str,
                 runtime_pid: int | None = None) -> dict[str, Any]:
         identity = _runtime_identity(runtime_pid)
-        with exclusive(self.lock_path, timeout=10):
+        with self._guard():
             record = self.get(job_id, session_id=session_id)
             self._child(record, child_session_id)
+            if self._expired(record) and record["status"] not in TERMINAL:
+                raise FoundryError("job lease expired; retry creates a new job")
             if identity and record.get("runtime_identity") not in (None, identity):
                 raise FoundryError("job belongs to a different runtime process instance")
             if record["status"] != "queued":
                 return record
             if identity:
                 record["runtime_identity"] = identity
-            record.update(status="running", started_at=now_iso())
+            record.update(status="running", started_at=now_iso(), worker_host=socket.gethostname(),
+                          lease_until=time.time() + LEASE_SECONDS)
             record["events"].append({"status": "running", "at": record["started_at"]})
             self._write(record)
-            return record
+        if record["kind"] == "child" and runtime_pid == os.getpid():
+            threading.Thread(target=self._heartbeat, args=(job_id, child_session_id), daemon=True).start()
+        return record
+
+    @staticmethod
+    def _expired(record):
+        return "lease_until" in record and time.time() >= record["lease_until"]
+
+    def renew(self, job_id, child_session_id):
+        with self._guard():
+            record = self.get(job_id)
+            self._child(record, child_session_id)
+            if (record["status"] != "running" or self._expired(record)
+                    or record["worker_host"] != socket.gethostname()):
+                return False
+            record["lease_until"] = time.time() + LEASE_SECONDS
+            self._write(record)
+            return True
+
+    def _heartbeat(self, job_id, child_session_id):
+        while True:
+            time.sleep(RENEW_SECONDS)
+            try:
+                if not self.renew(job_id, child_session_id):
+                    return
+            except (FoundryError, OSError):
+                return
+
+    def reap(self):
+        expired = []
+        for job_id in self._job_ids():
+            record = self.get(job_id)
+            if record["status"] not in TERMINAL and self._expired(record):
+                if self.refresh(job_id)["status"] in TERMINAL:
+                    expired.append(job_id)
+        return expired
 
     @staticmethod
     def _child(record: dict[str, Any], child_session_id: str) -> None:
@@ -293,15 +363,19 @@ class JobStore:
             raise FoundryError("runtime child id does not match the provisioned job")
 
     def settle(self, job_id: str, status: str, result: dict[str, Any], *, session_id: str,
-               child_session_id: str) -> dict[str, Any]:
+               child_session_id: str, only_if_expired=False) -> dict[str, Any]:
         if status not in TERMINAL or not isinstance(result, dict):
             raise FoundryError("job completion requires a terminal status and JSON result")
         if len(json.dumps(result).encode()) > 4 * 1024 * 1024:
             raise FoundryError("job result exceeds 4 MiB; store artifacts and return their ids")
-        with exclusive(self.lock_path, timeout=10):
+        with self._guard():
             record = self.get(job_id, session_id=session_id)
             self._child(record, child_session_id)
             if record["status"] in TERMINAL:
+                return record
+            if self._expired(record):
+                status, result = "failed", {"error": "job lease expired", "recovery": "lease_expired"}
+            elif only_if_expired:
                 return record
             record.update(status=status, result=result, finished_at=now_iso())
             # Kept on the job beside its result, so a cancelled, failed or timed-out job has a time even
@@ -312,7 +386,7 @@ class JobStore:
             return record
 
     def cancel(self, job_id: str, *, session_id: str) -> dict[str, Any]:
-        with exclusive(self.lock_path, timeout=10):
+        with self._guard():
             record = self.get(job_id, session_id=session_id)
             if record["status"] in TERMINAL or record["cancel_requested"]:
                 return record
@@ -345,13 +419,19 @@ def _worker(var_root: Path, task_id: str, job_id: str) -> None:
                         session_id=parent, child_session_id=child)
             return
         jobs.started(job_id, session_id=parent, child_session_id=child)
+        threading.Thread(target=jobs._heartbeat, args=(job_id, child), daemon=True).start()
+
+        def cancelled():
+            current = jobs.get(job_id)
+            return current["cancel_requested"] or current["status"] in TERMINAL or jobs._expired(current)
+
         try:
             if jobs.get(job_id)["cancel_requested"]:
                 jobs.settle(job_id, "cancelled", {}, session_id=parent, child_session_id=child)
                 return
             run = AnalysisStore(jobs.task).run_script(
                 record["spec"], session_id=child, context_revision=1,
-                cancel_check=lambda: jobs.get(job_id)["cancel_requested"],
+                cancel_check=cancelled,
                 allowed=set(record["snapshot_ids"]),
                 frozen_period=record["context"].get("resolved_period"),
             )
@@ -415,10 +495,19 @@ def dispatch(args) -> bool:
 
 def worker_main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--worker", required=True)
+    mode = parser.add_mutually_exclusive_group(required=True)
+    mode.add_argument("--worker")
+    mode.add_argument("--reap", action="store_true")
     parser.add_argument("--var", required=True)
-    parser.add_argument("--task", required=True)
+    parser.add_argument("--task")
     args = parser.parse_args(argv)
+    if args.reap:
+        store = TaskStore(Path(args.var))
+        tasks = [store.get(args.task)] if args.task else store.list("active")
+        print(json.dumps({"expired": [job for task in tasks for job in JobStore(task).reap()]}))
+        return 0
+    if not args.task:
+        parser.error("--worker requires --task")
     _worker(Path(args.var), args.task, args.worker)
     return 0
 

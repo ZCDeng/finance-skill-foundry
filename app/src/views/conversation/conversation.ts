@@ -1,4 +1,4 @@
-import type { AgentEvent } from '../../../electron/agent/client.js';
+import type { AgentEvent } from '../../types/agent.js';
 import type { Bridge } from '../../bridge.js';
 
 export type ConversationHistory = Extract<Awaited<ReturnType<NonNullable<Bridge['agentHistory']>>>, {ok: true}>['value'];
@@ -24,6 +24,7 @@ export function string(value: unknown) {
 
 export interface Turn {
   user?: string;
+  author?: string;
   text: string;
   tools: Tool[];
   questions: Data[];
@@ -67,7 +68,7 @@ export function turnsOf(events: AgentEvent[]) {
     }
     turn.thinking = event.type === 'thinking';
     switch (event.type) {
-      case 'user': turn.user = event.text; break;
+      case 'user': turn.user = event.text; if (event.author) turn.author=event.author; break;
       case 'answer': turn.user = answerText(event.answers) || '已提交回答'; break;
       case 'text': turn.text += event.text; break;
       case 'delivery': turn.delivery = event.proof; break;
@@ -93,11 +94,12 @@ export function turnsOf(events: AgentEvent[]) {
 
 export function append(history: ConversationHistory, event: AgentEvent): ConversationHistory {
   return {...history, events: [...history.events, event],
+    turnAuthor: event.type === 'user' ? event.author : ['start','end','stopped'].includes(event.type) ? undefined : history.turnAuthor,
     running: event.type === 'start' ? true : event.type === 'end' || event.type === 'stopped' ? false : history.running,
     pending: event.type === 'end' ? event.pending : event.type === 'answer' ? 0 : history.pending};
 }
 
-// Main may include a live suffix in the snapshot while IPC events are in flight.
+// The history snapshot may already include events received over the live stream.
 // Match only the overlap, never deduplicate repeated text inside a stream.
 export function reconcile(history: ConversationHistory, queued: AgentEvent[]) {
   const events = history.events;

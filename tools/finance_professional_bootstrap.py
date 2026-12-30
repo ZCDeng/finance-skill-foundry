@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 from pathlib import Path
 import subprocess
 
@@ -26,6 +27,13 @@ CONFIRMED_FIELDS = ["purpose", "effective_period.start", "effective_period.end",
 
 def digest(value):
     return hashlib.sha256(json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode()).hexdigest()
+
+
+def _fixture_env():
+    """Use the same isolated file workspace as the public-case seed CLI."""
+    return {k: v for k, v in os.environ.items()
+            if not k.startswith("FOUNDRY_")
+            and not any(word in k.upper() for word in ("API_KEY", "TOKEN", "SECRET", "PASSWORD", "CREDENTIAL"))}
 
 
 def history_hashes(task_root):
@@ -73,7 +81,7 @@ def create(foundry: Path, var: Path, task: str, directory: Path, *, extra_bindin
         argv += [command, *map(str, parts)]
         if spec is not None:
             argv += ["--spec", json.dumps(spec, ensure_ascii=False)]
-        result = subprocess.run(argv, text=True, capture_output=True, timeout=90)
+        result = subprocess.run(argv, text=True, capture_output=True, timeout=90, env=_fixture_env())
         raw = {"returncode": result.returncode, "stdout": result.stdout, "stderr": result.stderr}
         filename = f"{len(log) + 1:03d}-{command}.json"
         (directory / filename).write_text(json.dumps(raw, ensure_ascii=False, indent=2))
@@ -173,7 +181,7 @@ def prepare_runtime(foundry, var, task, directory, case_id, dataset_ids):
         argv += [command, *map(str, parts)]
         if spec is not None:
             argv += ["--spec", json.dumps(spec, ensure_ascii=False)]
-        result = subprocess.run(argv, capture_output=True, text=True, timeout=90)
+        result = subprocess.run(argv, capture_output=True, text=True, timeout=90, env=_fixture_env())
         response = {"returncode": result.returncode, "stdout": result.stdout, "stderr": result.stderr}
         log.append({"command": command, "target": target, "spec": spec, "manager_fixture_action": manager,
                     "request_sha256": digest(argv), "response": response})

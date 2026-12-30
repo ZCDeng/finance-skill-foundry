@@ -1,5 +1,5 @@
 /**
- * 看板快照: what the board shows of its accepted cards, as the data the desktop prints (electron/reports/
+ * 看板快照: what the board shows of its accepted cards, as the data the desktop prints (src/lib/reports/
  * dashboard-snapshot.ts) and the backend holds to the board before filing it (foundry/dashboard_snapshot.py).
  *
  * Every figure, bar and step is read from the run the card reads, through the same views the board draws, so a page
@@ -10,7 +10,7 @@ import { accountingFigure } from '../../lib/figures.js';
 import {
   PAGE_FIGURES, pageCharts, type DashboardSnapshot, type SnapshotBridge, type SnapshotFigure, type SnapshotFormat, type SnapshotNamed,
   type SnapshotRank, type SnapshotText,
-} from '../../../electron/reports/dashboard-snapshot.js';
+} from '../../lib/reports/dashboard-snapshot.js';
 import { profitBridges } from './RunPanel.js';
 import { isWhatIf, matchingRows, type Dashboard, type DashboardCard } from './dashboardModel.js';
 import { figureView, rankItems, sameMatch } from './dashboardViews.js';

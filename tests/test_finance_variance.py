@@ -51,6 +51,10 @@ def test_profit_bridge_closes_and_links_sources():
     assert rows["cost"]["semantics"]["profit_impact_direction"] == "decrease"
     assert rows["cost"]["favorability"] == "unfavorable"
     assert len(rows["profit"]["source_rows"]) == 6
+    for row in out["rows"]:
+        assert {r["dataset_id"] for r in row["evidence"]["actual"]} == {"actual"}
+        assert {r["dataset_id"] for r in row["evidence"]["baseline"]} == {"budget"}
+        assert row["evidence"]["contribution"] == row["source_rows"]
     assert {row["comparison_status"] for row in out["rows"]} == {"complete"}
     assert not [
         d for d in out["diagnostics"] if d["code"] == "comparison_account_missing"

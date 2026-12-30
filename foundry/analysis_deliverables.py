@@ -86,9 +86,9 @@ def list_analysis_deliverables(store: AnalysisStore) -> dict:
                 "sha256": manifest["sha256"],
                 "created_at": manifest["created_at"],
                 # The state of the revision it was exported from, which is immutable.
-                "review_status": source["review_status"],
-                "publication_status": source["publication_status"],
-                "review_marker": _review_marker(source),
+                "review_status": manifest.get("review_status", source["review_status"]),
+                "publication_status": manifest.get("publication_status", source["publication_status"]),
+                "review_marker": manifest.get("review_marker", _review_marker(source)),
             }
         )
     return {"task_id": store.task.id, "drafts": listed, "exports": exports}

@@ -275,21 +275,23 @@ def _dashboard_overview(finance) -> dict:
     return {"recomputed": rows}
 
 
-def _collection_todo(task) -> list[dict]:
+def _collection_todo(task, *, state=None) -> list[dict]:
     """收费明细 and 收缴率口径 waiting on the manager. Nothing when the task has no detail tables."""
     from foundry.billing_detail import BillingDetailStore
 
     billing = BillingDetailStore(task)
-    details = billing.list()
+    details = state["details"] if state is not None else billing.list()
     if not details:
         return []
     items = [{"kind": "collection", "text": f"收费明细「{meta['name']}」的列还没确认", "target": "billing"}
              for meta in details if not meta.get("confirmation")]
-    caliber = billing.caliber()
+    caliber = state["caliber"] if state is not None else billing.caliber()
+    if not caliber:
+        return items
     if caliber.get("proposed"):
         items.append({"kind": "collection", "text": f"收缴率口径有一版建议（第 {caliber['proposed']['version']} 版）等你确认",
                       "target": "billing"})
-    elif not caliber.get("confirmed") and billing.runs():
+    elif not caliber.get("confirmed") and (state["runs"] if state is not None else billing.runs()):
         items.append({"kind": "collection", "text": "收缴率还在按默认口径试算，口径未确认", "target": "billing"})
     return items
 

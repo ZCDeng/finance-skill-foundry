@@ -9,8 +9,6 @@
       "record-reference",
       "emit-brief",
       "workpaper",
-      "launch-formulator",
-      "stop-formulator",
       "query-locked",
       "re-import"
     ],
@@ -89,6 +87,17 @@
       "workbook_range_preview",
       "workbook_preview",
       "workbook_apply",
+      "finance_basis_propose",
+      "owner_aging_run",
+      "provision_policy_propose",
+      "data_issues_read",
+      "data_issue_draft_note",
+      "prepayment_run",
+      "prepayment_threshold_propose",
+      "collection_variance_run",
+      "property_stress_run",
+      "roll_rate_run",
+      "collection_effort_run",
       "analysis_requirements_save",
       "analysis_requirements_list",
       "skill",
@@ -227,7 +236,11 @@
     "workbook-rollforward-export",
     "workbook-rollforward-preview",
     "workbook-rollforward-template-save",
-    "workbook-rollforward-templates"
+    "workbook-rollforward-templates",
+    "finance-basis-confirm",
+    "provision-policy-confirm",
+    "data-issue-accept",
+    "prepayment-threshold-confirm"
   ],
   "tools": {
     "create": {
@@ -278,20 +291,6 @@
       "stage": "delivery",
       "mutates_state": false,
       "serialized_bytes": 428
-    },
-    "launch-formulator": {
-      "command": "launch-formulator",
-      "kind": "execute",
-      "stage": "compute",
-      "mutates_state": true,
-      "serialized_bytes": 212
-    },
-    "stop-formulator": {
-      "command": "stop-formulator",
-      "kind": "execute",
-      "stage": "compute",
-      "mutates_state": true,
-      "serialized_bytes": 196
     },
     "query-locked": {
       "command": "query-locked",
@@ -382,7 +381,7 @@
       "kind": "edit",
       "stage": "compute",
       "mutates_state": true,
-      "serialized_bytes": 9214
+      "serialized_bytes": 9440
     },
     "finance_scenario_run": {
       "command": "finance-scenario-run",
@@ -940,6 +939,83 @@
       "mutates_state": true,
       "serialized_bytes": 3264,
       "builtin": true
+    },
+    "finance_basis_propose": {
+      "command": "finance-basis-propose",
+      "kind": "edit",
+      "stage": "compute",
+      "mutates_state": true,
+      "serialized_bytes": 411
+    },
+    "owner_aging_run": {
+      "command": "owner-aging-run",
+      "kind": "execute",
+      "stage": "compute",
+      "mutates_state": true,
+      "serialized_bytes": 378
+    },
+    "provision_policy_propose": {
+      "command": "provision-policy-propose",
+      "kind": "edit",
+      "stage": "compute",
+      "mutates_state": true,
+      "serialized_bytes": 385
+    },
+    "data_issues_read": {
+      "command": "data-issues-read",
+      "kind": "read",
+      "stage": "intake",
+      "mutates_state": false,
+      "serialized_bytes": 416
+    },
+    "data_issue_draft_note": {
+      "command": "data-issue-draft-note",
+      "kind": "edit",
+      "stage": "intake",
+      "mutates_state": true,
+      "serialized_bytes": 379
+    },
+    "prepayment_run": {
+      "command": "prepayment-run",
+      "kind": "execute",
+      "stage": "compute",
+      "mutates_state": true,
+      "serialized_bytes": 303
+    },
+    "prepayment_threshold_propose": {
+      "command": "prepayment-threshold-propose",
+      "kind": "edit",
+      "stage": "compute",
+      "mutates_state": true,
+      "serialized_bytes": 392
+    },
+    "collection_variance_run": {
+      "command": "collection-variance-run",
+      "kind": "execute",
+      "stage": "compute",
+      "mutates_state": true,
+      "serialized_bytes": 411
+    },
+    "property_stress_run": {
+      "command": "property-stress-run",
+      "kind": "execute",
+      "stage": "compute",
+      "mutates_state": true,
+      "serialized_bytes": 372
+    },
+    "roll_rate_run": {
+      "command": "roll-rate-run",
+      "kind": "execute",
+      "stage": "compute",
+      "mutates_state": true,
+      "serialized_bytes": 341
+    },
+    "collection_effort_run": {
+      "command": "collection-effort-run",
+      "kind": "execute",
+      "stage": "compute",
+      "mutates_state": true,
+      "serialized_bytes": 352
     }
   }
 }

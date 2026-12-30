@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Finance Foundry</title>
-    <link rel="stylesheet" href="/taskpane.css" />
+    <link rel="stylesheet" href="./taskpane.css" />
     <script src="https://appsforoffice.microsoft.com/lib/1/hosted/office.js"></script>
   </head>
   <body>
@@ -16,13 +16,13 @@
         </div>
         <details class="tech"><summary>技术信息</summary><div>工作簿标识：<code id="workbookId">尚未注册</code></div></details>
       </header>
-      <div id="status" class="status" role="status" aria-live="polite">请输入本地桥连接令牌，然后连接工作簿。</div>
+      <div id="status" class="status" role="status" aria-live="polite">请选择当前工作空间的任务，然后连接工作簿。</div>
 
       <section>
-        <label for="token">本地桥连接令牌</label>
-        <input id="token" type="password" autocomplete="off" />
+        <label for="task">分析任务</label>
+        <select id="task"></select>
         <div class="row">
-          <button id="saveToken">连接本地桥</button>
+          <button id="connect">连接任务</button>
           <button id="refreshContext">刷新上下文</button>
         </div>
       </section>
@@ -126,6 +126,6 @@
 
       <details class="tech"><summary>运行日志</summary><pre id="log"></pre></details>
     </main>
-    <script src="/taskpane.js"></script>
+    <script src="./taskpane.js"></script>
   </body>
 </html>

@@ -6,9 +6,9 @@ import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
 import { ReportEditor } from '../src/views/analysis/ReportEditor.js';
-import { documentFromMarkdown, documentToMarkdown } from '../electron/reports/format.js';
+import { documentFromMarkdown, documentToMarkdown } from '../src/lib/reports/format.js';
 import type { Answer } from '../src/bridge.js';
-import type { ReportDocument, ReportImportResult, ReportNode, ReportSource } from '../electron/reports/model.js';
+import type { ReportDocument, ReportImportResult, ReportNode, ReportSource } from '../src/lib/reports/model.js';
 
 const pdfjsMock = vi.hoisted(() => ({
   getDocument: vi.fn(),

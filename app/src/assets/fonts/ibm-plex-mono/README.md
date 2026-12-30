@@ -33,8 +33,7 @@ advance of every figure character.
 
 ## Report exports
 
-The faces also ship as app resources in `fonts/ibm-plex-mono/` (electron-builder
-`extraResources`), checked by `scripts/check-packaged-font.cjs` after packing.
+The rendering service loads the faces from this directory.
 HTML and PDF exports embed the three WOFF2 faces as data URLs under the same two
 families; Word embeds the Regular TTF; charts rasterized for Word load the WOFF2
 faces. See DESIGN.md 文稿和导出里的数字.

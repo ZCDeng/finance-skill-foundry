@@ -14,6 +14,21 @@ from foundry.finance_files import FinanceFiles
 from foundry.source_refresh import SourceRefreshService, SourceScope
 
 OPERATIONS = {
+    "prepayment-run": "prepayment_run",
+    "prepayment-threshold-propose": "prepayment_threshold_propose",
+    "collection-variance-run": "collection_variance_run",
+    "property-stress-run": "property_stress_run",
+    "roll-rate-run": "roll_rate_run",
+    "collection-effort-run": "collection_effort_run",
+    "prepayment-threshold-confirm": "prepayment_threshold_confirm",
+    "data-issues-read": "data_issues_read",
+    "data-issue-draft-note": "data_issue_draft_note",
+    "data-issue-accept": "data_issue_accept",
+    "finance-basis-propose": "finance_basis_propose",
+    "finance-basis-confirm": "finance_basis_confirm",
+    "owner-aging-run": "owner_aging_run",
+    "provision-policy-propose": "provision_policy_propose",
+    "provision-policy-confirm": "provision_policy_confirm",
     "finance-transaction-review-prepare": "finance_transaction_review_prepare",
     "finance-transaction-review-save": "finance_transaction_review_save",
     "finance-transaction-review-revoke": "finance_transaction_review_revoke",
@@ -287,17 +302,27 @@ def _dispatch_master_map_task(args, context):
 def dispatch(args):
     if args.cmd not in COMMANDS:
         return False
+    result = execute(args)
+    if args.cmd == "source-locator-preview-file":
+        print(result)
+        return True
+    print(json.dumps(result, ensure_ascii=False, allow_nan=False))
+    return True
+
+
+def execute(args):
+    """Run a validated operation without touching process-global stdout."""
+    if args.cmd not in COMMANDS:
+        raise FoundryError("unsupported operation")
     if args.cmd in MASTER_MAP_TEMPLATE_COMMANDS:
         result = _dispatch_master_map_template(args)
-        print(json.dumps(json_value(result), ensure_ascii=False, allow_nan=False))
-        return True
+        return json_value(result)
     context = resolve_context(Path(args.var), session_id=args.session or None, task_id=args.task or None)
     if context.task is None:
         raise FoundryError("finance analysis requires a task")
     if args.cmd in MASTER_MAP_TASK_COMMANDS:
         result = _dispatch_master_map_task(args, context)
-        print(json.dumps(json_value(result), ensure_ascii=False, allow_nan=False))
-        return True
+        return json_value(result)
     service = FinanceStore(context.task, snapshot_ids=context.snapshot_ids if context.session_id else None,
                            session_id=context.session_id, context_revision=context.context_revision,
                            actor=getattr(args, "actor", "") or None)
@@ -354,8 +379,7 @@ def dispatch(args):
         )
     elif args.cmd == "source-locator-preview-file":
         from foundry.finance_locators import stage_source_locator_preview
-        print(stage_source_locator_preview(service, _json(args.spec, "finance spec")))
-        return True
+        return str(stage_source_locator_preview(service, _json(args.spec, "finance spec")))
     elif args.cmd == "dashboard-carry":
         # Reads another task's board, so it takes the store of tasks, not a session's files.
         if context.session_id:
@@ -378,8 +402,7 @@ def dispatch(args):
         result = getattr(service, OPERATIONS[args.cmd])(
             _json_spec(args, "finance spec") if args.cmd in SPEC_FILE_COMMANDS else _json(args.spec, "finance spec")
         )
-    print(json.dumps(json_value(result), ensure_ascii=False, allow_nan=False))
-    return True
+    return json_value(result)
 
 
 def _json_spec(args, label):

@@ -14,34 +14,14 @@ permissions:
   contents: read
 
 jobs:
-  freeze-foundry:
-    name: Frozen CLI and offline agent (arm64)
-    runs-on: macos-15
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v6
-        with:
-          python-version: "3.14.2"
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-      - name: Verify bundled tokenizers
-        working-directory: foundry/resources/tiktoken_cache
-        run: shasum -a 256 -c SHA256SUMS
-      - name: Freeze and exercise the isolated CLI, script runner and agent
-        run: npm --prefix app run foundry && npm --prefix app run foundry:check
-
   test:
-    # One job on purpose: pytest drives vitest and both tsc projects through
-    # tests/test_app.py, and parity tests such as test_report_visuals need
-    # Python and app/node_modules on the same machine.
-    name: Tests (pytest, vitest, typecheck, build)
+    name: Linux tests (${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0, 1, 2, 3]
     runs-on: ubuntu-latest
     timeout-minutes: 65
-    env:
-      # Nothing here launches Electron itself.
-      ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
@@ -53,15 +33,39 @@ jobs:
           cache: npm
           cache-dependency-path: app/package-lock.json
 
+      - name: Verify bundled tokenizers
+        working-directory: foundry/resources/tiktoken_cache
+        run: shasum -a 256 -c SHA256SUMS
+      - name: Check deployment
+        run: docker compose -f deploy/compose.single.yml config -q
+      - name: Verify networkless Linux worker and signed downloads
+        if: matrix.shard == 0
+        shell: bash
+        run: |
+          security=$(docker info --format '{{json .SecurityOptions}}')
+          if grep -q '"name=apparmor"' <<<"$security"; then
+            profile=deploy/sandbox/worker.apparmor
+            sudo apparmor_parser -a "$profile"
+            trap 'sudo apparmor_parser -R "$profile"' EXIT
+            python3 deploy/sandbox/verify.py --apparmor
+          else
+            python3 deploy/sandbox/verify.py
+          fi
       - name: Install Python dependencies
-        run: uv sync --all-extras
+        run: |
+          uv sync --all-extras
+          uv run playwright install --with-deps chromium
       - name: Install app dependencies
         working-directory: app
         run: npm ci
 
-      - name: pytest (includes vitest and typecheck)
-        # -v names each test as it finishes, so a run stopped at the limit is still readable.
-        run: uv run pytest -v --durations=25
-      - name: Build renderer
-        working-directory: app
-        run: npx vite build
+      - name: Backend regression with isolated PostgreSQL
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: uv run python tools/verify_postgres.py --shards 4 --shard "$SHARD"
+      - name: Frontend, browser bridge and renderer
+        if: matrix.shard == 0
+        run: |
+          uv run pytest -v tests/test_app.py
+          npm run build --prefix app
+          uv run python app/tests/check_web_bridge.py

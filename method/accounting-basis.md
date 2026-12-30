@@ -57,3 +57,5 @@ Foundry does not post journal entries, initiate payments, or claim a live ERP co
 方法依据：[财政部 CAS 31](https://kjs.mof.gov.cn/zt/kjzzss/kuaijizhunzeshishi/200806/t20080618_46250.htm)、
 [IFRS 18 官方生效说明](https://www.ifrs.org/issued-standards/list-of-standards/ifrs-18-presentation-and-disclosure-in-financial-statements/)。
 本资源没有宣称覆盖完整准则体系，也不构成外部机构认证。
+
+账龄组合坏账测算使用经理确认且当期有效的政策。无默认比例。未确认时估算留空，分档不一致时停止计算。历史损失、前瞻性因素和合规性由经理判断。测算和草稿均不过账。

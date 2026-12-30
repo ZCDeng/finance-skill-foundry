@@ -17,7 +17,6 @@ from foundry.caliber import (
 from foundry.catalog import quote_ident
 from foundry.errors import LockRefused
 from foundry.fsutil import write_text_atomic
-from foundry.locking import exclusive
 from foundry.questions import load_questions
 from foundry.references import load_references
 from foundry.task import Filed, register_window_deliverable, task_for
@@ -115,7 +114,7 @@ def emit_brief(
     into a pair to serve it would have rewritten ninety-odd call sites to reach
     through a tuple for the thing they already had.
     """
-    with exclusive(window.root / ".lock"):
+    with window.lifecycle_lock():
         text = _emit_brief_locked(window)
         # Capture the exact bytes under the same lock: a late reference may
         # rewrite workpaper.md before the task archive is registered below.

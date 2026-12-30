@@ -1,0 +1,4 @@
+services:
+  script:
+    security_opt:
+      - apparmor=fa-foundry-worker

@@ -1,0 +1,257 @@
+import { CollectionBudgetMapping, type CollectionBudget } from './CollectionBudgetMapping.js';
+import { useEffect, useMemo, useState } from 'react';
+import { DisclosureSummary } from '../components/Disclosure.js';
+import { menuPath, parsePath } from '../web/menu.js';
+
+type Issue = {
+  id: string; table: string; rule: string; level: string; change: string; count: number;
+  rows: (string | number)[]; impact: string; message: string; amount: string | null; unit: string;
+  department?: string; draft?: string; reason?: string; link?: string;
+  previous_period?: string; previous_count?: number; previous_amount?: string; previous_unit?: string;
+  previous_department?: string;
+};
+type Field = { name: string; description: string; example: string | number; requirement: string; impact: string };
+type Template = { code: string; name: string; purpose: string; version: string; sheets: { name: string; fields: Field[] }[] };
+type Budget = { datasets: Record<string,string>; selection: { budget: string } | null };
+type Report = { issues: Issue[]; budgets: Budget | null; collection_budget?: CollectionBudget; comparison_periods?: string[] };
+type Session = { csrfToken: string; user: { role: string }; workspaceId: string };
+type Import = { issues: Issue[]; sheets?: { name: string; row_count: number; excluded_count: number; missing: string[]; unused: string[] }[] };
+type Filters = Pick<Issue, 'table'|'level'|'change'> & {department:string};
+const labels = { table: '来源表', level: '级别', department: '负责部门', change: '版本对比' };
+const empty = { table: '', level: '', department: '', change: '' };
+const changes = ['新出现', '仍存在', '已消失'];
+const levels = ['不能计算', '影响结果', '提醒'];
+const types = { '': '合同、调整、预算或催收成本（Excel）', receivable: '应收明细（CSV）', receipt: '实收明细（CSV）', property: '房产主数据（CSV）' };
+const displayMoney = new Intl.NumberFormat('zh-CN', {maximumFractionDigits: 2, minimumFractionDigits: 2});
+
+async function request<T>(url:string, options:RequestInit = {}):Promise<T> {
+  const res = await fetch(url, {credentials:'same-origin', ...options});
+  if (!res.ok) {
+    const error = await res.json().catch(() => null);
+    throw new Error(typeof error?.detail === 'string' ? error.detail : '请求失败，请稍后重试');
+  }
+  return res.json() as Promise<T>;
+}
+
+function Templates({items, base}: {items:Template[]; base:string}) {
+  return <section className="wa-card">
+    <h2>标准导入模板</h2>
+    <p>推荐用模板，已有台账也可以直接导入。预填版提供本任务中的城市公司和已确认的标准项目编号。</p>
+    {items.map(t => <details key={t.code} className="di-template">
+      <DisclosureSummary>{t.code}　{t.name} <small> · {t.purpose}</small></DisclosureSummary>
+      <div className="wa-actions">
+        <span>{t.code === 'T1' ? 'ZIP · 字段说明、CSV 表头和示例' : 'Excel'} · {t.version}</span>
+        <a className="wa-link" href={base + '/' + t.code}>下载空白版</a>
+        <a className="wa-link" href={base + '/' + t.code + '?prefill=true'}>下载预填版</a>
+      </div>
+      {t.sheets.map(s => <div key={s.name}>
+        <h3>{s.name}</h3>
+        <div className="wa-table"><table>
+          <thead><tr><th>字段</th><th>填报要求</th><th>示例</th><th>缺少时的影响</th></tr></thead>
+          <tbody>{s.fields.map(f => <tr key={f.name}>
+            <td>{f.name}{f.description !== f.name && <small> · {f.description}</small>}</td>
+            <td>{f.requirement}</td><td>{f.example}</td><td>{f.impact}</td>
+          </tr>)}</tbody>
+        </table></div>
+      </div>)}
+    </details>)}
+  </section>;
+}
+
+export default function DataIssues({taskId}: {taskId:string}) {
+  const base = '/api/tasks/' + encodeURIComponent(taskId);
+  const templates = base + '/import-templates';
+  const issues = base + '/data-issues';
+  const [session, setSession] = useState<Session>();
+  const [report, setReport] = useState<Report>();
+  const [items, setItems] = useState<Template[]>([]);
+  const [prepare, setPrepare] = useState(() => location.pathname.endsWith('/prepare'));
+  const [kind, setKind] = useState('');
+  const [filename, setFilename] = useState('');
+  const [error, setError] = useState('');
+  const [pending, setPending] = useState(false);
+  const [notice, setNotice] = useState('');
+  const [filters, setFilters] = useState<Filters>(empty);
+  const [comparison, setComparison] = useState({taskId, period: ''});
+  const comparePeriod = comparison.taskId === taskId ? comparison.period : '';
+  const [selected, setSelected] = useState('');
+  const [limit, setLimit] = useState(40);
+  const [revision, setRevision] = useState(0);
+  const manager = session?.user.role === 'manager';
+  const canEdit = manager || session?.user.role === 'analyst';
+  useEffect(() => {
+    const controller = new AbortController();
+    const {signal} = controller;
+    setError('');
+    setReport(undefined);
+    void request<Session>('/api/session', {signal}).then(async auth => {
+      const [data, specs] = await Promise.all([
+        request<Report>(issues + (comparePeriod ? '?compare_period=' + encodeURIComponent(comparePeriod) : ''), {signal}),
+        ['manager','analyst'].includes(auth.user.role) ? request<Template[]>(templates, {signal}) : [],
+      ]);
+      if (!signal.aborted) {
+        setSession(auth);
+        setReport(data);
+        setItems(specs);
+      }
+    }).catch(err => { if (!signal.aborted) setError(String(err.message)); });
+    return () => controller.abort();
+  }, [templates, issues, revision, comparePeriod]);
+
+  async function post<T>(url: string, body: FormData | object, done: (value:T) => string) {
+    if (!session || pending) return;
+    setPending(true);
+    setError('');
+    setNotice('');
+    try {
+      const headers = new Headers({'X-CSRF-Token': session.csrfToken});
+      if (!(body instanceof FormData)) headers.set('Content-Type','application/json');
+      const result = await request<T>(url, {method:'POST', headers, body: body instanceof FormData ? body : JSON.stringify(body)});
+      setNotice(done(result));
+      setRevision(n => n + 1);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '操作失败，请重试');
+    } finally {
+      setPending(false);
+    }
+  }
+
+  const rows = useMemo(() => (report?.issues ?? []).filter(row =>
+    (Object.keys(filters) as (keyof Filters)[]).every(k => !filters[k] || row[k] === filters[k]))
+    .sort((a,b) => levels.indexOf(a.level) - levels.indexOf(b.level) || changes.indexOf(a.change) - changes.indexOf(b.change)),
+  [report, filters]);
+  const detail = rows.find(r => r.id === selected);
+  const budgets = report?.budgets;
+  const budget = report?.collection_budget;
+  const url = parsePath(new URL(location.href));
+  const context = {ws: session?.workspaceId ?? '', period: url?.period, version: url?.version, topic: url?.topic};
+  const options = (key:keyof Filters) => [...new Set((report?.issues ?? []).map(r => r[key]).filter(Boolean))];
+  const switchView = (next:boolean) => {setPrepare(next); setError(''); setSelected('');};
+  return <div className="wa-stack di-page">
+    <style>{`
+      .di-page{min-width:0}
+      .di-page .di-template{border-top:1px solid color-mix(in srgb,currentColor 14%,transparent);padding:14px 0}
+      .di-page .wa-actions{display:flex;flex-wrap:wrap;align-items:center;gap:10px}
+      .di-page .di-template[open] .wa-actions{margin:15px 0}
+      .di-page .wa-table{max-width:100%;overflow:auto;margin:12px 0}
+      .di-page table{width:100%;white-space:nowrap;font-variant-numeric:tabular-nums}
+      .di-page td,.di-page th{padding:9px 11px;text-align:left}
+      .di-page small{font-weight:400;opacity:.8}
+      .di-page input,.di-page select{max-width:100%}
+      .di-page .di-review{margin:12px 0;border-inline-start:3px solid currentColor;padding:4px 16px;overflow-wrap:anywhere}
+      .di-page .di-file{position:relative;overflow:hidden}
+      .di-page .di-file input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+      .di-page .di-file:focus-within{outline:2px solid var(--fnd-accent-text)}
+      .di-page .di-reason{max-width:100%;flex:1 1 18em}
+      .di-page .di-num{text-align:right}
+      .di-page [aria-current="page"]{font-weight:650;text-decoration:underline;text-underline-offset:5px}
+    `}</style>
+    {canEdit && <nav aria-label="资料与问题" className="wa-actions">
+      <button className="wa-link" aria-current={!prepare ? 'page' : undefined} onClick={() => switchView(false)}>数据问题</button>
+      <button className="wa-link" aria-current={prepare ? 'page' : undefined} onClick={() => switchView(true)}>资料准备</button>
+    </nav>}
+    {error && <div role="alert" className="wa-error">{error} <button className="wa-link" onClick={() => setRevision(n => n + 1)}>重新读取</button>
+      {comparePeriod && <button className="wa-link" onClick={() => setComparison({taskId, period: ''})}>返回本期</button>}</div>}
+    {notice && <div role="status">{notice}</div>}
+    {!report && !error && <p role="status">正在读取资料…</p>}
+    {report && canEdit && <section className="wa-card">
+      <h2>导入并检查</h2>
+      <p>收费明细请删除姓名、电话和证件号列。系统只检查表头，请自行核查备注中的个人信息。</p>
+      <form className="wa-actions" onSubmit={e => {
+        e.preventDefault();
+        const form = e.currentTarget;
+        void post<Import>(templates, new FormData(form), result => {
+          form.reset();
+          setFilename('');
+          setKind('');
+          setFilters(empty);
+          setComparison({taskId, period: ''});
+          switchView(false);
+          return '已导入' + (result.sheets?.map(s => ' ' + s.name + ' ' + s.row_count + ' 行（排除 ' + s.excluded_count + ' 行）').join('、') ?? '收费明细') +
+            '，发现 ' + result.issues.length + ' 条问题记录。';
+        });
+      }}>
+        <select className="wa-input" aria-label="导入类型" name="kind" value={kind} onChange={e => {setKind(e.target.value);setFilename('');}}>
+          {Object.entries(types).map(([id,name]) => <option value={id} key={id}>{name}</option>)}
+        </select>
+        <label className="wa-button di-file">选择文件
+          <input required key={kind} aria-label="选择台账" name="file" type="file" accept={kind ? '.csv' : '.xlsx'}
+            onChange={e => setFilename(e.target.files?.[0]?.name ?? '')}/>
+        </label>
+        <span aria-live="polite" style={{overflowWrap:'anywhere'}}>{filename || '未选择文件'}</span>
+        <button disabled={pending} className="wa-primary">{pending ? '正在处理…' : '导入检查'}</button>
+        <a className="wa-link" href={menuPath('data/details', context)}>其他台账与多文件导入</a>
+      </form>
+      {budget?.kind && <CollectionBudgetMapping key={budget.dataset_id+'-'+budget.key}
+        budget={budget} base={templates} manager={manager} pending={pending}
+        save={(spec,message)=>void post(templates+'/collection-budget',spec,()=>message)}/>}
+      {budgets && Object.keys(budgets.datasets).length > 0 && <div className="wa-actions">
+        <b>比较预算</b><span>{budgets.selection?.budget ?? '等待经理选定'}</span>
+        {manager && Object.keys(budgets.datasets).filter(b => b !== '滚动预测').map(b =>
+          <button key={b} disabled={pending || b === budgets.selection?.budget} className="wa-button" onClick={() =>
+            void post(templates + '/budget', {budget:b}, () => '比较预算已选定为' + b)}>选择{b}</button>)}
+        {budgets.datasets['滚动预测'] && <small>滚动预测已单独保存</small>}
+        {budgets.selection && <a className="wa-link" href={menuPath('fin/variance', context)}>按选定预算分析预实差异</a>}
+      </div>}
+    </section>}
+    {report && prepare && canEdit ? <Templates items={items} base={templates}/> : report && <section className="wa-card">
+      <div className="wa-split">
+        <h2>数据问题清单</h2>
+        {canEdit && <a className="wa-link" href={issues + '/export?' + new URLSearchParams({...filters, compare_period: comparePeriod})}>导出 Excel</a>}
+      </div>
+      <div className="wa-actions">
+        {canEdit && !!report.comparison_periods?.length && <label>对比基准 <select className="wa-input" value={comparePeriod}
+          onChange={e => {setComparison({taskId, period: e.target.value}); setSelected(''); setLimit(40); setFilters(empty);}}>
+          <option value="">本期上一版</option>
+          {report.comparison_periods.map(month => <option key={month} value={month}>{month}</option>)}
+        </select></label>}
+        {(Object.keys(labels) as (keyof Filters)[]).map(key => <select key={key} aria-label={labels[key]} className="wa-input"
+          value={filters[key]} onChange={e => {setFilters({...filters, [key]:e.target.value}); setSelected(''); setLimit(40);}}>
+          <option value="">全部{labels[key]}</option>
+          {options(key).map(value => <option key={value} value={value}>{value}</option>)}
+        </select>)}
+        <span>共 {rows.length} 条</span>
+      </div>
+      {comparePeriod && <p>按各期最近一次检查对比。本期没有检查的来源不计入已消失。</p>}
+      {detail && <aside className="di-review" aria-label="问题处理">
+        <div className="wa-split"><b>{detail.table} · {detail.rule}</b>
+          <button className="wa-link" onClick={() => setSelected('')}>收起</button></div>
+        <p>{detail.message}　影响{detail.impact}。{detail.rows.length > 0 && '所在行 ' + detail.rows.join('、')}</p>
+        {detail.previous_count != null && <p>上次检查（{detail.previous_period || '上一版'}）共 {detail.previous_count} 处
+          {detail.previous_amount != null && '，金额 ' + displayMoney.format(Number(detail.previous_amount)) + ' ' + detail.previous_unit}
+          {detail.previous_department && '，负责部门 ' + detail.previous_department}。</p>}
+        {detail.reason && <p>经理已接受 · {detail.reason}</p>}
+        {detail.draft && <p>说明草稿 · {detail.draft}</p>}
+        {detail.link && <a className="wa-link" href={menuPath(detail.link === 'master-map' ? 'ops/projects' : 'close/controls', context)}>
+          前往{detail.link === 'master-map' ? '项目对照表' : '勾稽控制'}</a>}
+        {canEdit && detail.change !== '已消失' && <form key={detail.id} className="wa-actions" onSubmit={e => {
+          e.preventDefault();
+          const form = new FormData(e.currentTarget);
+          void post(issues + '/' + detail.id, Object.fromEntries(form), () => '已保存处理记录');
+        }}>
+          <select name="action" aria-label="处理方式" className="wa-input">
+            <option value="draft">起草说明</option>
+            {manager && <option value="department">指定负责部门</option>}
+            {manager && !detail.link && <option value="accept">接受并记录原因</option>}
+          </select>
+          <input name="value" className="wa-input di-reason" required maxLength={1000} aria-label="处理内容" placeholder="填写说明、负责部门或接受原因"/>
+          <button className="wa-button" disabled={pending}>保存</button>
+        </form>}
+      </aside>}
+      {!rows.length ? <p>{report.issues.length ? '没有符合筛选条件的问题。' : '暂无问题记录。导入台账后可在这里查看检查结果。'}</p> :
+        <div className="wa-table"><table><thead><tr>{['规则','来源表','级别','处数','金额','所在行','影响分析','负责部门','版本对比',...(comparePeriod ? ['对比期处数','对比期金额'] : []),'处理'].map(l => <th key={l}>{l}</th>)}</tr></thead>
+          <tbody>{rows.slice(0,limit).map(r => <tr key={r.id}>
+            <td><button className="wa-link" aria-expanded={r.id === selected} onClick={() => setSelected(selected === r.id ? '' : r.id)}>{r.rule}</button></td>
+            <td>{r.table}</td><td>{r.level}</td><td className="di-num">{comparePeriod && r.change === '已消失' ? 0 : r.count}</td>
+            <td className="di-num">{r.amount == null || (comparePeriod && r.change === '已消失') ? '—' : displayMoney.format(Number(r.amount)) + ' ' + r.unit}</td>
+            <td>{r.rows.slice(0,2).map(line => String(line).match(/(\d+)\s*行?$/)?.[1] ?? line).join('、') || '—'}{r.rows.length > 2 && '…'}</td><td>{r.impact}</td>
+            <td>{r.department || '—'}</td><td>{r.change}</td>
+            {comparePeriod && <><td className="di-num">{r.previous_count ?? '—'}</td>
+              <td className="di-num">{r.previous_amount == null ? '—' : displayMoney.format(Number(r.previous_amount)) + ' ' + r.previous_unit}</td></>}
+            <td>{r.change === '已消失' ? '—' : r.reason ? '已接受' : r.draft ? '已起草' : '待处理'}</td>
+          </tr>)}</tbody>
+        </table></div>}
+      {rows.length > limit && <button className="wa-button" onClick={() => setLimit(n => n + 80)}>显示更多</button>}
+    </section>}
+  </div>;
+}

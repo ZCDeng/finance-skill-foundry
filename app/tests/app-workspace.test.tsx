@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Answer, Bridge, GalleryRow, TaskRow } from '../src/bridge.js';
-import { App } from '../src/App.js';
+import { TaskWorkspace as App } from '../src/TaskWorkspace.js';
 import { press } from './press.js';
 
 vi.mock('../src/views/Analysis.js', () => ({
@@ -37,7 +37,6 @@ function mount(overrides: Partial<Bridge> = {}) {
     gallery: vi.fn(async () => ok([])),
     harnessStatus: vi.fn(async () => ok({ wiring: { state: 'ready' as const }, consequence: null, origin: 'http://localhost:1' })),
     harnessOpen: vi.fn<NonNullable<Bridge['harnessOpen']>>(async (_intent, id, seed) => ok({ sessionId: `session-${id}`, preset: 'analysis', submitted: seed?.submit === true })),
-    paneVisible: vi.fn(async (value: string) => ok({ screen: value })),
     ...overrides,
   } satisfies Partial<Bridge>;
   (globalThis as unknown as { foundry: Partial<Bridge> }).foundry = api;

@@ -8,8 +8,7 @@
 .fnd-shell__body {
   display: flex; flex-direction: column; flex: 1; min-width: 0; min-height: 100vh;
 }
-.fnd-shell:is([data-screen='analysis'], [data-screen='workbench']) .fnd-shell__body,
-.fnd-shell[data-embedded='yes'] .fnd-shell__body {
+.fnd-shell:is([data-screen='analysis'], [data-screen='workbench']) .fnd-shell__body {
   height: 100vh; min-height: 0; overflow: hidden;
 }
 .fnd-sidebar__logo { width: 32px; height: 32px; margin: 0; }
@@ -40,8 +39,8 @@
 /*
  * The title bar's own tabs (R14, KTD13). Gold marks where the reader is: the
  * current tab, a hover. Written under `.fnd-head` because `.fnd-head__tab` is
- * also the back button on 成果库 and 任务 and the Formulator start and stop
- * button, and those keep the neutral rule above. No pill: a tab is its words
+ * also the back button on 成果库 and 任务. Those secondary
+ * buttons keep the neutral rule above. No pill: a tab is its words
  * at the strong weight, as tall as the bar, with a 2px gold line on the bar's
  * bottom edge. The current tab holds the line; a hover grows it from the
  * middle and takes it back on leave. Focus keeps whichever state the tab is
@@ -522,12 +521,6 @@
 
 /* -- the task bar --------------------------------------------------------- */
 
-/*
- * Height is not free here: the harness page is a native view positioned in
- * window coordinates, so main has to know how tall this strip is to leave room
- * for it. `electron/harness/bounds.ts` carries the same number and
- * `bounds.test.ts` pins the two together.
- */
 .fnd-taskbar {
   display: flex;
   flex-shrink: 0;
@@ -601,23 +594,6 @@
 .fnd-card:disabled:hover {
   border-color: var(--fnd-line);
   background: var(--fnd-surface);
-}
-
-/*
- * Where a page is embedded the shell is exactly the window and clips.
- * Everywhere else it keeps the scrolling column.
- *
- * The embedded page is a native view in window coordinates, so it does not move
- * when the document scrolls -- anything behind it that could scroll away would
- * slide out from under a view that stays put.
- */
-.fnd-shell[data-embedded='yes'] {
-  height: 100vh;
-  overflow: hidden;
-}
-
-.fnd-shell[data-embedded='yes'] .fnd-column {
-  padding-top: 0;
 }
 
 /* -- naming a task -------------------------------------------------------- */
@@ -865,13 +841,6 @@ textarea.fnd-field {
 
 /* -- the task bar's own controls ------------------------------------------ */
 
-/*
- * A native `select`, and that is the whole reason it is one.
- *
- * The page under this strip is a `WebContentsView` in window coordinates, so
- * any menu this app drew in its own document would open behind it. A native
- * select's menu is drawn by the platform, above every view in the window.
- */
 .fnd-picker {
   flex: 0 1 auto;
   max-width: 280px;
@@ -955,18 +924,6 @@ textarea.fnd-field {
 }
 
 /* -- what is behind the embedded page ------------------------------------- */
-
-/*
- * The column scrolls on the embedded screens too.
- *
- * It is capped at the window there, and the guide is taller than a short
- * window. Without this the bottom of it -- which is the form that gets a cold
- * install moving -- is simply not reachable.
- */
-.fnd-shell[data-embedded='yes'] .fnd-column {
-  min-height: 0;
-  overflow-y: auto;
-}
 
 .fnd-booting {
   display: flex;
@@ -1104,14 +1061,6 @@ textarea.fnd-field {
 
 /* -- the guide ------------------------------------------------------------ */
 
-/*
- * A layer, not another screen.
- *
- * The runtime's page is a native view over this area and `App` takes its
- * rectangle away while the guide is up, so there is nothing behind this to dim.
- * The wash is what makes the card read as sitting on top of the window rather
- * than as a fifth destination inside it.
- */
 .fnd-scrim {
   min-height: 100%;
   display: flex;

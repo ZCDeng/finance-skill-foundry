@@ -17,7 +17,6 @@ function install(saved: Partial<Preferences> = {}) {
     preferencesGet: vi.fn(async () => ({ ok: true, value: preferences })),
     preferencesSet: vi.fn(async (patch: Partial<Preferences>) => { preferences = { ...preferences, ...patch }; return { ok: true, value: preferences }; }),
     appInfo: vi.fn(async () => ({ ok: true, value: { version: '0.14.0', data_folder: '/Users/me/Library/FA Foundry/var' } })),
-    appRevealData: vi.fn(async () => ({ ok: true, value: { revealed: true } })),
   };
   (globalThis as { foundry?: unknown }).foundry = api;
   return api;
@@ -39,13 +38,13 @@ it('hides technical details until 显示技术信息 is turned on in 设置', as
   expect(screen.getByText('技术信息')).toBeTruthy();
 });
 
-it('says which version this is and where the data lives, and shows that folder on request', async () => {
-  const api = install();
+it('shows the version and workspace storage without revealing a local path', async () => {
+  install();
   render(<PreferencesProvider><Settings onWorkspace={() => {}} /></PreferencesProvider>);
   expect(await screen.findByText('版本 0.14.0')).toBeTruthy();
-  expect(screen.getByText('/Users/me/Library/FA Foundry/var')).toBeTruthy();
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: '在访达中显示' })); });
-  expect(api.appRevealData).toHaveBeenCalled();
+  expect(screen.getByText(/保存在当前工作空间/)).toBeTruthy();
+  expect(screen.queryByText('/Users/me/Library/FA Foundry/var')).toBeNull();
+  expect(screen.queryByRole('button', { name: '在访达中显示' })).toBeNull();
 });
 
 it('saves the start screen and 本月三句话 as chosen', async () => {
@@ -62,7 +61,7 @@ it('saves the start screen and 本月三句话 as chosen', async () => {
 it('says so and offers no working switch in a build that cannot keep a choice', () => {
   (globalThis as { foundry?: unknown }).foundry = {};
   render(<PreferencesProvider><Settings onWorkspace={() => {}} /><TechnicalInfo rows={[['计算编号', 'run-123']]} /></PreferencesProvider>);
-  expect(screen.getByRole('note').textContent).toContain('当前安装版还不能保存设置');
+  expect(screen.getByRole('note').textContent).toContain('暂时无法保存个人偏好');
   expect((screen.getByRole('switch', { name: '显示技术信息' }) as HTMLButtonElement).disabled).toBe(true);
   // Nothing to read: technical details show as they did before 设置.
   expect(screen.getByText('技术信息')).toBeTruthy();

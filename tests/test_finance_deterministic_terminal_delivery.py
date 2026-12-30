@@ -1,5 +1,6 @@
 """The final answer comes from a verified durable receipt, with no extra model turn."""
 import json
+from record_helpers import damage_record
 
 import pytest
 
@@ -20,7 +21,7 @@ def test_complete_receipt_rechecks_the_saved_body(tmp_path, monkeypatch, corrupt
             path = manager.analysis.root / "drafts" / (spec["saved_result"]["id"] + ".json")
             draft = json.loads(path.read_text())
             draft["body"] += "未经核对的内容"
-            path.write_text(json.dumps(draft))
+            damage_record(path, draft)
         checks.append(spec["call_id"])
         return verify(store, spec)
 

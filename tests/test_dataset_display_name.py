@@ -52,3 +52,25 @@ def test_display_title_cannot_escape_session_or_accept_empty_name(tmp_path, caps
     assert store._list("dataset_display_names") == []
     assert main([*args, "--dataset", visible["id"], "--name", "meeting-notes"]) == 0
     assert json.loads(capsys.readouterr().out)["display_name"] == "meeting-notes"
+
+
+def test_snapshot_list_resolves_all_current_titles_with_one_scoped_read(tmp_path, monkeypatch):
+    store = AnalysisStore(TaskStore(tmp_path / "var").create(title="多表名称"))
+    source = tmp_path / "input.csv"
+    for i in range(3):
+        source.write_text(f"amount\n{i}\n")
+        dataset = store.add_dataset(source, name=f"来源{i}")
+        store.rename_dataset_display(dataset["id"], f"显示{i}")
+    original = AnalysisStore._list
+    reads = []
+
+    def read(self, kind, *args, **kwargs):
+        if kind == "dataset_display_names":
+            reads.append(kind)
+        return original(self, kind, *args, **kwargs)
+
+    monkeypatch.setattr(AnalysisStore, "_list", read)
+    assert [row["display_name"] for row in store.state()["datasets"]] == ["显示0", "显示1", "显示2"]
+    assert len(reads) == 1
+    store.rename_dataset_display(dataset["id"], "最后修改")
+    assert store.state()["datasets"][-1]["display_name"] == "最后修改"

@@ -191,7 +191,7 @@ def _finance(ctx: CallContext, command: str, args: dict):
                             if (r.get("dataset_id") or r.get("prior_snapshot_id")) in ctx.snapshot_ids]}
     if command.startswith(("detail-", "collection-")):
         from foundry.billing_detail import BillingDetailStore
-        billing = BillingDetailStore(ctx.task, actor="assistant")
+        billing = BillingDetailStore(ctx.task, actor="assistant", session_id=ctx.session_id)
         return {
             "detail-list": billing.list,
             "detail-propose": lambda: billing.propose(args["detail_id"], args["mapping"]),
@@ -243,7 +243,6 @@ def _period_inputs(ctx, args):
 
 def _period(ctx: CallContext, name: str, args: dict):
     from foundry.brief import emit_brief
-    from foundry.launch_formulator import launch_formulator, stop_formulator
     from foundry.query import query_locked
     from foundry.questions import record_questions
     from foundry.references import record_reference
@@ -271,10 +270,6 @@ def _period(ctx: CallContext, name: str, args: dict):
         return register(window.reimport(**_period_inputs(ctx, args)))
     if name == "lock":
         return window.lock()
-    if name == "launch-formulator":
-        return launch_formulator(window)
-    if name == "stop-formulator":
-        return stop_formulator(window)
     if name == "record-questions":
         record_questions(window, payload(args["questions"]))
         return {"window_id": window.id}
