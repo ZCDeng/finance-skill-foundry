@@ -204,6 +204,7 @@ function Connected({api,session}: {api: Bridge; session: Session}) {
   const page = route.page;
   const w: Workspace = {api,session,page,period,periods:index.data ?? {windows:[],tasks:[]},tasks,task,basis:basis.data,basisError:basis.error,
     state,board,progress:monthlyView.data?.progress,reports:monthlyView.data?.reports,
+    calculationOptions:monthlyView.data?.calculation_options,
     collection:monthlyView.data?.collection,publications:publications.data?.publications,
     go,ask,openSource,preview:showPreview,refresh,readOnly,mobile,sample};
   const loadingHome = page.id==='home' && task && (!state || board===undefined || !basis.data);

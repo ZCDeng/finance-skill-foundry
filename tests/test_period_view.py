@@ -138,6 +138,32 @@ def test_reproposal_keeps_effective_basis_until_manager_approval(workspace):
     assert Decimal(next(r["value"] for r in after["result"]["rows"] if r["metric_key"] == "gross_margin")) == 25
 
 
+def test_calculation_choices_are_bound_to_the_window_and_exclude_scenario_inputs(workspace):
+    users, _ = workspace
+    revisions = []
+    for revenue in (100, 180):
+        window, service, run = statement(workspace, revenue)
+        context = run["finance_context_id"]
+        saved = service.save_scenario({"kind": "driver_model", "context_id": context,
+                                       "inputs": {"template_id": "model", "notes": "private scenario assumptions"}})
+        revisions.append((window, context, saved))
+    for window, context, saved in revisions:
+        url = f"/api/period-results/{window['id']}/view"
+        for role in ("manager", "analyst"):
+            choices = ok(users[role].get(url))["calculation_options"]
+            assert set(choices) == {"contexts", "scenarios"}
+            (item,) = choices["contexts"]
+            assert item["id"] == context and set(item["bindings"].values()) <= set(window["snapshot_ids"])
+            assert set(item) == {"id", "name", "bindings", "scopes"}
+            (scenario,) = choices["scenarios"]
+            assert scenario["id"] == saved["id"] and scenario["context_id"] == context
+            assert scenario["template_id"] == "model" and "inputs" not in scenario
+            assert "private scenario assumptions" not in json.dumps(choices)
+        for role in ("admin", "viewer"):
+            assert "calculation_options" not in ok(users[role].get(url))
+        assert "calculation_options" not in ok(users["manager"].get(url + "?board_only=true"))
+
+
 def test_same_task_two_windows_keep_sources_boards_and_publications(workspace):
     users, _ = workspace
     versions = []

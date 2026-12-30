@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { AnalysisState, Answer, Bridge, OverviewTask, PreviewSpec, TaskRow } from '../bridge.js';
+import type { AnalysisState, Answer, Bridge, FinanceContext, OverviewTask, PreviewSpec, TaskRow } from '../bridge.js';
 import type { Dashboard } from '../views/analysis/dashboardModel.js';
 import type { Go, Page, Role } from './menu.js';
 
@@ -23,7 +23,12 @@ export type Basis = {
 };
 export type SignedReport = { id: string; title: string; content_hash: string; published_by: string; published_at: string };
 export type PeriodProgress = OverviewTask & { reconciliation?: {differences:number;decisions:number} };
+export type CalculationOptions = {
+  contexts: Pick<FinanceContext,'id'|'name'|'bindings'|'scopes'>[];
+  scenarios: {id:string; context_id:string; kind:string; label:string; created_at:string; template_id?:string|null}[];
+};
 export type PeriodView = {
+  calculation_options?: CalculationOptions;
   state: AnalysisState;
   dashboard: Dashboard | null;
   reports: SignedReport[];
@@ -46,6 +51,7 @@ export interface Workspace {
   tasks: TaskRow[];
   task?: TaskRow;
   state?: AnalysisState;
+  calculationOptions?: CalculationOptions;
   board?: Dashboard | null;
   progress?: PeriodProgress;
   reports?: SignedReport[];

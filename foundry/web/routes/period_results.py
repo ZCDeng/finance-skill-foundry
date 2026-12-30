@@ -127,6 +127,7 @@ def view(window_id: str, user: Principal = Depends(principal), board_only: bool 
         return {"dashboard": selected.dashboard()}
     state, board, reports = selected.state()
     return {"state": state, "dashboard": board, "reports": reports,
+            "calculation_options": selected.calculation_options(state),
             "progress": selected.progress(state, board, reports), "collection": selected.collection()}
 
 
