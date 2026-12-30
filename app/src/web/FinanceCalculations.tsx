@@ -1,8 +1,8 @@
 import { DisclosureSummary } from '../components/Disclosure.js';
 import { useState, type FormEvent } from 'react';
-import type { AnalysisRun, FinanceCommand, FinanceContext, FinanceContextState } from '../bridge.js';
+import type { AnalysisRun, FinanceCommand, FinanceContextState } from '../bridge.js';
 import { linkedTemplate, succeeded } from './analysis.js';
-import { unwrap, useAction, useRead, type Workspace } from './api.js';
+import { unwrap, useAction, useRead, type CalculationOptions, type Workspace } from './api.js';
 
 const ratios = {
   gross_margin: {name:'毛利率',accounts:['revenue','cost'],signs:{cost:'-1'}},
@@ -31,7 +31,10 @@ const modelInputs = [
   ...['inventory_movement','tax_effect','interest_effect','vat_effect','fx_effect','oci_effect',
     'noncash_investing_financing','other_balance_sheet_movements'].map(key=>'boundary.'+key),
 ];
-function linkedInputs(context:FinanceContext,period:string,form:FormData) {
+type FormContext = CalculationOptions['contexts'][number];
+type FormDataSource = Pick<FinanceContextState,'datasets'|'scenarios'> & {contexts:FormContext[]};
+
+function linkedInputs(context:FormContext,period:string,form:FormData) {
   const source=String(form.get('source'));
   const {organization,currency,unit}=context.scopes[source];
   const scope={organization,currency,unit};
@@ -46,7 +49,7 @@ function linkedInputs(context:FinanceContext,period:string,form:FormData) {
   return {template_id:linkedTemplate,period,scope,source_bindings};
 }
 
-type FormProps = {w:Workspace;context:FinanceContext;data:FinanceContextState};
+type FormProps = {w:Workspace;context:FormContext;data:FormDataSource};
 function SourceFields({context,data,w,linked,index=0}:FormProps & {linked?:boolean;index?:number}) {
   const aliases=Object.keys(context.bindings);
   const [alias,setAlias]=useState(aliases.find(key=>key==='actual')??aliases[0]);
@@ -94,9 +97,13 @@ type CalculationProps = {w:Workspace;onRun:(run:AnalysisRun)=>void};
 export function FinanceCalculations({w,onRun}:CalculationProps) {
   const [contextId,select]=useState('');
   const task=w.task!;
-  const result=useRead(task.id+':'+w.period!.id,async()=>unwrap(await w.api.financeCall!(task.id,'list-finance-context')) as unknown as FinanceContextState);
+  // Only older servers need a separate request. Never fetch a task-wide list
+  // while the authorized window is loading, or for an empty set of choices.
+  const fallback=w.state && !w.calculationOptions ? task.id+':'+w.period!.id : undefined;
+  const result=useRead(fallback,async()=>unwrap(await w.api.financeCall!(task.id,'list-finance-context')) as unknown as FinanceContextState);
   if (result.error) return <p role="alert">{result.error}</p>;
-  const data=result.data;
+  const data:FormDataSource|undefined=w.calculationOptions && w.state
+    ? {...w.calculationOptions,datasets:w.state.datasets} : result.data;
   if (!data) return <p role="status">正在读取已保存的财务范围…</p>;
   const visible=new Set(w.state?.datasets.map(ds=>ds.id));
   const contexts=data.contexts.filter(c=>Object.values(c.bindings).every(id=>visible.has(id)));
@@ -116,7 +123,7 @@ function CalculationForm({w,data,context,onRun}:FormProps & CalculationProps) {
   const id=w.page.id,linked=id==='ops/statements',forecast=linked || id==='ops/drivers';
   const health=id==='ops/health';
   const scenarios=data.scenarios.filter(s=>s.context_id===context.id && s.kind===(health?'collection_health':'driver_model') &&
-    ((s.inputs as Record<string,unknown>)?.template_id===linkedTemplate)===linked);
+    ((s.template_id??(s.inputs as Record<string,unknown>)?.template_id)===linkedTemplate)===linked);
   const call=async(command:FinanceCommand,spec:Record<string,unknown>)=>unwrap(await w.api.financeCall!(w.task!.id,command,spec));
   async function calculate(form:FormData) {
     const context_id=context.id;

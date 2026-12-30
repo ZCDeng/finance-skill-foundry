@@ -178,6 +178,22 @@ class PeriodView:
                              published_at=receipt["published_at"], review_status="accepted")
         return state, self.dashboard(run_ids=run_ids), reports
 
+    def calculation_options(self, state):
+        """Supply only the fields needed by forms, using this view's snapshot ceiling."""
+        scoped = FinanceStore(self.service.task, snapshot_ids={d["id"] for d in state["datasets"]},
+                              actor=self.service.actor)
+        contexts = [{key: row[key] for key in ("id", "name", "bindings", "scopes")}
+                    for row in scoped._list("contexts") if row.get("bindings")]
+        ids = {row["id"] for row in contexts}
+        scenarios = []
+        if ids:
+            for row in scoped._list("scenarios"):
+                if row["context_id"] in ids and row["kind"] in {"collection_health", "driver_model"}:
+                    item = {k: row[k] for k in ("id", "context_id", "kind", "label", "created_at")}
+                    item["template_id"] = (row.get("inputs") or {}).get("template_id")
+                    scenarios.append(item)
+        return {"contexts": contexts, "scenarios": scenarios}
+
     def collection(self):
         if not self.active:
             return False

@@ -46,6 +46,27 @@ async function submit(label:string){
   await waitFor(()=>expect(screen.queryByRole('alert')?.textContent).toBeUndefined());
 }
 describe('独立业务入口直接调用 FinanceStore',()=>{
+  it('用期间已授权的范围立即展示计算表单，切换到空范围时不读取整个任务',()=>{
+    const w=workspace('fin/statements');
+    const ready={...w,calculationOptions:{contexts:initial.contexts,scenarios:[]}};
+    const {rerender}=render(<BusinessPage w={ready}/>);
+    expect(screen.getByLabelText('匹配列')).toBeTruthy();
+    rerender(<BusinessPage w={{...w,calculationOptions:{contexts:[],scenarios:[]}}}/>);
+    expect(screen.getByText(/请先为本版资料保存财务范围/)).toBeTruthy();
+    expect(w.api.financeCall).not.toHaveBeenCalled();
+  });
+  it('使用本版方案摘要区分三表联动和普通驱动预测',()=>{
+    const w=workspace('ops/statements');
+    const common={kind:'driver_model',created_at:'2026-08-31',context_id:initial.contexts.at(-1)!.id};
+    const calculationOptions={contexts:initial.contexts,scenarios:[
+      {...common,id:'linked',label:'联动方案',template_id:'linked_three_statement_management_v1'},
+      {...common,id:'other',label:'独立驱动',template_id:null},
+    ]};
+    render(<BusinessPage w={{...w,calculationOptions}}/>);
+    expect(screen.getByRole('button',{name:/运行已保存方案 · 联动方案/})).toBeTruthy();
+    expect(screen.queryByText(/独立驱动/)).toBeNull();
+    expect(w.api.financeCall).not.toHaveBeenCalled();
+  });
   it('按实际资料的匹配列和金额列生成比较，金额可以回查',async()=>{
     const w=workspace('fin/statements');
     render(<BusinessPage w={w}/>);

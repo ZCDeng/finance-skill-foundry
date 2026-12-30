@@ -1,6 +1,6 @@
 # FA Foundry Web 改造实施记录
 
-12 月 31 日更新见 [22 项功能缺口验收记录](../verification/web/upgrade-22.md)。下文保留首轮实施结果。
+12 月 31 日更新见 [22 项功能缺口验收记录](../verification/web/upgrade-22.md)及[二级菜单、通道推送与可信数字补测](../verification/web/period-acceptance.md)。下文保留首轮实施结果。
 
 ### 12 月 31 日补充验收
 
