@@ -284,26 +284,27 @@ def refresh_session(root, sid):
 
 def viewer_text(task, question):
     """No model, tool catalogue, raw snapshots or draft bindings on the viewer path."""
-    from foundry.dashboard_snapshot import accepted
     from foundry.dashboards import matching_rows
     from foundry.finance_service import FinanceStore
     from foundry.report_collaboration import publications
+    from .collaboration import public_board, published_state
 
-    store = AnalysisStore(task)
+    service = FinanceStore(task)
     lines = []
     for publication in publications(task):
-        draft = store.get_draft(publication["draft_id"])
+        draft = service.analysis.get_draft(publication["draft_id"])
         if "报告" in question or "文稿" in question or draft["title"] in question:
             lines.append(draft["title"] + "\n" + draft["body"])
-    board = FinanceStore(task)._dashboard() or {}
-    for card in board.get("cards", []):
-        if accepted(card) and card["kind"] == "figure":
-            run = store.get_run(card["run_id"])
-            select = card["select"]
-            rows = matching_rows(run["result"]["rows"], select["match"])
-            if len(rows) == 1 and ("看板" in question or "卡片" in question or card["title"] in question):
-                row = rows[0][1]
-                lines.append(f"{card['title']} {row.get('display_value', row[select['column']])}")
+    board = public_board(service, service._dashboard()) or {}
+    cards = [card for card in board.get("cards", []) if card["kind"] == "figure"
+             and ("看板" in question or "卡片" in question or card["title"] in question)]
+    runs = {run["id"]: run for run in published_state(service, cards, [])["runs"]}
+    for card in cards:
+        select = card["select"]
+        rows = matching_rows(runs[card["run_id"]]["result"]["rows"], select["match"])
+        if len(rows) == 1 and select["column"] in rows[0][1]:
+            row = rows[0][1]
+            lines.append(f"{card['title']} {row.get('display_value', row[select['column']])}")
     return "\n".join(lines) or "只读查询未找到符合条件的已认可卡片或已发布文稿。"
 
 

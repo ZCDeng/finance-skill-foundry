@@ -387,7 +387,10 @@ def test_new_seal_rebinds_old_cards_without_restoring_old_runs_or_approvals(seed
 
 
 def test_published_board_does_not_grant_bill_or_property_access(seeded):
+    from foundry.web.routes.agent import viewer_text
+
     site, service = seeded
+    assert "99001" in viewer_text(service.task, "看板")
     window = service.task.meta()["period_result_id"]
     revision = service.analysis.save_analysis(dict(bindings={"f": PeriodResultStore(service.task.store.var_root).get(window)["snapshot_ids"][0]},
         question="房产", sql="select organization, revenue, 'PRIVATE-UNIT' as property_id from f"))
@@ -405,6 +408,8 @@ def test_published_board_does_not_grant_bill_or_property_access(seeded):
             assert not response.json()["dashboard"]["cards"]
         assert login(site, "east"+role).get("/api/scoped/periods").status_code == 200
     assert "PRIVATE-UNIT" in login(site, "analyst").get("/api/period-results/" + window + "/view").text
+    for query in ("看板", "卡片", "PRIVATE-UNIT 收入"):
+        assert viewer_text(service.task, query).startswith("只读查询未找到")
 
 
 def test_authorized_projection_does_not_publish_an_old_basis_run_as_current(seeded):
