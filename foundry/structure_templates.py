@@ -136,7 +136,7 @@ class TemplateRegistry:
             self._commit(record)
         return record
 
-    def adjust(self, template_id: str, delta: int, ceiling: int) -> dict[str, Any]:
+    def adjust(self, template_id: str, delta: int, ceiling: int, *, statement=None) -> dict[str, Any]:
         """Move one template's weight, reading and writing under one lock.
 
         Two closing periods can be open at once now that the shelf outlives the
@@ -155,6 +155,8 @@ class TemplateRegistry:
                 "weight": weight,
                 "disabled": bool(current.get("disabled")) or weight == 0,
             }
+            if statement and not updated["disabled"]:
+                updated.update(declaration=shape_of(statement), signature=signature_for(statement))
             self._commit(updated)
         return updated
 
@@ -272,6 +274,14 @@ def _headers(sheet: dict[str, Any]) -> list[str]:
     ]
 
 
+def same_statement_layout(sheet, template):
+    """A declared actual/budget mapping only travels with identical physical columns."""
+    stored = template.get("declaration") or {}
+    return (sheet.get("basis_kind") == stored.get("basis_kind") == "closed_statement"
+            and sheet.get("sheet") == template.get("sheet")
+            and _letters(sheet) == _letters(stored) and _headers(sheet) == _headers(stored))
+
+
 def similarity(sheet: dict[str, Any], template: dict[str, Any]) -> float:
     """Blend header overlap, column order and the sheet's own name."""
     stored = template.get("declaration") or {}
@@ -368,10 +378,11 @@ def _for_month(sheet, template, period):
 
 
 def apply_matching_templates(
-    store, sheets: list[dict[str, Any]]
+    store, sheets: list[dict[str, Any]], *, templates=None
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Pre-fill each sheet from the closest remembered shape, and say how close."""
-    templates = live_templates(store)
+    if templates is None:
+        templates = live_templates(store)
     if not templates:
         return sheets, []
     period = store.task.meta().get("period")
@@ -436,6 +447,10 @@ def _remembered(rows, sheet, period):
     for row in rows:
         if row.get("sheet_pattern") != pattern:
             continue
+        if sheet.get("statement_roles"):
+            if same_statement_layout(sheet, row):
+                return row
+            continue
         if row.get("signature") == signature:
             return row
         rolled = _for_month(sheet, row, period)
@@ -456,7 +471,12 @@ def remember_declaration(store, sheets: list[dict[str, Any]]) -> list[dict[str, 
             continue
         existing = _remembered(shelf.list(), sheet, period)
         if existing is not None:
-            kept.append(_reweigh(store, existing, +1))
+            # Acknowledging a previous auto-fill only contributes to its weight.
+            # Only a fresh declaration can change the mapping for future packs.
+            if sheet.get("statement_roles") and not sheet.get("template_id"):
+                kept.append(shelf.adjust(existing["id"], 1, WEIGHT_CEILING, statement=sheet))
+            else:
+                kept.append(_reweigh(store, existing, +1))
             continue
         kept.append(
             shelf.create(

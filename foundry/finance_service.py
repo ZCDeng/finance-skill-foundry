@@ -2791,7 +2791,7 @@ class FinanceStore:
 
         return read
 
-    def structure_propose(self, dataset_id, *, source=None):
+    def structure_propose(self, dataset_id, *, source=None, prepare_sheets=None):
         """Record what the engine reads in a freshly filed workbook."""
         from foundry.structure_proposal import propose_workbook_structure
         from foundry.structure_templates import apply_matching_templates
@@ -2807,7 +2807,7 @@ class FinanceStore:
         if _hash_bytes(data) != dataset["source_hash"]:
             raise FoundryError("dataset integrity check failed")
         proposed = propose_workbook_structure(data)
-        sheets, matches = apply_matching_templates(self, proposed["sheets"])
+        sheets, matches = (prepare_sheets or apply_matching_templates)(self, proposed["sheets"])
         existing = self._structure_proposals(dataset_id)
         revision = (latest_proposal(existing) or {}).get("revision", 0) + 1
         record = self._write(
@@ -2819,7 +2819,9 @@ class FinanceStore:
             bindings={"source": dataset_id},
         )
         auto = [match for match in matches if match.get("auto_apply")]
-        if auto:
+        # A period import confirms the entire workbook once, including sheets
+        # that did not match. Do not commit a partial confirmation here.
+        if auto and prepare_sheets is None:
             try:
                 self._confirm_declaration(
                     record,
@@ -2866,7 +2868,7 @@ class FinanceStore:
             "template_matches": record.get("template_matches") or [],
         }
 
-    def structure_proposal_confirm(self, spec):
+    def structure_proposal_confirm(self, spec, *, period_import=False):
         from foundry.structure_records import (
             assert_confirmable,
             reject_forbidden_spec,
@@ -2900,8 +2902,12 @@ class FinanceStore:
             raise FoundryError(f"sheet is not in the proposal: {unknown[0]}")
         sheets = [self._adopted_sheet(item, known[item["sheet"]]) for item in sheets]
         assert_confirmable(sheets)
+        # The staging task is disposable. Only a committed pack may update
+        # the workspace shelf, and automatic matches still need acknowledgement.
+        automatic = period_import and any(m["auto_apply"] for m in latest["template_matches"])
         record = self._confirm_declaration(
-            latest, sheets, source=self.actor, triggered_by=self.actor
+            latest, sheets, source=TEMPLATE if automatic else self.actor, triggered_by=self.actor,
+            remember=not period_import,
         )
         if claimed:
             record = {
@@ -2925,7 +2931,7 @@ class FinanceStore:
             return {**item, "reason": "adopted_presentation_sheet", "blocked_reason": None}
         raise FoundryError(f"sheet {item['sheet']} was set aside ({proposed.get('reason')}) and cannot be confirmed as a table")
 
-    def _confirm_declaration(self, proposal, sheets, *, source, triggered_by):
+    def _confirm_declaration(self, proposal, sheets, *, source, triggered_by, remember=True):
         from foundry.locking import exclusive
         from foundry.structure_records import (
             active_confirmation,
@@ -2977,7 +2983,7 @@ class FinanceStore:
             parent_id=None,
             bindings={"source": dataset_id},
         )
-        if source == MANAGER:
+        if remember and source == MANAGER:
             remember_declaration(self, sheets)
         self._widen_session(list(snapshots.values()))
         return record

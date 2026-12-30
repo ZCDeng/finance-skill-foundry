@@ -246,6 +246,124 @@ def test_undecided_direction_and_wide_statement_columns(tmp_path):
         "利润表!B2", "利润表!C2"}
 
 
+def test_formal_import_shares_only_committed_manager_mappings(tmp_path):
+    from foundry.structure_templates import TemplateRegistry
+
+    store = PeriodResultStore(tmp_path / "var")
+    shelf = TemplateRegistry(store.var)
+    roles = {"利润表": {"A": "account_name", "B": "actual", "C": "budget"}}
+
+    def workbook(month, actual=100, header="实际金额"):
+        book = openpyxl.Workbook()
+        book.active.title = "利润表"
+        for row in (["科目名称", header, "预算金额"], ["营业收入", actual, 90], ["营业成本", 60, 52],
+                    ["期间费用", 11, 10]):
+            book.active.append(row)
+        path = tmp_path / f"{month}.xlsx"
+        book.save(path)
+        return path
+
+    def load(month, path, **kwargs):
+        period = f"2026-{month:02d}"
+        spec = {**META, "period": period, "as_of": period + "-28", "imported_by": f"member-{month}", **kwargs}
+        window = store.import_result([path], **spec)
+        finance = FinanceStore(store.tasks.get(window["task_id"]), actor="manager")
+        proposal, = finance.structure_proposal_list({})["proposals"]
+        table = next(d for d in finance.analysis.published_datasets() if d["name"] == "利润表")
+        return finance, proposal, table
+
+    aug = workbook(8)
+    bad = tmp_path / "unreadable.txt"
+    bad.write_text("bad")
+    with pytest.raises(FoundryError):
+        store.import_result([aug, bad], column_roles=roles, **META)
+    assert not shelf.list() and not store.windows()
+    load(7, aug, actor="assistant", column_roles=roles)
+    assert not shelf.list()
+    load(8, aug, column_roles=roles)
+    template, = shelf.list()
+    assert template["declaration"]["statement_roles"] == roles["利润表"]
+    finance, proposal, table = load(9, workbook(9, 180), actor="assistant")
+    match, = proposal["template_matches"]
+    assert match["template_id"] == template["id"] and match["auto_apply"]
+    applied, = finance.structure_confirmation_list({})["confirmations"]
+    assert applied["source"] == "template" and applied["state"] == "pending_acknowledgement"
+    assert shelf.list() == [template]
+    context = finance.save_context({"name": "九月", "bindings": {"pnl": table["id"]}})
+    run = finance.run_metric({"context_id": context["id"], "metric": {"kind": "management_pnl"}})
+    rows = run["result"]["rows"]
+    assert {r["scenario"]: Decimal(r["profit"]) for r in rows} == {"actual": 109, "budget": 28}
+    assert {r["source_rows"][0]["source_locator"]["excel_range"] for r in rows} == {"利润表!B2", "利润表!C2"}
+    _, changed, _ = load(10, workbook(10, header="其他金额"), actor="assistant")
+    assert not any(m["auto_apply"] for m in changed["template_matches"])
+    replacement = {"利润表": {"A": "account_name", "B": "budget", "C": "actual"}}
+    current, _, selected = load(11, workbook(11, 220), column_roles=replacement)
+    assert current.analysis.read_dataset(selected["id"])["rows"][0]["actual"] == "90"
+    # A late acknowledgement must not replace a more recent explicit correction.
+    finance.structure_acknowledge({"id": applied["id"]})
+    later, _, reused = load(12, workbook(12, 240), actor="assistant")
+    assert later.analysis.read_dataset(reused["id"])["rows"][0]["actual"] == "90"
+    from foundry.structure_templates import disable_template
+    disable_template(later, template["id"])
+    _, disabled, _ = load(6, workbook(6), actor="assistant")
+    assert disabled["template_matches"] == []
+
+
+def test_two_members_reuse_the_formal_pack_without_losing_unmatched_sheets(tmp_path):
+    from uuid import uuid4
+    from fastapi.testclient import TestClient
+    from foundry.sample_task import pack_dir
+    from foundry.web.app import create_app
+
+    workspace = uuid4().hex
+    store = PeriodResultStore(tmp_path / "workspaces" / workspace / "var")
+    app = create_app(tmp_path, accounts={role: dict(id=role, role=role, workspace=workspace)
+                                        for role in ("manager", "analyst")})
+    for role, month, day in (("manager", "08", "31"), ("analyst", "09", "30")):
+        path = next(pack_dir().glob(f"*年{month}月_月结*.xlsx"))
+        with TestClient(app) as client:
+            auth = client.get("/api/session", headers={"Authorization": "Bearer " + role}).raise_for_status().json()
+            response = client.post("/api/period-results/import", headers={"X-CSRF-Token": auth["csrfToken"]},
+                files={"files": (path.name, path.read_bytes())}, data={
+                    "period": f"2026-{month}", "as_of": f"2026-{month}-{day}", "direction": "debit_positive",
+                    "currency": "CNY", "unit": "万元", "close_status": "external_closed", "source_system": "合成"})
+        window = response.raise_for_status().json()
+        assert window["imported_by"] == role
+        service = FinanceStore(store.tasks.get(window["task_id"]), actor="manager")
+        confirmation, = service.structure_confirmation_list({})["confirmations"]
+        assert len(confirmation["snapshot_ids"]) == 12
+        assert len(window["snapshot_ids"]) == 13
+    proposal, = service.structure_proposal_list({})["proposals"]
+    applied = {m["sheet"] for m in proposal["template_matches"] if m["auto_apply"]}
+    assert len(applied) == 10 and {"01·核心指标看板", "05·合并资产负债表"} <= applied
+    assert confirmation["source"] == "template" and confirmation["triggered_by_actor"] == "assistant"
+    table = service.analysis.read_dataset(confirmation["snapshot_ids"]["11·城市公司明细表"])
+    assert "24356.5232" in {str(v) for row in table["rows"] for v in row.values()}
+
+
+def test_template_save_failure_keeps_one_published_window_and_reports_the_warning(tmp_path, monkeypatch):
+    from foundry.structure_templates import TemplateRegistry
+
+    store = PeriodResultStore(tmp_path / "var")
+    original = TemplateRegistry.create
+
+    def unavailable(shelf, **fields):
+        if shelf.var_root == store.var:
+            raise OSError("unavailable")
+        return original(shelf, **fields)
+
+    monkeypatch.setattr(TemplateRegistry, "create", unavailable)
+    book = openpyxl.Workbook()
+    for data in (("科目名称", "金额"), ("营业收入", 100), ("营业成本", 60), ("期间费用", 11)):
+        book.active.append(data)
+    path = tmp_path / "ledger.xlsx"
+    book.save(path)
+    window = store.import_result([path], **META)
+    assert store.windows() == [window] and window["version"] == 1
+    assert any(w["code"] == "template_save_failed" for w in window["warnings"])
+    assert len(window["snapshot_ids"]) == 2
+
+
 def test_preliminary_ceiling_only_caps_stronger_conclusions(monkeypatch):
     from foundry import evidence_labels
     monkeypatch.setattr(evidence_labels, "label_evidence", lambda **kw: [])
