@@ -136,7 +136,7 @@ class TemplateRegistry:
             self._commit(record)
         return record
 
-    def adjust(self, template_id: str, delta: int, ceiling: int, *, statement=None) -> dict[str, Any]:
+    def adjust(self, template_id: str, delta: int, ceiling: int, *, statement=None, expected_roles=None) -> dict[str, Any]:
         """Move one template's weight, reading and writing under one lock.
 
         Two closing periods can be open at once now that the shelf outlives the
@@ -149,6 +149,9 @@ class TemplateRegistry:
         self.root.mkdir(parents=True, exist_ok=True)
         with exclusive(self.lock_path, timeout=10):
             current = self._load(self._path(template_id))
+            # A late vote about an older mapping must not reweight its replacement.
+            if expected_roles is not None and current["declaration"].get("statement_roles") != expected_roles:
+                return current
             weight = max(0, min(ceiling, int(current.get("weight", 0)) + delta))
             updated = {
                 **current,
@@ -459,7 +462,7 @@ def _remembered(rows, sheet, period):
     return None
 
 
-def remember_declaration(store, sheets: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def remember_declaration(store, sheets: list[dict[str, Any]], *, acknowledgement=False) -> list[dict[str, Any]]:
     """Keep what the manager settled, one record per shape rather than per month."""
     if not _learns(store):
         return []
@@ -471,12 +474,12 @@ def remember_declaration(store, sheets: list[dict[str, Any]]) -> list[dict[str, 
             continue
         existing = _remembered(shelf.list(), sheet, period)
         if existing is not None:
-            # Acknowledging a previous auto-fill only contributes to its weight.
-            # Only a fresh declaration can change the mapping for future packs.
-            if sheet.get("statement_roles") and not sheet.get("template_id"):
+            # An assistant's original submission may predate the first template.
+            # Acknowledging it is never a fresh instruction to replace a mapping.
+            if sheet.get("statement_roles") and not acknowledgement and not sheet.get("template_id"):
                 kept.append(shelf.adjust(existing["id"], 1, WEIGHT_CEILING, statement=sheet))
             else:
-                kept.append(_reweigh(store, existing, +1))
+                kept.append(shelf.adjust(existing["id"], 1, WEIGHT_CEILING, expected_roles=sheet.get("statement_roles")))
             continue
         kept.append(
             shelf.create(
@@ -504,11 +507,7 @@ def demote_declaration(store, sheets: list[dict[str, Any]]) -> None:
     period = store.task.meta().get("period")
     for sheet in sheets:
         if row := _remembered(shelf.list(), sheet, period):
-            _reweigh(store, row, -1)
-
-
-def _reweigh(store, template: dict[str, Any], delta: int) -> dict[str, Any]:
-    return registry_for(store).adjust(template["id"], delta, WEIGHT_CEILING)
+            shelf.adjust(row["id"], -1, WEIGHT_CEILING, expected_roles=sheet.get("statement_roles"))
 
 
 def disable_template(store, template_id: str) -> dict[str, Any]:

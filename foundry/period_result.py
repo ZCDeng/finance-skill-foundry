@@ -157,8 +157,8 @@ def _prepare(task, paths, metadata, actor, roles, direction):
         if sheets:
             spec = {"dataset_id": record["id"], "revision": proposal["revision"], "sheets": sheets}
             result = service.structure_proposal_confirm(spec, period_import=True)
-            if result["source"] == MANAGER:
-                confirmed.extend(result["sheets"])
+            # An unrelated matched sheet must not defer a manager's explicit correction.
+            confirmed.extend(s for s in result["sheets"] if result["sheet_sources"][s["sheet"]] == MANAGER)
         else:
             warnings.append({"file": path.name, "code": "structure_review", "message": "请确认表结构", "count": 1})
     if unused:

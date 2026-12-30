@@ -246,19 +246,24 @@ def test_undecided_direction_and_wide_statement_columns(tmp_path):
         "利润表!B2", "利润表!C2"}
 
 
-def test_formal_import_shares_only_committed_manager_mappings(tmp_path):
+@pytest.fixture
+def formal_pack(tmp_path):
     from foundry.structure_templates import TemplateRegistry
 
     store = PeriodResultStore(tmp_path / "var")
     shelf = TemplateRegistry(store.var)
     roles = {"利润表": {"A": "account_name", "B": "actual", "C": "budget"}}
 
-    def workbook(month, actual=100, header="实际金额"):
+    def workbook(month, actual=100, header="实际金额", *, mixed=False):
         book = openpyxl.Workbook()
         book.active.title = "利润表"
         for row in (["科目名称", header, "预算金额"], ["营业收入", actual, 90], ["营业成本", 60, 52],
                     ["期间费用", 11, 10]):
             book.active.append(row)
+        if mixed:
+            other = book.create_sheet("费用明细")
+            for row in (("科目名称", "金额"), ("管理费用", 30), ("销售费用", 50)):
+                other.append(row)
         path = tmp_path / f"{month}.xlsx"
         book.save(path)
         return path
@@ -272,6 +277,67 @@ def test_formal_import_shares_only_committed_manager_mappings(tmp_path):
         table = next(d for d in finance.analysis.published_datasets() if d["name"] == "利润表")
         return finance, proposal, table
 
+    return store, shelf, roles, workbook, load
+
+
+def test_late_explicit_assistant_acknowledgement_cannot_replace_manager_mapping(formal_pack):
+    _, shelf, roles, workbook, load = formal_pack
+    older, _, _ = load(7, workbook(7), actor="assistant", column_roles=roles)
+    pending, = older.structure_confirmation_list({})["confirmations"]
+    assert not pending["sheets"][0].get("template_id") and not shelf.list()
+    corrected = {"利润表": {"A": "account_name", "B": "budget", "C": "actual"}}
+    load(8, workbook(8), column_roles=corrected)
+    approved, = shelf.list()
+    older.structure_acknowledge({"id": pending["id"]})
+    later, _, table = load(9, workbook(9, 180), actor="assistant")
+    assert later.analysis.read_dataset(table["id"])["rows"][0]["actual"] == "90"
+    assert shelf.list() == [approved]
+
+
+def test_explicit_mapping_survives_an_unrelated_automatic_match(formal_pack):
+    _, shelf, roles, workbook, load = formal_pack
+    load(7, workbook(7, mixed=True), column_roles=roles)
+    corrected = {"利润表": {"A": "account_name", "B": "budget", "C": "actual"}}
+    manager, proposal, table = load(8, workbook(8, mixed=True), column_roles=corrected)
+    assert [m["sheet"] for m in proposal["template_matches"] if m["auto_apply"]] == ["费用明细"]
+    assert manager.analysis.read_dataset(table["id"])["rows"][0]["actual"] == "90"
+    pending, = manager.structure_confirmation_list({})["confirmations"]
+    assert pending["state"] == "pending_acknowledgement"
+    later, _, table = load(9, workbook(9, 180), actor="assistant")
+    assert later.analysis.read_dataset(table["id"])["rows"][0]["actual"] == "90"
+    assert pending["sheet_sources"] == {"利润表": "manager", "费用明细": "template"}
+    before = {t["sheet"]: t["weight"] for t in shelf.list()}
+    manager.structure_acknowledge({"id": pending["id"]})
+    assert {t["sheet"]: t["weight"] for t in shelf.list()} == {**before, "费用明细": before["费用明细"] + 1}
+
+
+def test_mixed_assistant_import_waits_for_acknowledgement_and_cannot_revert_a_correction(formal_pack):
+    _, shelf, roles, workbook, load = formal_pack
+    load(7, workbook(7, mixed=True), column_roles=roles)
+    before = shelf.list()
+    alternate = {"利润表": {"A": "account_name", "B": "budget", "C": "actual"}}
+    manager, _, _ = load(8, workbook(8, mixed=True), actor="assistant", column_roles=alternate)
+    pending, = manager.structure_confirmation_list({})["confirmations"]
+    assert pending["sheet_sources"] == {"利润表": "assistant", "费用明细": "template"}
+    assert shelf.list() == before
+    load(9, workbook(9), column_roles=roles)
+    manager.structure_acknowledge({"id": pending["id"]})
+    later, _, table = load(10, workbook(10, 180), actor="assistant")
+    assert later.analysis.read_dataset(table["id"])["rows"][0]["actual"] == "180"
+
+
+def test_acknowledgement_can_create_the_first_mapping(formal_pack):
+    _, shelf, roles, workbook, load = formal_pack
+    manager, _, _ = load(7, workbook(7), actor="assistant", column_roles=roles)
+    pending, = manager.structure_confirmation_list({})["confirmations"]
+    assert not shelf.list()
+    manager.structure_acknowledge({"id": pending["id"]})
+    saved, = shelf.list()
+    assert saved["declaration"]["statement_roles"] == roles["利润表"]
+
+
+def test_formal_import_shares_only_committed_manager_mappings(tmp_path, formal_pack):
+    store, shelf, roles, workbook, load = formal_pack
     aug = workbook(8)
     bad = tmp_path / "unreadable.txt"
     bad.write_text("bad")

@@ -2902,12 +2902,8 @@ class FinanceStore:
             raise FoundryError(f"sheet is not in the proposal: {unknown[0]}")
         sheets = [self._adopted_sheet(item, known[item["sheet"]]) for item in sheets]
         assert_confirmable(sheets)
-        # The staging task is disposable. Only a committed pack may update
-        # the workspace shelf, and automatic matches still need acknowledgement.
-        automatic = period_import and any(m["auto_apply"] for m in latest["template_matches"])
         record = self._confirm_declaration(
-            latest, sheets, source=TEMPLATE if automatic else self.actor, triggered_by=self.actor,
-            remember=not period_import,
+            latest, sheets, source=self.actor, triggered_by=self.actor, period_import=period_import,
         )
         if claimed:
             record = {
@@ -2931,7 +2927,7 @@ class FinanceStore:
             return {**item, "reason": "adopted_presentation_sheet", "blocked_reason": None}
         raise FoundryError(f"sheet {item['sheet']} was set aside ({proposed.get('reason')}) and cannot be confirmed as a table")
 
-    def _confirm_declaration(self, proposal, sheets, *, source, triggered_by, remember=True):
+    def _confirm_declaration(self, proposal, sheets, *, source, triggered_by, period_import=False):
         from foundry.locking import exclusive
         from foundry.structure_records import (
             active_confirmation,
@@ -2969,6 +2965,14 @@ class FinanceStore:
             snapshots[sheet["sheet"]] = snapshot["id"]
         if not snapshots:
             raise FoundryError("structure confirmation produced no table")
+        # Keep one workbook acknowledgement, but do not attribute every sheet
+        # to the template when only a subset was automatically matched.
+        provenance = {}
+        if period_import:
+            matched = {m["sheet"] for m in proposal["template_matches"] if m["auto_apply"]}
+            provenance["sheet_sources"] = {name: TEMPLATE if name in matched else source for name in snapshots}
+            if matched.intersection(snapshots):
+                source = TEMPLATE
         record = self._write(
             "structure_confirmations",
             dataset_id=dataset_id,
@@ -2982,8 +2986,9 @@ class FinanceStore:
             state=state_for_source(source),
             parent_id=None,
             bindings={"source": dataset_id},
+            **provenance,
         )
-        if remember and source == MANAGER:
+        if not period_import and source == MANAGER:
             remember_declaration(self, sheets)
         self._widen_session(list(snapshots.values()))
         return record
@@ -3053,11 +3058,14 @@ class FinanceStore:
             state=state,
             parent_id=current["id"],
             bindings=current["bindings"],
+            **({"sheet_sources": current["sheet_sources"]} if "sheet_sources" in current else {}),
         )
         if state == ACKNOWLEDGED:
             from foundry.structure_templates import remember_declaration
 
-            remember_declaration(self, current["sheets"])
+            sources = current.get("sheet_sources", {})
+            pending = [s for s in current["sheets"] if sources.get(s["sheet"]) != MANAGER]
+            remember_declaration(self, pending, acknowledgement=True)
         else:
             demote_declaration(self, current["sheets"])
         return record
