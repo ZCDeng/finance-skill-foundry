@@ -38,7 +38,7 @@ def create_app(var: Path | None = None, *, accounts=None, local=None):
                 command = request.path_params.get("command")
                 board = (getattr(request.state, "board_changed", False) or request.url.path.endswith("/cards")
                          or command == "dashboard-save")
-                if not ("/finance/" in request.url.path and command in finance.READS):
+                if not ("/finance/" in request.url.path and command in finance.NO_TASK_REFRESH):
                     await server.state.changes.changed(user, tid, "board" if board else "refresh")
         response.headers["Cache-Control"] = "private, no-store"
         response.headers["X-Content-Type-Options"] = "nosniff"

@@ -22,6 +22,40 @@ from foundry.tool_contracts import tools_for_seat
 DEMO = next((Path(__file__).parents[1] / "foundry/resources/demo_pack").glob("*预算*合同*.xlsx"))
 
 
+def test_issue_list_reads_control_sources_once_and_preserves_scoped_freshness(tmp_path, monkeypatch):
+    from test_finance_controls import _ar_pack
+
+    task = TaskStore(tmp_path / "var").create(title="勾稽检查")
+    manager = FinanceStore(task, actor="manager")
+    path = _ar_pack(tmp_path / "ar.xlsx", provisions=[3525, 5355, 6930, 7020, 5400, 5550], total=22125)
+    original = manager.analysis.add_dataset(path, name="八月套表")
+    controls = [s["control"] for s in manager.finance_controls_propose({})["suggestions"]]
+    manager.finance_controls_save({"confirm": True, "origin": "suggested", "controls": controls})
+    manager.finance_controls_run({})
+    previous = issues.list_issues(task)
+    assert any(row["table"] == "月结勾稽" for row in previous)
+    corrected = _ar_pack(tmp_path / "new.xlsx", provisions=[2069, 3144, 4069, 4122, 3171, 5550], total=22125)
+    manager.analysis.add_dataset(corrected, name="八月套表")
+    scoped = FinanceStore(task, snapshot_ids=[original["id"]])
+    expected = manager.finance_controls_list({})
+    assert expected["summary"]["stale"] == len(controls) > 0
+    assert scoped.finance_controls_list({})["summary"]["stale"] == 0
+
+    reads = []
+    published = AnalysisStore.published_datasets
+
+    def count(store):
+        reads.append(store.task.id)
+        return published(store)
+
+    monkeypatch.setattr(AnalysisStore, "published_datasets", count)
+    monkeypatch.setattr(AnalysisStore, "state", lambda *_a, **_k: pytest.fail("loaded unrelated runs and drafts"))
+    issues.list_issues(task)
+    assert reads == [task.id]
+    assert manager.finance_controls_list({}) == expected
+    assert scoped.finance_controls_list({})["summary"]["stale"] == 0
+
+
 @pytest.fixture
 def task(tmp_path):
     return TaskStore(tmp_path / "var").create(title="测试", period="2026-08")

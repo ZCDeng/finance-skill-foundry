@@ -179,7 +179,8 @@ export function PageContent({w}:{w:Workspace}) {
   if (['ops/collection','ops/caliber','ops/bills'].includes(id)) return <BillingPanel key={w.period.id} windowId={w.period.id} taskId={task.id} period={task.period} practice={!!task.sample} readOnly={w.readOnly}/>;
   if (id==='library') return <Engine w={w} section="methods"/>;
   if (id==='close/health') return <Health w={w}/>;
-  if (id==='close/roll') return <RollforwardPanel taskId={task.id} datasets={state?.datasets??[]} runs={state?.runs??[]} busy={w.readOnly} onApplied={w.refresh}/>;
+  // RollforwardPanel already emits fnd:task-changed. Let WebApp coalesce it with the server event.
+  if (id==='close/roll') return <RollforwardPanel taskId={task.id} datasets={state?.datasets??[]} runs={state?.runs??[]} busy={w.readOnly}/>;
   if (id==='close/controls' || id==='close/exceptions') return <ControlsPanel taskId={task.id} busy={w.readOnly} onChanged={w.refresh}/>;
   if (id==='close') return <><button className="wa-link" onClick={()=>go('fin/adjust')}>管理调整 →</button><Engine w={w} section="close"/></>;
   if (id==='close/reconcile' || id==='close/journal') return <div className="wa-stack">

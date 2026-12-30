@@ -294,7 +294,7 @@ def bridge(method: str, call: Call, request: Request, user: Principal = Depends(
         if method in {"analysisSave", "analysisRun", "analysisDraft", "analysisAddFiles", "billingAdd",
                       "taskRename", "taskArchive", "taskRestore", "taskTrash", "taskSampleBilling",
                       "dashboardExport", "financeSourceRefresh", "masterMapImport"} or (
-                method == "financeCall" and call.args[1] not in finance.READS) or (
+                method == "financeCall" and call.args[1] not in finance.NO_TASK_REFRESH) or (
                 method == "billingCall" and call.args[1] in billing.WRITES):
             request.state.changed_task = call.args[0]
             request.state.board_changed = method == "financeCall" and call.args[1] == "dashboard-save"

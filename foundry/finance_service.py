@@ -2497,8 +2497,11 @@ class FinanceStore:
                 if result.get("control_id") in visible:
                     latest[result["control_id"]] = {**result, "run_id": run["id"], "run_at": run["created_at"]}
 
-        current = {row["id"]: row.get("source_hash") for row in self.analysis.state()["datasets"]}
-        replaced = superseded_snapshots(self.task, allowed=self.allowed)
+        # Source hashes and supersessions must describe the same published
+        # snapshots. Neither check needs to load the task's runs or drafts.
+        datasets = self.analysis.published_datasets()
+        current = {row["id"]: row.get("source_hash") for row in datasets}
+        replaced = superseded_snapshots(self.task, datasets, allowed=self.allowed)
         cache: dict = {}
         rows = []
         for head in heads:
