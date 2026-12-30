@@ -16,6 +16,7 @@ from foundry.finance_service import FinanceStore
 from foundry.fsutil import write_json_atomic
 from foundry.locking import exclusive
 from foundry.structure_proposal import has_undecided_direction
+from foundry.structure_records import MANAGER
 from foundry.task import TaskStore, now_iso
 
 
@@ -94,9 +95,46 @@ def require_health(health, name):
 
 
 def _prepare(task, paths, metadata, actor, roles, direction):
+    from foundry.structure_templates import TemplateRegistry, apply_matching_templates, same_statement_layout, sheet_pattern
+
     service = FinanceStore(task, actor=actor)
     warnings = []
+    confirmed = []
     unused = set(roles)
+    templates = None
+
+    def prepare_sheets(store, sheets):
+        # Read only workspace-approved shapes. Keep this import's declarations
+        # in staging until every file has passed validation and the pack is live.
+        nonlocal templates
+        if templates is None:
+            templates = [t for t in TemplateRegistry(task.store.archive_root).list()
+                         if not t.get("disabled") and t.get("weight", 0) > 0]
+        prepared, matches = [], []
+        for sheet in sheets:
+            adoptable = sheet.get("reason") == "presentation_sheet" and sheet.get("adoptable")
+            if (sheet["sheet"] in roles or has_undecided_direction(sheet)
+                    or (not adoptable and (sheet.get("blocked_reason") or sheet.get("decision") != "table"))):
+                prepared.append(sheet)
+                continue
+            # Identical headers alone cannot turn a different report into a statement.
+            pattern = sheet_pattern(sheet["sheet"])
+            candidates = [t for t in templates if t["sheet_pattern"] == pattern
+                          and t["declaration"].get("basis_kind") == sheet.get("basis_kind")]
+            original = sheet
+            if sheet.get("basis_kind") == "closed_statement":
+                candidates = [t for t in candidates if same_statement_layout(sheet, t)]
+                if len(candidates) == 1:
+                    saved = candidates[0]["declaration"].get("statement_roles")
+                    if saved:
+                        sheet = _declaration({**sheet, "columns": [dict(c) for c in sheet["columns"]]}, saved, direction)
+                elif len(candidates) > 1:
+                    candidates = []
+            filled, found = apply_matching_templates(store, [sheet], templates=candidates)
+            prepared.append(filled[0] if found and found[0]["auto_apply"] else original)
+            matches.extend(found)
+        return prepared, matches
+
     for path in paths:
         path = Path(path)
         if path.suffix.lower() not in (".xlsx", ".csv"):
@@ -108,7 +146,7 @@ def _prepare(task, paths, metadata, actor, roles, direction):
             continue
         health = record["workbook_health"]
         warnings.extend({"file": path.name, "message": f'{path.name} · {issue["code"]} × {issue["count"]}', **issue} for issue in health["issues"])
-        proposal = service.structure_propose(record["id"])
+        proposal = service.structure_propose(record["id"], prepare_sheets=prepare_sheets)
         sheets = []
         for sheet in proposal["sheets"]:
             if has_undecided_direction(sheet) and not direction:
@@ -117,13 +155,15 @@ def _prepare(task, paths, metadata, actor, roles, direction):
                 unused.discard(sheet["sheet"])
                 sheets.append(_declaration(sheet, roles.get(sheet["sheet"]), direction))
         if sheets:
-            service.structure_proposal_confirm({"dataset_id": record["id"], "revision": proposal["revision"],
-                                                "sheets": sheets})
+            spec = {"dataset_id": record["id"], "revision": proposal["revision"], "sheets": sheets}
+            result = service.structure_proposal_confirm(spec, period_import=True)
+            # An unrelated matched sheet must not defer a manager's explicit correction.
+            confirmed.extend(s for s in result["sheets"] if result["sheet_sources"][s["sheet"]] == MANAGER)
         else:
             warnings.append({"file": path.name, "code": "structure_review", "message": "请确认表结构", "count": 1})
     if unused:
         raise FoundryError("列角色指向未识别的工作表")
-    return warnings
+    return warnings, confirmed
 
 
 class PeriodResultStore:
@@ -205,7 +245,7 @@ class PeriodResultStore:
         with tempfile.TemporaryDirectory(dir=self.root) as temp:
             staging = TaskStore(Path(temp)).create(title=period, period=period, make_current=False)
             staging.store.archive_root = self.var
-            warnings = _prepare(staging, paths, metadata, actor, column_roles or {}, direction)
+            warnings, confirmed = _prepare(staging, paths, metadata, actor, column_roles or {}, direction)
             with exclusive(self.root / "import.lock", timeout=60):
                 old = self.current(period)
                 monthly = self.tasks.create(title=f"{period} 月度分析", period=period, kind="monthly", make_current=False)
@@ -233,6 +273,16 @@ class PeriodResultStore:
                     from foundry.board_schedule import seal
                     seal(monthly, wid, monthly=True)
                 write_json_atomic(base / "window.json", window)
+                if confirmed:
+                    from foundry.structure_templates import remember_declaration
+                    try:
+                        remember_declaration(FinanceStore(monthly, actor=actor), confirmed)
+                    except (FoundryError, OSError):
+                        # The version is already visible. A shelf failure must not
+                        # turn a successful import into a retry and a second version.
+                        warnings.append({"code": "template_save_failed", "count": 1,
+                                         "message": "本期已导入，部分表结构未能保存为工作空间模板。"})
+                        write_json_atomic(base / "window.json", window)
                 return window
 
     def attach(self, window_id, task_id):

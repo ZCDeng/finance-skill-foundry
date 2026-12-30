@@ -136,7 +136,7 @@ class TemplateRegistry:
             self._commit(record)
         return record
 
-    def adjust(self, template_id: str, delta: int, ceiling: int) -> dict[str, Any]:
+    def adjust(self, template_id: str, delta: int, ceiling: int, *, statement=None, expected_roles=None) -> dict[str, Any]:
         """Move one template's weight, reading and writing under one lock.
 
         Two closing periods can be open at once now that the shelf outlives the
@@ -149,12 +149,17 @@ class TemplateRegistry:
         self.root.mkdir(parents=True, exist_ok=True)
         with exclusive(self.lock_path, timeout=10):
             current = self._load(self._path(template_id))
+            # A late vote about an older mapping must not reweight its replacement.
+            if expected_roles is not None and current["declaration"].get("statement_roles") != expected_roles:
+                return current
             weight = max(0, min(ceiling, int(current.get("weight", 0)) + delta))
             updated = {
                 **current,
                 "weight": weight,
                 "disabled": bool(current.get("disabled")) or weight == 0,
             }
+            if statement and not updated["disabled"]:
+                updated.update(declaration=shape_of(statement), signature=signature_for(statement))
             self._commit(updated)
         return updated
 
@@ -272,6 +277,14 @@ def _headers(sheet: dict[str, Any]) -> list[str]:
     ]
 
 
+def same_statement_layout(sheet, template):
+    """A declared actual/budget mapping only travels with identical physical columns."""
+    stored = template.get("declaration") or {}
+    return (sheet.get("basis_kind") == stored.get("basis_kind") == "closed_statement"
+            and sheet.get("sheet") == template.get("sheet")
+            and _letters(sheet) == _letters(stored) and _headers(sheet) == _headers(stored))
+
+
 def similarity(sheet: dict[str, Any], template: dict[str, Any]) -> float:
     """Blend header overlap, column order and the sheet's own name."""
     stored = template.get("declaration") or {}
@@ -368,10 +381,11 @@ def _for_month(sheet, template, period):
 
 
 def apply_matching_templates(
-    store, sheets: list[dict[str, Any]]
+    store, sheets: list[dict[str, Any]], *, templates=None
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
     """Pre-fill each sheet from the closest remembered shape, and say how close."""
-    templates = live_templates(store)
+    if templates is None:
+        templates = live_templates(store)
     if not templates:
         return sheets, []
     period = store.task.meta().get("period")
@@ -436,6 +450,10 @@ def _remembered(rows, sheet, period):
     for row in rows:
         if row.get("sheet_pattern") != pattern:
             continue
+        if sheet.get("statement_roles"):
+            if same_statement_layout(sheet, row):
+                return row
+            continue
         if row.get("signature") == signature:
             return row
         rolled = _for_month(sheet, row, period)
@@ -444,7 +462,7 @@ def _remembered(rows, sheet, period):
     return None
 
 
-def remember_declaration(store, sheets: list[dict[str, Any]]) -> list[dict[str, Any]]:
+def remember_declaration(store, sheets: list[dict[str, Any]], *, acknowledgement=False) -> list[dict[str, Any]]:
     """Keep what the manager settled, one record per shape rather than per month."""
     if not _learns(store):
         return []
@@ -456,7 +474,12 @@ def remember_declaration(store, sheets: list[dict[str, Any]]) -> list[dict[str, 
             continue
         existing = _remembered(shelf.list(), sheet, period)
         if existing is not None:
-            kept.append(_reweigh(store, existing, +1))
+            # An assistant's original submission may predate the first template.
+            # Acknowledging it is never a fresh instruction to replace a mapping.
+            if sheet.get("statement_roles") and not acknowledgement and not sheet.get("template_id"):
+                kept.append(shelf.adjust(existing["id"], 1, WEIGHT_CEILING, statement=sheet))
+            else:
+                kept.append(shelf.adjust(existing["id"], 1, WEIGHT_CEILING, expected_roles=sheet.get("statement_roles")))
             continue
         kept.append(
             shelf.create(
@@ -484,11 +507,7 @@ def demote_declaration(store, sheets: list[dict[str, Any]]) -> None:
     period = store.task.meta().get("period")
     for sheet in sheets:
         if row := _remembered(shelf.list(), sheet, period):
-            _reweigh(store, row, -1)
-
-
-def _reweigh(store, template: dict[str, Any], delta: int) -> dict[str, Any]:
-    return registry_for(store).adjust(template["id"], delta, WEIGHT_CEILING)
+            shelf.adjust(row["id"], -1, WEIGHT_CEILING, expected_roles=sheet.get("statement_roles"))
 
 
 def disable_template(store, template_id: str) -> dict[str, Any]:
