@@ -1,0 +1,107 @@
+{
+  "date": "2026-12-31",
+  "base": "ae467bc87b210dfcc9d1d937f857f1d3cc981a07",
+  "environment": "Isolated local Chromium 1440x960, release assets, synthetic reference, template and billing details",
+  "desktop_empty_ms": [
+    1089.7,
+    1131.8,
+    1180.4
+  ],
+  "desktop_w1_bundle": {
+    "desktop": 14052925,
+    "w1": 14052925,
+    "release": 25891724,
+    "changedPct": 0,
+    "counts": [
+      14,
+      14,
+      99
+    ],
+    "unchangedNamesAndSizes": 14,
+    "desktopSha": "b9425e8add9dbe0c1c0b3afbe332776d64455a9879bafc0e1b9db718b8a3857a",
+    "shaMatches": 14
+  },
+  "web_empty_ms": [
+    360.9,
+    302.9,
+    272.7
+  ],
+  "issue_rows": 625,
+  "pre_change": [
+    {
+      "first_ms": 761.5,
+      "after_rollforward_ms": 3828.0
+    },
+    {
+      "first_ms": 741.5,
+      "after_rollforward_ms": 3413.5
+    },
+    {
+      "first_ms": 781.6,
+      "after_rollforward_ms": 3324.7
+    }
+  ],
+  "metadata_change_only": {
+    "first_ms": 486.1,
+    "after_rollforward_ms": 2865.1
+  },
+  "after_changes": [
+    {
+      "first_ms": 491.8,
+      "after_rollforward_ms": 1385.8
+    },
+    {
+      "first_ms": 472.8,
+      "after_rollforward_ms": 2338.1
+    },
+    {
+      "first_ms": 461.4,
+      "after_rollforward_ms": 1520.0
+    }
+  ],
+  "after_changes_standalone": {
+    "first_ms": 461.4,
+    "after_rollforward_ms": 1520.0
+  },
+  "checks": {
+    "controls": 83,
+    "pass": 79,
+    "break": 4,
+    "external_decisions": 2,
+    "dashboard_cards": 8,
+    "accepted": 5,
+    "scenarios": 3,
+    "rollforward": {
+      "E7": 1858000000,
+      "I7": 1858000000
+    },
+    "issues_matched_fields": [
+      "table",
+      "rule",
+      "key",
+      "amount",
+      "count",
+      "level"
+    ]
+  },
+  "destinations": [
+    "home",
+    "close/health",
+    "data/structure",
+    "fin/scope",
+    "close/controls",
+    "ops/health",
+    "ops/collection",
+    "ops/caliber",
+    "fin/variance",
+    "reports/drafts",
+    "reports",
+    "close/roll"
+  ],
+  "exclude": [
+    "live model",
+    "employee trial",
+    "real customer data",
+    "customer network"
+  ]
+}

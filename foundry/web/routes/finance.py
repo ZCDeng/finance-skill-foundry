@@ -96,6 +96,9 @@ READS = finance_cli.LIST_COMMANDS | {
     name for name in COMMANDS if name.endswith(("-list", "-read", "-status", "-sources", "-state"))
 } | {"workbook-health", "workbook-inspect", "workbook-range-preview", "workbook-rollforward-templates",
      "drilldown-fact", "finance-controls-preview", "chart-deliverable-open"}
+# A preview writes an audited plan but does not change any published snapshot.
+# Only applying the plan should invalidate other members' period views.
+NO_TASK_REFRESH = READS | {"workbook-rollforward-preview"}
 MANAGER = {
     "finance-control-disposition-review", "finance-control-settings-save", "finance-adjustment-confirm",
     "finance-profile-revoke", "finance-controls-retire", "workbook-apply", "workbook-rollforward-apply",
