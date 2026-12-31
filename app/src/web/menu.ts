@@ -119,11 +119,15 @@ export const pages = [
   page('admin','','成员与角色',undefined,'','',['admin']),
   page('admin','approval','审批策略',undefined,'finance-rule-epoch-advance'),
   page('admin','audit','审计日志',undefined,'finance-rule-epoch-list'),
-  page('admin','models','模型与推理服务',undefined,'','',['admin']),
+  page('admin','models','服务商管理','模型与推理服务','','',['admin']),
+  page('admin','models/catalogue','模型目录','模型与推理服务','','',['admin']),
+  page('admin','models/policy','调用策略','模型与推理服务','','',['admin']),
+  page('admin','models/usage','使用情况','模型与推理服务','','',['admin']),
   page('admin','integrations','集成',undefined,'','',['admin']),
   page('admin','storage','存储与保留',undefined,'','',['admin']),
   page('guide','','指南'),
   page('me','','个人设置'),
+  page('me','models','可用模型',undefined,'','',staff),
   page('me','subscriptions','个人订阅'),
 ];
 export const assistantOnly = [
@@ -172,4 +176,15 @@ export function parsePath(url: URL) {
   }
   return null;
 }
+export const modelPages = {
+  providers: 'admin/models',
+  models: 'admin/models/catalogue',
+  policy: 'admin/models/policy',
+  usage: 'admin/models/usage',
+} as const satisfies Record<string, PageId>;
+
+export function modelTab(id: PageId) {
+  return (Object.keys(modelPages) as (keyof typeof modelPages)[]).find(tab => modelPages[tab] === id);
+}
+
 export type Go = (id: PageId, context?: Partial<Location>) => void;

@@ -19,7 +19,9 @@ const ROLE_WORDS: Record<Person['role'], string> = { manager: '经理', analyst:
 const MAX_PEOPLE = 20;
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 
-export function Settings({ onWorkspace, session }: { onWorkspace(): void; session?: WebSession }) {
+type ModelActions = { onWorkspace(): void; onManage?: () => void };
+
+export function Settings({ onWorkspace, session, onManage }: ModelActions & {session?: WebSession}) {
   const api = bridge();
   const { preferences, available, set } = usePreferences();
   const [problem, setProblem] = useState('');
@@ -73,7 +75,7 @@ export function Settings({ onWorkspace, session }: { onWorkspace(): void; sessio
       </Row>
     </Section>
 
-    <ModelSettings onWorkspace={onWorkspace} />
+    {session?.user.role !== 'viewer' && <ModelSettings onWorkspace={onWorkspace} onManage={onManage} />}
 
     <Section title="高级与排查">
       <Row label="显示技术信息" note="编号、摘要、脚本、SQL、原始结果和引擎诊断。平时用不到，排查问题时再打开；助手不受影响，照常能读。">
@@ -243,16 +245,16 @@ function Row({ label, note, children }: { label: string; note?: ReactNode; child
   </div>;
 }
 
-function ModelSettings({onWorkspace}: {onWorkspace(): void}) {
+export function ModelSettings({onWorkspace, onManage}: ModelActions) {
   const api = bridge();
-  const [list, setList] = useState<Catalogue>({providers: []});
+  const [list, setList] = useState<Catalogue>();
   const [message, setMessage] = useState('');
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     let live = true;
     void api?.providersList?.().then(result => {
       if (live) result.ok ? setList(result.value) : setMessage(result.message);
-    });
+    }).catch(() => { if (live) setMessage('未能读取可用模型，请稍后重试。'); });
     return () => { live = false; };
   }, [api]);
   const run = async (operation: () => Promise<void>) => {
@@ -261,9 +263,15 @@ function ModelSettings({onWorkspace}: {onWorkspace(): void}) {
     catch (error) { setMessage(error instanceof Error ? error.message : '检测失败。'); }
     finally { setBusy(false); }
   };
+  const hasModels = list?.providers.some(p => p.models.length > 0);
+  const hint = !list ? (message ? undefined : '正在读取模型…')
+    : hasModels ? '对话默认跟随工作空间的调用策略，也可以在输入框下方手动选择。'
+    : onManage ? '暂无可用模型，请先添加服务商并启用模型。' : '暂无可用模型，请联系组织管理员添加服务商并启用模型。';
   return <Section title="模型与推理服务">
-    <Row label="可用模型" note={list.providers.length ? '在对话中选择模型。模型服务和密钥由管理员配置。' : '暂无可用模型，请联系管理员配置。'} />
-    {list.providers.flatMap(item => item.models.map(model => <Row key={item.id + '/' + model.modelId}
+    <Row label="可用模型" note={hint}>
+      {onManage && <Button type="button" size="sm" onClick={onManage}>管理模型服务</Button>}
+    </Row>
+    {list?.providers.flatMap(item => item.models.map(model => <Row key={item.id + '/' + model.modelId}
       label={model.label || model.modelId} note={item.label + (list.selected?.provider === item.id && list.selected.model === model.modelId ? ' · 默认' : '')}>
       {api?.providerPreflight && <Button type="button" size="sm" variant="outline" disabled={busy} onClick={() => void run(async () => {
         const result = await api.providerPreflight!(item.id, model.modelId);
@@ -271,7 +279,7 @@ function ModelSettings({onWorkspace}: {onWorkspace(): void}) {
         setMessage((model.label || model.modelId) + ' 连接成功。');
       })}>检测连接</Button>}
     </Row>))}
-    <Row label="切换模型" note="在对话顶部选择本次使用的模型。">
+    <Row label="财务助手" note="检测连接仅查询模型目录，不产生对话。">
       <Button type="button" size="sm" variant="outline" onClick={onWorkspace}>回到工作区</Button>
     </Row>
     {message && <p role="status" className="fnd-settings__notice">{message}</p>}

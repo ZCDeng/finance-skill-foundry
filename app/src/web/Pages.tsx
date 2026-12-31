@@ -11,7 +11,7 @@ import { lazy, Suspense, useState } from 'react';
 import shortcuts from '../../../foundry/resources/tool_contracts/shortcuts.json';
 import { ChartExplorer } from '../views/analysis/ChartExplorer.js';
 import { Analysis } from '../views/Analysis.js';
-import { Settings } from '../views/Settings.js';
+import { Settings, ModelSettings } from '../views/Settings.js';
 import { BillingPanel } from '../views/analysis/BillingPanel.js';
 import { ControlsPanel } from '../views/analysis/ControlsPanel.js';
 import { RollforwardPanel } from '../views/analysis/RollforwardPanel.js';
@@ -27,11 +27,12 @@ import { Guide } from './Guide.js';
 import { Archive, LegacyPeriod, ReadReports, Review } from './Reports.js';
 import { reconciliation, targets } from './analysis.js';
 import { unwrap, useAction, type Workspace } from './api.js';
-import { canEdit, type PageId } from './menu.js';
+import { canEdit, modelPages, modelTab, type PageId } from './menu.js';
 
 const BlankTemplates = lazy(async () => ({default:(await import('../views/DataIssues.js')).BlankTemplates}));
 const DataIssues = lazy(()=>import('../views/DataIssues.js'));
 const CollectionToolkit = lazy(()=>import('../views/CollectionToolkit.js'));
+const ModelCenter = lazy(()=>import('../views/ModelCenter.js'));
 const Administration = lazy(()=>import('../views/Administration.js'));
 const Integrations = lazy(()=>import('../views/Integrations.js'));
 const toolNames: Partial<Record<PageId,string>> = {
@@ -126,7 +127,15 @@ export function PageContent({w}:{w:Workspace}) {
   const id = page.id;
   const viewer = role==='viewer';
   if (id==='guide' || (page.section==='library' && page.slug)) return <Guide w={w}/>;
-  if (id==='me') return <Settings session={w.session} onWorkspace={()=>go('home')}/>;
+  const tab = modelTab(id);
+  if (tab) return <Suspense fallback={<p>正在打开模型管理…</p>}>
+    <ModelCenter page={tab} onPage={next=>go(modelPages[next])}/>
+  </Suspense>;
+  const onManage = role === 'admin' ? () => go('admin/models') : undefined;
+  if (id==='me') return <Settings session={w.session} onWorkspace={()=>go('home')} onManage={onManage}/>;
+  if (id==='me/models') return <div className="fnd-settings">
+    <ModelSettings onWorkspace={()=>go('home')} onManage={onManage}/>
+  </div>;
   if (id==='me/subscriptions' || id==='admin/integrations') return <Suspense fallback={<p>正在读取订阅…</p>}><Integrations/></Suspense>;
   if (page.section==='admin') return <Suspense fallback={<p>正在打开管理页面…</p>}>
     <Administration page={page.slug || 'members'}/>

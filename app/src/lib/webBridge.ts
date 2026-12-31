@@ -355,7 +355,7 @@ export function createWebBridge(): WebBridge {
 
     agentSend: async (id, input) => {
       const content = 'text' in input ? { text: input.text } : { answers: input.answers };
-      const data = { ...content, model_profile_id: input.provider, model: input.model };
+      const data = { ...content, model_profile_id: input.provider, model: input.model, purpose: input.purpose };
       // A lost acknowledgement should not create a second turn. Identical text after a
       // successful submission is a new turn, even if it was sent immediately afterwards.
       const payload = JSON.stringify(data);

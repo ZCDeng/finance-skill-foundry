@@ -519,3 +519,38 @@ it('allows drafting while the model catalogue is empty and avoids a failed send'
   expect(api.agentSend).not.toHaveBeenCalled();
   expect(field.value).toBe('请检查本期预算');
 });
+
+it('keeps automatic draft routing distinct from explicitly pinning a model', async () => {
+  const api = connect();
+  const current = await api.providersList();
+  api.providersList.mockResolvedValue(ok({...current.value, routes: {draft:{provider:'local',model:'a'}}}));
+  render(<ConversationPane {...props} purpose="draft"/>);
+  const box = await input();
+  const picker = await screen.findByRole('combobox', {name:'对话模型'}) as HTMLSelectElement;
+  expect(picker.selectedOptions[0].textContent).toContain('文稿生成 · 本地 · 模型 A');
+  change(box, '改写');
+  fireEvent.keyDown(box, {key:'Enter'});
+  expect(api.agentSend).toHaveBeenCalledWith('session', {text:'改写', purpose:'draft'});
+  await waitFor(() => expect(box.value).toBe(''));
+  api.emit({type:'end',pending:0});
+  change(picker, '1');
+  change(box, '复核');
+  fireEvent.keyDown(box, {key:'Enter'});
+  expect(api.agentSend).toHaveBeenLastCalledWith('session',
+    {text:'复核',purpose:'draft',provider:'local',model:'b'});
+  await waitFor(() => expect(box.value).toBe(''));
+});
+
+it('requires an explicit choice when there is no active default or purpose assignment', async () => {
+  const api = connect();
+  Object.assign(api, {providersList:async()=>ok({providers:[{id:'p',label:'服务',
+    models:[{modelId:'a',label:'示例'}]}],routes:{},selected:null})});
+  render(<ConversationPane {...props} purpose="analysis"/>);
+  const box = await input();
+  await screen.findByText('请选择对话模型');
+  change(box, '核对');
+  fireEvent.keyDown(box, {key:'Enter'});
+  await screen.findByText('请先选择对话模型。');
+  expect(api.agentSend).not.toHaveBeenCalled();
+  expect(box.value).toBe('核对');
+});

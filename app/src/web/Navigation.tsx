@@ -8,7 +8,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { RiArrowRightSLine, RiChat3Line, RiMenuLine, RiSearchLine, RiNotification3Line, RiBuildingLine } from '@remixicon/react';
 import shortcuts from '../../../foundry/resources/tool_contracts/shortcuts.json';
 import { periodTitle, type Workspace } from './api.js';
-import { candidates, pages, primaryMenu, roleName, sections, type Candidate, type PageId, type Section } from './menu.js';
+import { candidates, modelTab, pages, primaryMenu, roleName, sections, type Candidate, type PageId, type Section } from './menu.js';
 import { targets } from './analysis.js';
 
 export function Navigation({w,children,stale,assistant,onAssistant}: {
@@ -123,7 +123,7 @@ export function Navigation({w,children,stale,assistant,onAssistant}: {
           {groups.length > 1 && <nav aria-label="二级菜单" className="wa-tabs">
             {groups.map(group => <button aria-current={group === page.group ? 'page' : undefined} key={group}
               onClick={() => select(tabs.find(t => t.group === group)!.id)}>{group}</button>)}</nav>}
-          {leaves.length > 1 && <nav aria-label="三级菜单" className="wa-tabs wa-sub">
+          {leaves.length > 1 && !modelTab(page.id) && <nav aria-label="三级菜单" className="wa-tabs wa-sub">
             {leaves.map(t => <button key={t.id} aria-current={page.id === t.id ? 'page' : undefined} onClick={() => select(t.id)}>{t.title}</button>)}</nav>}
           {stale && <p className="wa-notice">正在查看历史版本。<Button variant="link" onClick={() => go(page.id,{version:undefined})}>切换到最新版本</Button></p>}
           {Array.isArray(children) ? children[0] : children}

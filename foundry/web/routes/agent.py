@@ -14,7 +14,7 @@ from tempfile import TemporaryDirectory
 from fastapi import APIRouter, Depends, Header, HTTPException, Request
 from fastapi.responses import StreamingResponse
 
-from foundry.agent_server import providers, server
+from foundry.agent_server import model_usage, providers, server
 from foundry.agent_server.endpoint_preflight import preflight
 from foundry.analysis import AnalysisStore
 from foundry.analysis_visibility import thread, publish
@@ -308,6 +308,28 @@ def viewer_text(task, question):
     return "\n".join(lines) or "只读查询未找到符合条件的已认可卡片或已发布文稿。"
 
 
+def _models_for_turn(root, row, data, *, include_fallback=False):
+    """Resolve at execution too, so disabling a queued model takes effect."""
+    purpose = data.get("purpose") or ("draft" if row["preset"] == "author" else "analysis")
+    policy = providers.profiles(root).get("policy") or {}
+    profile, name = data.get("model_profile_id"), data.get("model")
+    if not profile and not name and purpose != "default":
+        choice = policy.get(purpose) or {}
+        profile, name = choice.get("provider"), choice.get("model")
+    primary = providers.resolve(root, profile, name)
+    fallback = policy.get("fallback")
+    backup = None
+    if include_fallback and fallback and (
+        fallback["provider"], fallback["model"]
+    ) != (primary.get("providerId"), primary.get("modelId")):
+        try:
+            backup = providers.resolve(root, fallback["provider"], fallback["model"])
+        except FoundryError:
+            # An unavailable standby must not prevent a healthy primary call.
+            pass
+    return {"purpose": purpose, "model": primary, "fallback": backup}
+
+
 class Chat(server.Conversations):
     def __init__(self, root, redis=None):
         super().__init__(root)
@@ -349,6 +371,10 @@ class Chat(server.Conversations):
             raise HTTPException(422, "只能选择服务端已登记的模型")
         data = {"requestId": request_id, "text": body.get("text"), "answers": body.get("answers"),
                 "model_profile_id": profile, "model": model}
+        if "purpose" in body:
+            if body["purpose"] not in ("default", "analysis", "draft"):
+                raise HTTPException(422, "模型使用场景无效")
+            data["purpose"] = body["purpose"]
         inbox = Inbox(self.root, row)
         async with self.opening:
             state = await asyncio.to_thread(inbox.read)
@@ -363,7 +389,8 @@ class Chat(server.Conversations):
                 elif not isinstance(data["text"], str) or not data["text"].strip() or data["answers"] is not None:
                     raise HTTPException(422, "请输入消息")
                 if row["preset"] != "viewer":
-                    await asyncio.to_thread(providers.resolve, user.var, profile, model)
+                    await asyncio.to_thread(model_usage.check_quota, user.var)
+                    await asyncio.to_thread(_models_for_turn, user.var, row, data)
             ack = await asyncio.to_thread(inbox.enqueue, user, data)
             self.wake(row)
             return ack
@@ -399,8 +426,8 @@ class Chat(server.Conversations):
             if (bool(saved["pending"]) != isinstance(data["answers"], list)
                     or (saved["pending"] and len(saved["pending"]) != len(data["answers"]))):
                 raise FoundryError("待回答的问题已变化，请刷新后重新发送")
-            config = await asyncio.to_thread(providers.resolve, user.var, data["model_profile_id"], data["model"])
-            await self.stream(channel, ctx, seat, path, saved, {**data, "author": user.id, "model": config}, steering)
+            config = await asyncio.to_thread(_models_for_turn, user.var, row, data, include_fallback=True)
+            await self.stream(channel, ctx, seat, path, saved, {**data, "author": user.id, **config}, steering)
         finally:
             thread.reset(scope)
             current.reset(identity_token)
@@ -540,13 +567,22 @@ async def handle(method: str, body: Call, request: Request, user: Principal = De
     else:
         user.require("manager", "analyst", "admin")
     if method == "providersList":
-        return providers.public(user.var)
+        return await asyncio.to_thread(providers.public, user.var)
     if method in ("providerPreflight", "providerDiscoverModels"):
-        if len(args) != 2 or not isinstance(args[0], str):
+        if len(args) != 2 or not all(isinstance(value, str) and value for value in args):
             raise HTTPException(422, "只能选择服务端已登记的模型")
         config = await asyncio.to_thread(providers.resolve, user.var, *args)
-        result = await preflight(config)
-        return result["models"] if method == "providerDiscoverModels" else result
+        try:
+            async with asyncio.timeout(12):
+                result = await preflight(config)
+        except (RuntimeError, ValueError, TimeoutError):
+            raise HTTPException(422, "服务商未返回模型目录，请联系组织管理员检查连接或进行调用测试") from None
+        # The personal settings page can verify registered entries but cannot
+        # discover disabled or unregistered models from an upstream listing.
+        catalogue = await asyncio.to_thread(providers.public, user.var)
+        enabled = {m["modelId"] for p in catalogue["providers"] if p["id"] == args[0] for m in p["models"]}
+        names = [name for name in result["models"] if name in enabled and not providers.contains_credential(config, name)]
+        return names if method == "providerDiscoverModels" else {**result, "models": names}
     if method == "harnessStatus":
         return {"wiring": {"state": "ready"}, "consequence": None, "origin": None}
     if not args or not isinstance(args[0], str):
@@ -560,7 +596,10 @@ async def handle(method: str, body: Call, request: Request, user: Principal = De
         seed = args[2] if len(args) > 2 and isinstance(args[2], dict) else {}
         item = await asyncio.to_thread(open_thread, user, args[1], seat=args[0], window=seed.get("windowId"))
         if seed.get("submit") and seed.get("verbatim"):
-            result = await service.start(user, item["sessionId"], {"text": seed["verbatim"], "requestId": seed.get("requestId")})
+            payload = {"text": seed["verbatim"], "requestId": seed.get("requestId")}
+            if "purpose" in seed:
+                payload["purpose"] = seed["purpose"]
+            result = await service.start(user, item["sessionId"], payload)
             return {**item, **result}
         return {**item, "draft": seed.get("verbatim")}
     sid = args[0]

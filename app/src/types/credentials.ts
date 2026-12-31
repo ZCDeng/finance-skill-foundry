@@ -25,6 +25,7 @@ export interface Catalogue {
   migrationPending?: boolean;
   providers: Provider[];
   selected?: { provider: string; model: string };
+  routes?: Partial<Record<'analysis' | 'draft', {provider: string; model: string}>>;
 }
 export interface Capabilities {
   contextWindow: number | null;

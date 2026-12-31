@@ -549,7 +549,7 @@ export interface Bridge {
   harnessOpen?(
     intent: Intent,
     task: string,
-    seed?: { windowId?: string; briefSha?: string | null; verbatim?: string; draftId?: string; submit?: boolean; requestId?: string },
+    seed?: { purpose?: import('./types/agent.js').ModelPurpose; windowId?: string; briefSha?: string | null; verbatim?: string; draftId?: string; submit?: boolean; requestId?: string },
   ): Promise<Answer<{ sessionId: string; preset: string; submitted?: boolean; blockedReason?: string }>>;
   /** Manager read, limited to one archived task version or one of a run's source workbooks. */
   previewOpen?(task: string, sha: string, ext: string, source?: { run_id: string; sheet: string; focus_range?: string }): Promise<Answer<PreviewSpec>>;
