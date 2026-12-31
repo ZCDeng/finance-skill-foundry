@@ -266,7 +266,7 @@ it('attaches to the selected session, ignores a removed preview and clears a bou
   expect(screen.queryByText('核定 · attachment')).toBeNull();
 });
 
-it('retains the original draft and selection when send acknowledgement arrives in another thread',async()=>{
+it.each([true,false])('applies a late acknowledgement to its own thread only (submitted=%s)',async submitted=>{
   const {rpc,handlers}=setup();
   await screen.findByText('month · p2');
   await ask('未收到回执',undefined,{context:selection,requireAck:true});
@@ -278,13 +278,51 @@ it('retains the original draft and selection when send acknowledgement arrives i
   const team=await editor();
   expect(team.value).toBe('');
   fireEvent.change(team,{target:{value:'共享讨论'}});
-  await act(async()=>gate.release(json({submitted:true})));
+  await act(async()=>gate.release(json({submitted})));
   expect(team.value).toBe('共享讨论');
   expect(screen.queryByText('核定 · run')).toBeNull();
   fireEvent.change(screen.getByLabelText('切换对话'),{target:{value:'mine'}});
-  expect((await editor()).value).toBe('未收到回执');
-  await screen.findByLabelText('移除引用 · 核定 · run');
+  expect((await editor()).value).toBe(submitted ? '' : '未收到回执');
+  if (submitted) expect(screen.queryByLabelText('移除引用 · 核定 · run')).toBeNull();
+  else await screen.findByLabelText('移除引用 · 核定 · run');
   expect(rpc('agentSend')).toHaveLength(1);
+});
+
+it('removes only the admitted selection when a closed conversation holds multiple drafts',async()=>{
+  const {rpc,handlers}=setup();
+  await screen.findByText('month · p2');
+  await ask('先保留',undefined,{context:selection,requireAck:true});
+  const context:FinanceIntent={scene:'report',refs:[{kind:'draft',draftId:'older',revision:6}]};
+  await ask('提交这份',undefined,{context,requireAck:true});
+  const gate=deferred();
+  handlers.agentSend=()=>gate.response;
+  fireEvent.click(button('发送'));
+  await waitFor(()=>expect(rpc('agentSend')).toHaveLength(1));
+  fireEvent.click(button('关闭助手'));
+  await act(async()=>gate.release(json({submitted:true})));
+  fireEvent.click(button('助手'));
+  expect((await editor()).value).toBe('先保留');
+  await screen.findByLabelText('移除引用 · 核定 · run');
+  expect(screen.queryByRole('button',{name:/切换草稿/})).toBeNull();
+});
+
+it('keeps an edited draft when the prior send is admitted after reopening',async()=>{
+  const {rpc,handlers}=setup();
+  await screen.findByText('month · p2');
+  await ask('第一稿',undefined,{context:selection,requireAck:true});
+  const gate=deferred();
+  handlers.agentSend=()=>gate.response;
+  fireEvent.click(button('发送'));
+  await waitFor(()=>expect(rpc('agentSend')).toHaveLength(1));
+  fireEvent.click(button('关闭助手'));
+  fireEvent.click(button('助手'));
+  const field=await editor();
+  fireEvent.change(field,{target:{value:'已更新的问题'}});
+  await act(async()=>gate.release(json({submitted:true})));
+  fireEvent.click(button('关闭助手'));
+  fireEvent.click(button('助手'));
+  expect((await editor()).value).toBe('已更新的问题');
+  await screen.findByLabelText('移除引用 · 核定 · run');
 });
 
 it('rejects on close without waiting for late history and keeps the question available for recovery',async()=>{

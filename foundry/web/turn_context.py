@@ -193,6 +193,8 @@ def _build(user, task, params, *, ctx=None, fixed_ids=None):
     if "fingerprint" in params and not hmac.compare_digest(params["fingerprint"].encode(), fingerprint.encode()):
         raise WindowBusy(_STALE)
     bound.update(fingerprint=fingerprint, snapshotIds=sorted(datasets))
+    if sources.origin is not None:
+        bound["_origin"] = sources.origin
     if ctx:
         bound.update(_sessionId=ctx.session_id, _intent={**selection, "fingerprint": fingerprint,
                      **({"periodResultId": wid} if wid else {})})

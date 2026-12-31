@@ -5,6 +5,7 @@ from decimal import Decimal, InvalidOperation
 import re
 
 from foundry.analysis import ALIAS
+from foundry.analysis_visibility import private_origin
 from foundry.errors import FoundryError, WindowBusy
 from foundry.finance_controls import superseded_snapshots
 from foundry.finance_locators import FACT_ID, _fact_on_run, _indexed_run_id
@@ -24,6 +25,16 @@ class Snapshots:
         self.records = records
         self.replaced = None
         self.checked = {}
+        self.origin = None
+
+    def bind_origin(self, kind, record):
+        # Only records already read through the caller's authorization are eligible.
+        origin = private_origin(self.service.task, kind, record)
+        if origin is None:
+            return
+        if self.origin is not None and self.origin != origin:
+            raise WindowBusy("所选私有结果来自不同对话，请分别核对")
+        self.origin = origin
 
     def read(self, key):
         if key not in self.service.allowed:
@@ -98,6 +109,7 @@ def _run_evidence(service, view, snapshots, ref):
         run = _read_run(service, view, ref["runId"])
         row, column = ref.get("row"), ref.get("column")
         fact = None
+    snapshots.bind_origin("runs", run)
     for alias, key in run["bindings"].items():
         source = snapshots.read(key)
         if (run["input_hashes"][alias] != source["data_hash"]
@@ -199,7 +211,7 @@ def resolve(service, view, snapshots, ref):
         from foundry.aging_evidence import resolve as project
     elif kind == "draft":
         from foundry.report_evidence import resolve as project
-        service._named_draft(ref["draftId"])
+        snapshots.bind_origin("drafts", service._named_draft(ref["draftId"]))
     else:
         _refuse()
     return project(service.task, ref, period_result_id=view.window["id"] if view else None)

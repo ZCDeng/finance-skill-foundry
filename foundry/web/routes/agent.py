@@ -113,8 +113,19 @@ def open_thread(user, task_id, *, seat="analysis", shared=False, title="", resum
         raise HTTPException(409, "月度分析不能混用其他窗口")
     if window and (not isinstance(window, str) or window not in {r["window_id"] for r in task.windows()}):
         raise HTTPException(404, "该期间不属于此任务")
+    origin = None
     if not viewer and params.keys() - {"periodResultId", "expectedContextRevision"}:
-        turn_context.resolve(user, task, params)
+        origin = turn_context.resolve(user, task, params).get("_origin")
+    if origin:
+        # A client cannot choose this session. Reauthorize the server-owned
+        # provenance instead of granting a fresh thread access to private data.
+        row = authorize(user, origin)
+        if (shared or window or row["shared"] or row["owner"] != user.id or row["taskId"] != task_id
+                or row["preset"] != server.SEATS.get(seat) or row.get("periodResultId") != wid):
+            raise WindowBusy("原对话与当前任务或期间不一致，请重新选择")
+        ctx, *_ = server.load_session(user.var, origin)
+        turn_context.resolve(user, task, params, row=row, ctx=ctx)
+        return row
     db = task.store.db
     with db.lock("threads") if db else exclusive(user.var / ".threads.lock"):
         records = threads(user, internal=True)

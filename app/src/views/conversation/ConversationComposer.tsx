@@ -183,16 +183,16 @@ export function ConversationComposer({history, busy, onSend, onStop, modelPicker
       const bound = preview.checking ? await preview.pending() : context;
       if (!live.current || ((selected || context?.fingerprint) && !bound?.fingerprint)) return;
       const accepted = await onSend(prefix + text.trim(), queue, contextual ? bound : undefined);
+      if (accepted) clearSent(bound);
       if (!live.current) return;
       if (!accepted) {
         if (selected) preview.retry();
         return;
       }
-      clearSent();
       setError('');
       setNotice(queue ? '已提交下一轮问题' : running ? '已补充说明' : '');
       box.current?.focus();
-    } finally { setLoading(false); }
+    } finally { if (live.current) setLoading(false); }
   }
 
   const starters = restricted ? [

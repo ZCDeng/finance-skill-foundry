@@ -50,6 +50,27 @@ function notEmpty(draft: Draft) {
   return draft.text || draft.reference || hasIntent(draft.context);
 }
 
+// A send can outlive the composer. Notify any replacement mounted for the
+// same storage key as well as removing the matching version from storage.
+const admissions = new EventTarget();
+type Admission = {key: string; version: string};
+
+function encoded(drafts: Draft[]) {
+  const pending = drafts.filter(notEmpty);
+  return pending.length ? JSON.stringify(pending) : null;
+}
+
+function withoutSent(drafts: Draft[], version: string) {
+  const index = drafts.findIndex(item => JSON.stringify(item) === version);
+  if (index < 0) return drafts;
+  return drafts.length === 1 ? [{text:''}] : drafts.filter((_,i) => i !== index);
+}
+
+function write(key: string, value: string | null) {
+  if (value === null) window.localStorage.removeItem(key);
+  else window.localStorage.setItem(key,value);
+}
+
 /** Only unsent text and selection handles are persisted, never receipts, events or file contents. */
 export function useConversationDraft(history: ConversationHistory) {
   const key = 'foundry:conversation:draft:v2:' + JSON.stringify([
@@ -57,11 +78,18 @@ export function useConversationDraft(history: ConversationHistory) {
   ]);
   const [drafts, setDrafts] = useState(() => restore(key, history));
   const [storageError, setStorageError] = useState(false);
-  const stored = drafts.some(notEmpty) ? JSON.stringify(drafts.filter(notEmpty)) : null;
+  const stored = encoded(drafts);
+  useLayoutEffect(() => {
+    const onAdmitted = (event: Event) => {
+      const sent = (event as CustomEvent<Admission>).detail;
+      if (sent.key === key) setDrafts(current => withoutSent(current,sent.version));
+    };
+    admissions.addEventListener('admitted',onAdmitted);
+    return () => admissions.removeEventListener('admitted',onAdmitted);
+  },[key]);
   useLayoutEffect(() => {
     try {
-      if (stored === null) window.localStorage.removeItem(key);
-      else window.localStorage.setItem(key, stored);
+      write(key,stored);
       setStorageError(false);
     } catch {
       setStorageError(true);
@@ -71,8 +99,21 @@ export function useConversationDraft(history: ConversationHistory) {
   const update = useCallback((patch: Partial<Draft>) => {
     setDrafts(([current, ...others]) => [{...current, ...patch}, ...others]);
   }, []);
-  return {...drafts[0], storageError, count:drafts.length,
-    clearSent: () => setDrafts(current => current.length > 1 ? current.slice(1) : [{text:''}]),
+  function clearSent(bound?: TurnContext) {
+    // A preview completing during send can have added the fingerprint.
+    const version = JSON.stringify(bound ? {...drafts[0],context:bound} : drafts[0]);
+    try {
+      const saved: unknown = JSON.parse(window.localStorage.getItem(key) ?? 'null');
+      if (Array.isArray(saved)) {
+        const remaining = withoutSent(saved,version);
+        if (remaining !== saved) write(key,encoded(remaining));
+      }
+    } catch {
+      // The mounted composer still clears its own copy and reports write failures.
+    }
+    admissions.dispatchEvent(new CustomEvent<Admission>('admitted',{detail:{key,version}}));
+  }
+  return {...drafts[0], storageError, count:drafts.length, clearSent,
     nextDraft: () => setDrafts(([current, ...others]) => notEmpty(current) ? [...others,current] : others),
     setText: (text: string) => update({text}),
     setReference: (reference?: DraftReference) => update({reference}),

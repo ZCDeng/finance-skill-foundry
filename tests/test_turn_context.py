@@ -490,3 +490,49 @@ def test_quota_on_dequeue_and_tool_time_permission_revocation(tmp_path, monkeypa
             turn_context.recheck(tmp_path, sid, bound)
     finally:
         current.reset(token)
+
+
+def test_private_followups_reuse_authorized_origin_across_preview_open_and_send(tmp_path, monkeypatch):
+    from uuid import uuid4
+    from foundry.analysis_visibility import thread
+
+    users, tasks = workspace = create_workspace(tmp_path, uuid4().hex)
+    a, m = users["analyst"], users["manager"]
+    window, finance, public = statement(workspace, 100)
+    tid = window["task_id"]
+    url = f"/api/tasks/{tid}/threads"
+    first, other = [ok(a.post(url, json={"shared": False, "title": name})) for name in ("原会话", "另一个")]
+    sid = first["sessionId"]
+    analysis = finance.analysis
+    def make_draft(row):
+        token = thread.set(row)
+        try:
+            draft = analysis.save_draft({"body": "私有修订"})
+            return {"kind": "draft", "draftId": draft["id"], "revision": draft["seq"]}
+        finally:
+            thread.reset(token)
+
+    draft, conflicting = make_draft(first), make_draft(other)
+    meta = dict(session_id=sid, context_revision=1)
+    revision = analysis.save_analysis({"bindings": public["bindings"], "question": "私有结果",
+                                       "sql": "select count(*) as total from pnl"}, **meta)
+    private = analysis.run_analysis(revision["id"], **meta)
+
+    run = {"kind": "run", "runId": private["id"], "row": 0, "column": "total"}
+    assert preview(a, tid, refs=[run, conflicting]).status_code in (409, 422)
+    assert preview(m, tid, refs=[draft]).status_code == 422
+    for refs in ([run], [draft], [run, draft]):
+        request = {"refs": refs, "periodResultId": window["id"]}
+        receipt = ok(preview(a, tid, **request))
+        assert sid not in str(receipt)
+        request["fingerprint"] = receipt["fingerprint"]
+        seed = {"verbatim": "追问", "context": request}
+        opened = ok(call(a, "harnessOpen", "analysis", tid, seed))
+        assert opened["sessionId"] == sid
+        assert call(m, "harnessOpen", "analysis", tid, seed).status_code in (409, 422)
+    assert len(ok(a.get(url))) == 2
+    monkeypatch.setattr(Chat, "wake", lambda *args: None)
+    monkeypatch.setattr(providers, "resolve", lambda *args: {"type": "test"})
+    assert call(a, "agentSend", other["sessionId"], {"text": "未授权", "context": request}).status_code == 409
+    assert ok(call(a, "agentSend", sid, {"text": "追问", "context": request}))["submitted"]
+    assert len(Inbox(tasks.var_root, first).read()["queue"]) == 1
