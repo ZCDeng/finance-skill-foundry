@@ -36,6 +36,7 @@ export function PeriodLibrary({w}:{w:Workspace}) {
       </div>
       <details><DisclosureSummary>指定列角色</DisclosureSummary><input className="wa-input" name="column_roles" placeholder="可选，填写 JSON 对象"/></details>
       <div className="wa-actions"><button className="wa-primary" disabled={pending}>{pending ? '正在导入…' : p ? '重新导入' : '导入月结结果'}</button>
+        {!p && <button type="button" className="wa-button" disabled={pending} onClick={()=>go('data/prepare')}>下载空白模板</button>}
         {session.user.role==='manager' && <button className="wa-button" type="button" disabled={pending} onClick={()=>void perform(w.sample)}>打开示例</button>}</div>
       {error && <p role="alert">{error}</p>}
     </form>}

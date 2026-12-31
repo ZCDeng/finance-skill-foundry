@@ -1,4 +1,4 @@
-"""Task-scoped template downloads, checks, issue review and exports."""
+"""Blank templates and task-scoped prefill, checks, issue review and exports."""
 
 from __future__ import annotations
 
@@ -35,9 +35,9 @@ def _attachment(name, data):
     )
 
 
-@router.get(TEMPLATES_URL)
-def templates(task_id: str, user: Principal = Depends(principal)):
-    active(user, task_id)
+@router.get("/import-templates")
+def blank_templates(user: Principal = Depends(principal)):
+    user.require("manager", "analyst")
     return [
         {
             "code": code,
@@ -48,6 +48,22 @@ def templates(task_id: str, user: Principal = Depends(principal)):
         }
         for code, (name, purpose) in TEMPLATES.items()
     ]
+
+
+@router.get("/import-templates/{code}")
+def download_blank(code: str, prefill: bool = False, user: Principal = Depends(principal)):
+    user.require("manager", "analyst")
+    if prefill:
+        raise HTTPException(422, "预填模板需要先选择月结结果")
+    if code not in TEMPLATES:
+        raise HTTPException(404, "未找到这份导入模板")
+    return _attachment(*data_templates.download(code))
+
+
+@router.get(TEMPLATES_URL)
+def templates(task_id: str, user: Principal = Depends(principal)):
+    active(user, task_id)
+    return blank_templates(user)
 
 
 @router.get(TEMPLATES_URL + "/{code}")

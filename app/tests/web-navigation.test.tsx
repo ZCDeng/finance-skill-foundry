@@ -34,3 +34,23 @@ describe('Web 菜单',()=>{
     fireEvent.click(screen.getByRole('button',{name}));expect(w.go).toHaveBeenCalledWith('fin/basis');
   });
 });
+
+it.each(['manager', 'analyst'] as const)('lets %s get the blank templates before a first period exists', async role => {
+  const { PageContent } = await import('../src/web/Pages.js');
+  const w = workspace(pages.find(p => p.id === 'home')!, role);
+  const get = vi.fn(async () => new Response(JSON.stringify([
+    { code:'T3', name:'物业服务合同台账', version:'1.0', purpose:'合同到收款', sheets:[] },
+  ])));
+  vi.stubGlobal('fetch',get);
+  try {
+    const {rerender} = render(<PageContent w={w}/>);
+    fireEvent.click(screen.getByRole('button',{name:'下载空白模板'}));
+    expect(w.go).toHaveBeenCalledWith('data/prepare');
+    rerender(<PageContent w={{...w,page:pages.find(p=>p.id==='data/prepare')!}}/>);
+    fireEvent.click(await screen.findByText(/物业服务合同台账/));
+    expect(screen.getByRole('link',{name:'下载空白版'}).getAttribute('href')).toBe('/api/import-templates/T3');
+    expect(screen.queryByText('下载预填版')).toBeNull();
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(get).toHaveBeenCalledWith('/api/import-templates',expect.anything());
+  } finally { vi.unstubAllGlobals(); }
+});

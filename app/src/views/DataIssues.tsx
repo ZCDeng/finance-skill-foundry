@@ -1,6 +1,7 @@
 import { CollectionBudgetMapping, type CollectionBudget } from './CollectionBudgetMapping.js';
 import { useEffect, useMemo, useState } from 'react';
 import { DisclosureSummary } from '../components/Disclosure.js';
+import { useRead } from '../web/api.js';
 import { menuPath, parsePath } from '../web/menu.js';
 
 type Issue = {
@@ -33,16 +34,25 @@ async function request<T>(url:string, options:RequestInit = {}):Promise<T> {
   return res.json() as Promise<T>;
 }
 
-function Templates({items, base}: {items:Template[]; base:string}) {
+export function BlankTemplates() {
+  const base = '/api/import-templates';
+  const {data, error} = useRead(base, () => request<Template[]>(base));
+  if (error) return <p role="alert">{error}</p>;
+  if (!data) return <p role="status">正在读取空白模板…</p>;
+  return <Templates items={data} base={base} blankOnly/>;
+}
+
+function Templates({items, base, blankOnly}: {items:Template[]; base:string; blankOnly?:boolean}) {
   return <section className="wa-card">
     <h2>标准导入模板</h2>
-    <p>推荐用模板，已有台账也可以直接导入。预填版提供本任务中的城市公司和已确认的标准项目编号。</p>
+    <p>{blankOnly ? '可先下载空白模板，分发给各部门填报。导入月结结果后，可按任务下载预填版，或直接导入已有台账。'
+      : '推荐用模板，已有台账也可以直接导入。预填版提供本任务中的城市公司和已确认的标准项目编号。'}</p>
     {items.map(t => <details key={t.code} className="di-template">
       <DisclosureSummary>{t.code}　{t.name} <small> · {t.purpose}</small></DisclosureSummary>
       <div className="wa-actions">
         <span>{t.code === 'T1' ? 'ZIP · 字段说明、CSV 表头和示例' : 'Excel'} · {t.version}</span>
         <a className="wa-link" href={base + '/' + t.code}>下载空白版</a>
-        <a className="wa-link" href={base + '/' + t.code + '?prefill=true'}>下载预填版</a>
+        {!blankOnly && <a className="wa-link" href={base + '/' + t.code + '?prefill=true'}>下载预填版</a>}
       </div>
       {t.sheets.map(s => <div key={s.name}>
         <h3>{s.name}</h3>
