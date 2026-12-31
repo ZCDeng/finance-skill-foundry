@@ -2487,7 +2487,7 @@ class FinanceStore:
         bindings = {f"source{index}": dataset_id for index, dataset_id in enumerate(read)}
         return self._write("control_runs", results=results, summary=_control_summary(results), bindings=bindings, run_by=self.actor)
 
-    def finance_controls_list(self, spec):
+    def finance_controls_list(self, spec, *, datasets=None):
         """Live controls, each with its latest result; a result read from a snapshot that changed since is stale."""
         import json
 
@@ -2508,7 +2508,8 @@ class FinanceStore:
 
         # Source hashes and supersessions must describe the same published
         # snapshots. Neither check needs to load the task's runs or drafts.
-        datasets = self.analysis.published_datasets()
+        if datasets is None:
+            datasets = self.analysis.published_datasets()
         current = {row["id"]: row.get("source_hash") for row in datasets}
         replaced = superseded_snapshots(self.task, datasets, allowed=self.allowed)
         cache: dict = {}

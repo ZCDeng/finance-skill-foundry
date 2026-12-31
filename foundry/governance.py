@@ -1,14 +1,15 @@
 """Review remediation against observed source checks, never against a user's assertion."""
 from __future__ import annotations
 
-from collections import Counter, defaultdict
+from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
 from foundry import data_issues as issues
 from foundry.errors import FoundryError
 from foundry.fsutil import write_json_atomic
-from foundry.import_checks import DEPENDENCIES, KEYS, number, template_coverage
+from foundry.import_checks import KEYS, number, template_coverage
+from foundry.import_schema import KIND_LABELS
 from foundry.locking import exclusive
 from foundry.period_quality import date_repair_gap
 from foundry.task import now_iso
@@ -74,7 +75,7 @@ def _latest(history, source):
     return history[source][-1] if source in history else None
 
 
-def _continuity(task, versions, key, rule, assignment):
+def _continuity(task, versions, rule, assignment):
     """A different clean contract cannot serve as evidence for the contract assigned."""
     latest = versions[-1]
     start = next((r for r in versions if r["version"] == assignment["version"]), None)
@@ -87,22 +88,49 @@ def _continuity(task, versions, key, rule, assignment):
             return "可核对的日期单元格减少，请核实缺失的日期。"
         targets = assignment.get("invalid_positions") or (start or {}).get("invalid_positions")
         return date_repair_gap(targets, latest.get("valid_positions"))
-    if rule not in DEPENDENCIES or not latest.get("dataset_id") or table not in KEYS:
+    if table == "W23":
+        from foundry.billing_recheck import repair_gap
+
+        if not start:
+            return "分派时的收费质量检查缺失，请重新核实原始明细。"
+        return repair_gap(task, rule, start, latest)
+    if table in KIND_LABELS.values() or table in ("收缴核对", "本年收缴率核对"):
+        from foundry.collection_recheck import repair_gap
+
+        return repair_gap(task, rule, assignment, latest)
+    if table.startswith(("项目对照表:", "勾稽控制:")):
+        from foundry.control_recheck import repair_gap
+
+        return repair_gap(task, rule, assignment, latest)
+    if table == "实际执行核对":
+        assigned = assignment.get("recheck") or (start or {}).get("recheck", {})
+        needed = assigned.get(rule, {})
+        passed = latest.get("passed", {})
+        if not needed or any(passed.get(k, 0) < count for k, count in needed.items()):
+            return "原期间、组织、项目和科目的执行数据尚未逐组与月结核对相符。"
         return ""
-    if not start:
-        return "缺少分派时的业务记录，无法复核。"
-    locations = {line for item in start["groups"].get(key, []) for line in item["rows"]}
-    old = issues._detail(task, table, start["version"])
-    new = issues._detail(task, table, latest["version"])
+    if table in KEYS:
+        from foundry.template_recheck import repair_gap
 
-    def identity(row):
-        return row.get("合同编号") or tuple(row.get(k) for k in KEYS[table])
+        if not start or not start.get("dataset_id") or not latest.get("dataset_id"):
+            return "缺少分派时或当前版本的业务记录，无法复核。"
+        return repair_gap(task, rule, start, latest)
+    return ""
 
-    needed = Counter(identity(r) for r in old["rows"] if r["_row"] in locations)
-    available = Counter(identity(r) for r in new["rows"] if not r["_excluded"]
-                        and all(number(r.get(f)) is not None for f in DEPENDENCIES[rule]))
-    if needed - available:
-        return "分派时的问题行仍缺少对应的有效记录，请核对原业务编号和复算字段。"
+
+def assignment_gap(task, versions, rule, events):
+    """A handoff cannot discard earlier unresolved evidence for the same case."""
+    seen = set()
+    for event in reversed(events):
+        if event["action"] == "close":
+            break
+        if event["action"] != "assign":
+            continue
+        signature = issues._id(event["version"], event.get("recheck"), event.get("invalid_positions"))
+        if signature not in seen:
+            seen.add(signature)
+            if gap := _continuity(task, versions, rule, event):
+                return gap
     return ""
 
 
@@ -129,16 +157,7 @@ def _review(task, key, definition, history, events, decisions, meta, today):
             assignment = {}
     active = bool(assignment) and last.get("action") != "close"
     if active and count == 0:
-        # Reassignment must not discard outstanding date positions from the same case.
-        missing = ""
-        for event in reversed(events):
-            if event["action"] == "close":
-                break
-            if event["action"] != "assign":
-                continue
-            missing = _continuity(task, versions, key, definition["rule"], event)
-            if missing or not source.startswith("套表日期:"):
-                break
+        missing = assignment_gap(task, versions, definition["rule"], events)
         if missing:
             now.update(blocker=missing, count=None, checked=False)
             count = None
@@ -162,7 +181,8 @@ def _review(task, key, definition, history, events, decisions, meta, today):
     departments = {x["department"] for x in choices.values() if x.get("department")}
     department = next(iter(departments)) if len(departments) == 1 else ""
     due = assignment.get("due", "")
-    token = issues._id(task.id, key, meta.get("period_result_id"), now, rows, choices, events)
+    evidence = latest.get("recheck") if latest else None
+    token = issues._id(task.id, key, meta.get("period_result_id"), now, rows, choices, events, evidence)
     return {"id": key, **{k: v for k, v in definition.items() if k != "source"},
             "version": now["version"], "count": count, "status": status, "token": token,
             "amount": now.get("amount"), "unit": now.get("unit"),
@@ -171,7 +191,7 @@ def _review(task, key, definition, history, events, decisions, meta, today):
             "reopened": reopened, "accepted": accepted, "baseline_count": assignment.get("count"),
             "can_close": status == "待复核" and not reason, "blocker": reason,
             "issue_ids": list(choices), "checks": checks[-6:],
-            "events": [{k: v for k, v in e.items() if k != "invalid_positions"} for e in events]}
+            "events": [{k: v for k, v in e.items() if k not in ("invalid_positions", "recheck")} for e in events]}
 
 
 def _today():
@@ -204,7 +224,7 @@ def report(task):
     groups.sort(key=lambda g: (not g["overdue"], g["status"] != "待复核", not g["reopened"],
                                not g["recurring"], issues.LEVELS.index(g["level"]), g["table"], g["rule"]))
     coverage = [{"table": name, "version": records[-1]["version"], **records[-1]["coverage"]}
-                for name, records in history.items() if "rows" in records[-1].get("coverage", {})]
+                for name, records in history.items() if "excluded" in records[-1].get("coverage", {})]
     data = {"as_of": today, "period": period, "periods": [*months, *([period] if period else [])],
             "groups": groups, "coverage": coverage}
     from foundry.governance_review import review_state
@@ -259,6 +279,12 @@ def transition(task, group_id, spec, user):
         event = {k: current[k] for k in ("owner", "department", "due", "version", "count")}
         event.update(action=action, note=note, actor=user.id, at=now_iso())
         source = definitions[group_id]["source"]
+        if action == "assign" and "recheck" in history[source][-1]:
+            proof = history[source][-1]["recheck"]
+            if source == "实际执行核对":
+                rule = definitions[group_id]["rule"]
+                proof = {rule: proof.get(rule, {})}
+            event["recheck"] = proof
         if action == "assign" and source.startswith("套表日期:"):
             # The live calendar comparison only retains the two most recent imports.
             latest = history[source][-1]

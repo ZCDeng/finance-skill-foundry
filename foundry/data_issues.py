@@ -283,7 +283,8 @@ def _billing(task):
     for meta in store.list():
         kind = meta["kind"]
         source = KIND_LABELS[kind]
-        latest[kind] = meta["id"]
+        latest[kind] = meta
+        mapping = store._mapping(meta)
         issues = []
 
         def add(rule, level, key, message, rows, count=1):
@@ -308,7 +309,7 @@ def _billing(task):
             add("缺少必填列", "不能计算", column, f"缺少{column}，请确认列名或补充原表", [1])
         for field in meta["fields"]:
             label = field["label"]
-            if label in IMPACTS and not field["required"] and field["field"] not in store._mapping(meta):
+            if label in IMPACTS and not field["required"] and field["field"] not in mapping:
                 add("缺少建议列", "提醒", label, label + "：" + IMPACTS[label], [1])
         for index, file in enumerate(meta["files"], 1):
             if file.get("sample_count"):
@@ -320,20 +321,29 @@ def _billing(task):
                     file["sample_rows"],
                     file["sample_count"],
                 )
-        yield {"source": source, "version": meta["id"], "issues": issues, "blocked": bool(meta["missing"])}
+        # Proposals/confirmations may change in place. Freeze just the column positions.
+        yield {"source": source, "version": meta["id"], "issues": issues, "blocked": bool(meta["missing"]),
+               "coverage": {"rows": meta["row_count"]},
+               "recheck": {"detail": meta["id"], "columns": {k: meta["columns"].index(v) for k, v in mapping.items()}}}
 
     window = current_window(task, require_latest=False)
     for brief in store.runs():
         run = store.read_run(brief["id"])
-        if not all(latest.get(k) == value["id"] for k, value in run["inputs"].items()):
+        if not all(k in latest and latest[k]["id"] == value["id"] for k, value in run["inputs"].items()):
             continue
+        stale = bool(window and run.get("period_result_id") != window["id"]) or any(
+            store._mapping(latest[k]) != value.get("mapping") for k, value in run["inputs"].items()
+        )
         reference = run["result"]["figures"].get("reported", {}).get("collection_rate_current")
-        if reference and (not window or run.get("period_result_id") == window["id"]):
-            yield _rate_check(run, reference)
-        quality = run["result"].get("quality", [])
+        if not window or run.get("period_result_id") == window["id"]:
+            yield {**_rate_check(run, reference), "stale": stale}
+        quality = run["result"].get("quality")
         yield {
             "source": "收缴核对",
             "version": run["id"],
+            "recheck": {"run": run["id"]},
+            "stale": stale,
+            "blocked": quality is None,
             "issues": [
                 _issue(
                     "收缴核对",
@@ -358,16 +368,16 @@ def _billing(task):
                         "count": q["rows"],
                     },
                 )
-                for q in quality
+                for q in quality or []
             ],
         }
 
 
 def _rate_check(run, reference):
     source = "本年收缴率核对"
-    delta = reference.get("difference_points")
+    delta = (reference or {}).get("difference_points")
     issues = []
-    if delta is None or Decimal(delta) != 0:
+    if reference and (delta is None or Decimal(delta) != 0):
         origin = " · ".join(filter(None, (reference.get("city"), reference.get("source")))) or "手动填报"
         actual = reference.get("computed")
         reported = Decimal(reference["reported"]) * 100
@@ -382,7 +392,8 @@ def _rate_check(run, reference):
             "level": "影响结果", "impact": "收缴率与回款分析", "amount": delta, "unit": "个百分点",
             "message": f'截至 {run["params"]["as_of"]}，{text}请核对城市范围、纳入费项、减免、预收跨期及关联方口径。',
         }))
-    return {"source": source, "version": run["id"], "issues": issues, "blocked": delta is None}
+    return {"source": source, "version": run["id"], "issues": issues, "blocked": delta is None,
+            "recheck": {"run": run["id"]}}
 
 
 def _calendar_checks(task):
@@ -429,10 +440,17 @@ def _calendar_checks(task):
 def _reconcile(task, details, window):
     from foundry.template_finance import actual_checks
 
-    checks = actual_checks(task, details, window)
+    passed = {}
+    checks = actual_checks(task, details, window, passed=passed)
     if checks is None:
         return None
+    recheck = {}
+    for item in checks:
+        identifier = _id(window["period"], item["key"])
+        recheck.setdefault(item["rule"], {})[identifier] = len(item["rows"])
     return {
+        "recheck": recheck,
+        "passed": {_id(window["period"], key): count for key, count in passed.items()},
         "source": "实际执行核对", "version": _id(details["version"], window["id"]),
         "window_id": window["id"], "issues": list(_observations("实际执行", checks)),
     }
@@ -486,14 +504,18 @@ def _map_checks(task):
                     "level": "影响结果", "count": row["pending_count"], "impact": "合同到收款",
                     "amount": row.get("unmatched_amount"), "link": "master-map",
                 }))
-            yield {"source": "项目对照表:" + row["source"], "version": record["id"], "issues": issues}
+            yield {"source": "项目对照表:" + row["source"], "version": record["id"], "issues": issues,
+                   "recheck": {"map": record["content_hash"]}}
 
 
-def _control_identity(control):
-    """The same check has new dataset and control IDs next month."""
+def _control_identity(control, *, workbooks=None):
+    """Group by period pattern, but recheck exact workbooks and sheets within a task."""
     from foundry.structure_templates import sheet_pattern
 
     def side(value):
+        if workbooks is not None:
+            dataset = value["dataset_id"]
+            return (workbooks.get(dataset) or dataset, value["sheet"], value["range"], value["scale"], value.get("sign"))
         return (sheet_pattern(value["sheet"]), value["range"], value["scale"], value.get("sign"))
 
     left = (sorted((name, side(value)) for name, value in control["inputs"].items())
@@ -503,6 +525,7 @@ def _control_identity(control):
 
 
 def _control_checks(task):
+    from foundry.control_recheck import assigned_sources
     from foundry.finance_controls import PASS
     from foundry.finance_service import FinanceStore
 
@@ -515,15 +538,27 @@ def _control_checks(task):
         for row in run["results"]:
             if row.get("state") == "confirmed":
                 by_control[row["control_id"]].append((run["id"], row))
+    # Same-name reuploads replace a workbook in finance_controls.superseded_snapshots.
+    datasets = service.analysis.published_datasets()
+    workbooks = {d["id"]: (d.get("name") or "").strip() for d in datasets}
+    assigned = assigned_sources(task)
+    reserved = {source for sources in assigned.values() for source in sources}
     seen = defaultdict(int)
-    for head in service.finance_controls_list({})["controls"]:
+    for head in service.finance_controls_list({}, datasets=datasets)["controls"]:
         result = head.get("result")
         if not result or head["state"] != "confirmed":
             continue
         control = head["control"]
         identity = _control_identity(control)
-        seen[identity] += 1
-        source = f"勾稽控制:{identity}:{seen[identity]}"
+        scope = _control_identity(control, workbooks=workbooks)
+        if assigned.get(scope):
+            source = assigned[scope].popleft()
+        else:
+            while True:
+                seen[identity] += 1
+                source = f"勾稽控制:{identity}:{seen[identity]}"
+                if source not in reserved:
+                    break
 
         def record(version, value, blocking):
             # Retain the local decision key; cross-period matching uses the rule above.
@@ -532,7 +567,8 @@ def _control_checks(task):
                 "level": "影响结果", "impact": "月结", "amount": value.get("difference"),
                 "unit": control.get("unit") or "", "message": value.get("reason", ""), "link": "controls",
             })] if blocking else []
-            return {"source": source, "version": version, "issues": issues, "blocked": value["status"] != PASS}
+            return {"source": source, "version": version, "issues": issues, "blocked": value["status"] != PASS,
+                    "recheck": {"control": head["id"], "scope": scope}}
 
         history = by_control[head["id"]]
         blocking = (head.get("issue") or {}).get("blocking")
@@ -579,7 +615,7 @@ def assignments_for(task):
     for case in remediation_cases(task).values():
         if case["events"] and case["events"][-1]["action"] != "close":
             d = case["definition"]
-            assigned[d["source"], d["table"], d["rule"]] = case["events"][-1]["department"]
+            assigned[d["source"], d["table"], d["rule"]] = case["events"]
     return assigned
 
 
@@ -667,6 +703,8 @@ def list_issues(
 
         old = keyed(baseline) if baseline else {}
         current = keyed(latest)
+        present = {(i["table"], i["rule"]) for i in current.values()}
+        gaps = {}
         for key, issue in (old | current).items():
             if issue["private"] and role not in ("manager", "analyst"):
                 continue
@@ -676,12 +714,20 @@ def list_issues(
                     and baseline.get("invalid_positions")):
                 from foundry.period_quality import date_repair_gap
                 gap = date_repair_gap(baseline["invalid_positions"], latest.get("valid_positions"))
+            events = assignments.get((source, issue["table"], issue["rule"]))
+            pair = issue["table"], issue["rule"]
+            if state == "已消失" and events and not gap and pair not in present:
+                from foundry.governance import assignment_gap
+
+                if pair not in gaps:
+                    gaps[pair] = assignment_gap(task, versions, issue["rule"], events)
+                gap = gaps[pair]
             if gap:
                 state = "需重查"
             prior_row = old.get(key, {})
             previous_department = previous_decisions.get(prior_row.get("id"), {}).get("department")
             decision = decisions.get(issue["id"], {})
-            assignment = assignments.get((source, issue["table"], issue["rule"]))
+            assignment = events[-1]["department"] if events else None
             revision = _id(issue["id"], decision, assignment)
             decision = current_decision(decision, latest["version"])
             if assignment and not decision.get("department"):

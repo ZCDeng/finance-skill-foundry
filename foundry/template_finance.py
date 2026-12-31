@@ -126,7 +126,7 @@ def _close_amounts(task, window):
     return totals
 
 
-def actual_checks(task, details, window):
+def actual_checks(task, details, window, *, passed=None):
     """Reconcile the current month only, at the declared organization/project/account grain."""
     if details["blocked"] or not details["rows"]:
         return None
@@ -174,7 +174,10 @@ def actual_checks(task, details, window):
         amount = sum(Decimal(str(r[month])) * UNIT_FACTORS[r["_unit"]] for r in rows)
         close = next(iter(matches.values()))
         status, difference = compare_amounts(amount, close)
-        if status != PASS:
+        if status == PASS:
+            if passed is not None:
+                passed[key] = len(rows)
+        else:
             issues.append(
                 {
                     **item,

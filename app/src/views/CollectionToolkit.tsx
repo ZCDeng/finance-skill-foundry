@@ -10,7 +10,7 @@ import { menuPath, parsePath } from '../web/menu.js';
 
 type Row = Record<string, string | number | boolean | null | undefined>;
 type Result = {
-  checks?:Row[]; history?:Row[]; fees?:string[]; changes?:Row[]; exclusions?:Row[];
+  checks?:Row[]; history?:Row[]; fees?:string[]; changes?:Row[]; changes_count?:number; exclusions?:Row[];
   due_coverage?:number; receipt_id_available?:boolean; missing?:string[]; unpaid_years?:string[];
   adjustment_status?:string; reconciliation?:Row;
   current?:Row; previous_year?:Row; groups?:Row[]; trend?:Row[]; deposit_status?:string;
@@ -82,6 +82,41 @@ async function api<T>(url:string,init?:RequestInit):Promise<T> {
   const data = await response.json();
   if (!response.ok) throw new Error(typeof data.detail==='string'?data.detail:'请核对输入并重试');
   return data;
+}
+
+function BillChanges({path,run}:{path:string;run:Run}) {
+  const first=run.result.changes ?? [];
+  const total=run.result.changes_count ?? first.length;
+  const [page,setPage]=useState(1);
+  const [rows,setRows]=useState(first);
+  const [busy,setBusy]=useState(false);
+  const [error,setError]=useState('');
+  const pages=first.length ? Math.ceil(total/first.length) : 1;
+  async function show(n:number) {
+    if (busy || n<1 || n>pages) return;
+    setBusy(true);
+    setError('');
+    try {
+      const query=new URLSearchParams({run_id:run.id,index:'0',part:'changes',page:String(n),page_size:String(first.length)});
+      const next=n===1 ? first : (await api<{rows:Row[]}>(path+'/drill?'+query)).rows;
+      setRows(next);
+      setPage(n);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '读取账单改动失败，请重试。');
+    } finally {
+      setBusy(false);
+    }
+  }
+  return <>
+    {pages>1 && <div className="wa-actions">
+      <span aria-live="polite">账单改动共 {total} 张 · 第 {page} / {pages} 页</span>
+      <BoardButton size="small" variant="secondary" disabled={busy || page===1} onClick={()=>void show(page-1)}>上一页</BoardButton>
+      <BoardButton size="small" variant="secondary" disabled={busy || page===pages} onClick={()=>void show(page+1)}>下一页</BoardButton>
+      <BoardButton size="small" variant="ghost" disabled={busy || page===pages} onClick={()=>void show(pages)}>末页</BoardButton>
+    </div>}
+    {error && <p role="alert">{error}</p>}
+    <Table rows={rows} cols={['bill_id','old_period','period','old_due','due_date','old_net','net','line']}/>
+  </>;
 }
 
 export default function CollectionToolkit({taskId,tool,windowId,readOnly}:{taskId:string;tool:string;windowId?:string;readOnly?:boolean}) {
@@ -240,7 +275,7 @@ export default function CollectionToolkit({taskId,tool,windowId,readOnly}:{taskI
       </section>
       <section className="wa-card"><h2>历史覆盖与账龄改动</h2>
         <p>缺少月份　{result.missing?.join('、')||'无'}　仅有未结账单的年份　{result.unpaid_years?.join('、')||'无'}</p>
-        <Table rows={result.changes} cols={['bill_id','old_period','period','old_due','due_date','old_net','net','line']}/>
+        {state?.last && <BillChanges key={state.last.id} path={path} run={state.last}/>}
         <details><DisclosureSummary>逐月账单</DisclosureSummary><Table rows={result.history} cols={['month','due','paid','bills','settled']}/></details>
         <details><DisclosureSummary>已剔除账单</DisclosureSummary><Table link={linkSource} rows={result.exclusions} cols={['exclusion','count','amount']}/></details>
       </section>
