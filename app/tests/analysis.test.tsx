@@ -3180,6 +3180,29 @@ ${canonicalAppendix} 已改写`;
     })));
   });
 
+  it('opens the chosen workbook input of a calculated fact using its original evidence index', async () => {
+    const financeRun: AnalysisRun = { ...run, engine: 'finance', finance_context_id: 'ctx-a',
+      result: { columns: [], rows: [{ entity: '宁波城市公司', metric_label: '风险雷达得分' }], row_count: 1, truncated: false } };
+    const checkedDraft: AnalysisDraft = { ...draft, run_ids: [financeRun.id] };
+    const sourceLocatorOpen = vi.fn(async () => success({ status: 'locator_forbidden' }));
+    const ref = (column: string, cell: string) => ({ column, source_locator: { kind: 'xlsx', excel_range: '城市明细!' + cell, preview_available: true } });
+    const fact = { id: 'risk', run_id: financeRun.id, row: 0, column: 'value', label: 'risk_score / value / 本期', display_value: '0 分',
+      source_trace: { source_locator: { kind: 'pdf' }, source_rows: [
+        { source_locator: { kind: 'pdf' } }, ref('col_K_营业利润', 'K10'), ref('col_E_营业收入', 'E10')] } };
+    const financeCall = vi.fn(async (_id: string, command: string) => success(command === 'prepare-explanation' ? { facts: [fact] } : {}));
+    mountBridge({ analysisState: async () => success({ ...initial, runs: [financeRun], drafts: [checkedDraft] }), financeCall, sourceLocatorOpen });
+    render(<Analysis {...props} embedded section="drafts" />);
+    fireEvent.click(await screen.findByText('可引用事实 · 1 条'));
+    expect(screen.getByText(/宁波城市公司.*风险雷达得分.*0 分/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: '打开原文定位' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /工作簿来源/ }));
+    fireEvent.click(await screen.findByRole('option', { name: /营业收入.*城市明细!E10/ }));
+    fireEvent.click(screen.getByRole('button', { name: '打开所选来源' }));
+    await waitFor(() => expect(sourceLocatorOpen).toHaveBeenCalledWith(task.id, { fact_id: 'risk', source_index: 2 }));
+    expect(await screen.findByText('无权打开')).toBeTruthy();
+    expect(sourceLocatorOpen).toHaveBeenCalledTimes(1);
+  });
+
   it('opens a cited fact through the dedicated locator channel, not deliverable preview', async () => {
     const financeRun: AnalysisRun = { ...run, engine: 'finance', finance_context_id: 'ctx-a' };
     const checkedDraft: AnalysisDraft = { ...draft, run_ids: [financeRun.id], quality: { status: 'passed', issues: [] } };

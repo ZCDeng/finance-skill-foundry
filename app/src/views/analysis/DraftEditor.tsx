@@ -261,7 +261,7 @@ export function DraftEditor({ taskId, draft, drafts, busy, runs, datasets, analy
       if (request === factRequest.current) setFactDetails((value) => ({ ...value, [fact.id]: result }));
     } catch (failure) { if (request === factRequest.current) setToolError(errorText(failure)); }
   }
-  async function openLocator(fact: ExplanationFact) {
+  async function openLocator(fact: ExplanationFact, sourceIndex?: number) {
     const api = bridge();
     const request = ++factRequest.current;
     try {
@@ -272,7 +272,7 @@ export function DraftEditor({ taskId, draft, drafts, busy, runs, datasets, analy
         await openFact(fact);
         return;
       }
-      const located = unwrap(await api.sourceLocatorOpen(taskId, { fact_id: fact.id }));
+      const located = unwrap(await api.sourceLocatorOpen(taskId, { fact_id: fact.id, ...(sourceIndex != null ? { source_index: sourceIndex } : {}) }));
       if (request !== factRequest.current) return;
       if (located.status === 'locator_forbidden') {
         setLocatorNotice((value) => ({ ...value, [fact.id]: '无权打开' }));
@@ -417,7 +417,7 @@ export function DraftEditor({ taskId, draft, drafts, busy, runs, datasets, analy
     {/* Everything that decides whether this version can go out, after the text it checks. */}
     <section ref={prepublishRef} className="analysis-prepublish" aria-label="发布前检查">
     <div><h3><SectionIcon icon={RiListCheck2} segment="report" />发布前检查</h3><p className="analysis-note">质量检查、重要性阈值、引用的计算和经理判断背景。</p></div>
-    {(draft || recovery) && <ExplanationQualityPanel taskId={taskId} quality={quality} state={qualityState} facts={facts} citedFactIds={citedFactIds} factDetails={factDetails} locatorNotice={locatorNotice} locatorPdf={locatorPdf} busy={busy} onRecheck={() => void recheck()} onOpenFact={(fact) => void openFact(fact)} onOpenLocator={(fact) => void openLocator(fact)}
+    {(draft || recovery) && <ExplanationQualityPanel runs={runs} taskId={taskId} quality={quality} state={qualityState} facts={facts} citedFactIds={citedFactIds} factDetails={factDetails} locatorNotice={locatorNotice} locatorPdf={locatorPdf} busy={busy} onRecheck={() => void recheck()} onOpenFact={(fact) => void openFact(fact)} onOpenLocator={(fact, index) => void openLocator(fact, index)}
       body={body} onLocateParagraph={locateParagraph} paragraphLocateNotice={paragraphLocateNotice} />}
     {draft && importedSources(draft).length > 0 && <section className="analysis-report-review-draft" aria-label="复核外部报告数字">
       <h4>外部报告数字</h4>

@@ -5,6 +5,7 @@ import re
 from decimal import Decimal, InvalidOperation
 
 from foundry.analysis import _new, _safe_text, _hash
+from foundry.contract_to_cash import C2C_ENGINE_AMOUNTS
 from foundry.errors import FoundryError
 from foundry.locking import exclusive
 
@@ -88,7 +89,6 @@ QUANTITY_HEAD_TOKENS = frozenset({
 AMOUNT_MARKER_WORDS = frozenset({'price', 'prices', 'pricing', 'amount', 'amounts', 'value', 'values'})
 AMOUNT_MARKER_STEMS = ('价', '金额')
 QUANTITY_QUALIFIERS = frozenset({'sales'})
-from foundry.contract_to_cash import C2C_ENGINE_AMOUNTS
 
 # Amounts outside the four P&L lines that a finance-engine run states itself (see NATIVE_METRICS).
 ENGINE_OUTPUT_AMOUNTS = {
@@ -1547,6 +1547,7 @@ def _prepared_evidence(analysis, runs):
     group_map = {}
     closure_reasons = {}
     aggregate_counts = {}
+    snapshot_meta = {}
     for group in prepared.get('evidence_groups', []):
         if not isinstance(group, dict):
             continue
@@ -1569,7 +1570,8 @@ def _prepared_evidence(analysis, runs):
                 continue
             source_row = (run.get('result') or {}).get('rows', [])[member.get('row', 0)]
             qualified = engine == 'finance' and cell_evidence_eligibility(
-                run, source_row, member.get('column'), analysis=analysis)['counts_as_amount_evidence']
+                run, source_row, member.get('column'), analysis=analysis,
+                _snapshot_meta=snapshot_meta)['counts_as_amount_evidence']
             professional = bool((run.get('result') or {}).get('source_binding_status') or
                                 (run.get('result') or {}).get('method') == 'volume_mix_price')
             aggregate = {}

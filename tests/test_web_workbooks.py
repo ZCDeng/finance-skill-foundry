@@ -112,3 +112,31 @@ def test_bridge_first_page_and_univer_reuse_one_readonly_index(tmp_path):
     page = result.json()["page"]
     assert indexed_sheet(data, None) is indexed_sheet(data, page["sheet"])
     assert next(item["exact"] for item in page["cells"] if item["row"] == 3 and item["column"] == 3) == "694"
+
+
+def test_univer_formats_long_decimals_without_rounding_the_archived_value():
+    book = Workbook()
+    sheet = book.active
+    sheet["A1"] = 12345
+    sheet["A1"].number_format = "#,##0.00;[Red]-#,##0.00"
+    sheet["B1"] = 23456
+    sheet["B1"].number_format = "0.00%"
+    sheet["C1"] = 34567
+    sheet["C1"].number_format = "#,##0.00"
+    source, result = BytesIO(), BytesIO()
+    book.save(source)
+    with ZipFile(source) as archive, ZipFile(result, "w", compression=ZIP_DEFLATED) as out:
+        for name in archive.namelist():
+            data = archive.read(name)
+            if name == "xl/worksheets/sheet1.xml":
+                data = data.replace(b">12345<", b">9203.590399999999<")
+                data = data.replace(b">23456<", b">0.9015607752862741<")
+                data = data.replace(b">34567<", b">123456789012345678<")
+            out.writestr(name, data)
+    page = indexed_sheet(result.getvalue(), sheet.title).page()
+    cells = univer_data(page, book_id="archive")["sheets"]["source"]["cellData"][0]
+    assert cells[0]["v"] == "9,203.59"
+    assert cells[1]["v"] == "90.16%"
+    assert cells[2]["v"] == "123456789012345678"
+    assert page["cells"][0]["exact"] == "9203.590399999999"
+    assert page["cells"][1]["exact"] == "0.9015607752862741"

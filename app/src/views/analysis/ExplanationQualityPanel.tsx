@@ -1,4 +1,6 @@
-import type { FinanceDrilldown } from '../../bridge.js';
+import { useState } from 'react';
+import { SearchableSelect } from '../../components/FinancialControls.js';
+import type { AnalysisRun, FinanceDrilldown } from '../../bridge.js';
 import { TechnicalInfo } from './TechnicalInfo.js';
 import { STATUS, Table, textValue } from './presentation.js';
 import { WaitLoop } from '../../components/WaitLoop.js';
@@ -15,6 +17,10 @@ import type { RequirementItemView } from './requirementGaps.js';
 import { paragraphLocation } from './readabilityLocation.js';
 
 export interface ExplanationFact {
+  source_trace?: {
+    source_locator?: { kind?: string };
+    source_rows?: { column?: string; source_locator?: { kind?: string; excel_range?: string; preview_available?: boolean } }[];
+  };
   id: string; run_id: string; row?: number; column?: string; value?: unknown; display_value?: unknown; label?: string; unit?: string; scope?: Record<string, unknown>; semantics?: Record<string, unknown>;
 }
 export interface ExplanationQuality {
@@ -43,10 +49,35 @@ function coverageSummary(coverage: unknown): string {
   return '';
 }
 
-function factLabel(fact: ExplanationFact): string {
+function FactSource({ fact, busy, open }: {
+  fact: ExplanationFact; busy: boolean; open(fact: ExplanationFact, index?: number): void;
+}) {
+  const [choice, choose] = useState('');
+  const refs = fact.source_trace?.source_rows ?? [];
+  const options = Array.isArray(refs) && refs.length > 1 ? refs.flatMap((ref, index) => {
+    const locator = ref?.source_locator;
+    if (locator?.kind !== 'xlsx' || !locator.excel_range || !locator.preview_available) return [];
+    const column = typeof ref.column === 'string' ? ref.column.replace(/^col_[A-Z]+_/, '') : '';
+    return [{ value: String(index), label: [column, locator.excel_range].filter(Boolean).join(' · ') }];
+  }) : [];
+  const original = <Button variant="outline" type="button" disabled={busy} onClick={() => open(fact)}>打开原文定位</Button>;
+  if (!options.length) return original;
+  const primary = fact.source_trace?.source_locator?.kind;
+  const selected = choice || options[0].value;
+  return <>
+    {primary && primary !== 'xlsx' && original}
+    <SearchableSelect label={`工作簿来源（${options.length} 项）`} options={options} value={selected}
+      disabled={busy} onChange={choose} placeholder="搜索列名或单元格" />
+    <Button variant="outline" type="button" disabled={busy} onClick={() => open(fact, Number(selected))}>打开所选来源</Button>
+  </>;
+}
+
+function factLabel(fact: ExplanationFact, row?: Record<string, unknown>): string {
   const value = textValue(fact.display_value ?? fact.value);
   const label = String(fact.label ?? '').split(' / ').map((part) => STATUS[part] ?? metricLabel(part)).join(' / ');
-  return [label, value, fact.unit && !value.includes(fact.unit) ? fact.unit : ''].filter(Boolean).join(' · ') || fact.id;
+  const title = fact.column === 'value' && typeof row?.entity === 'string' && typeof row.metric_label === 'string'
+    ? [row.entity, row.metric_label, row.scenario].filter(Boolean).join(' · ') : label;
+  return [title, value, fact.unit && !value.includes(fact.unit) ? fact.unit : ''].filter(Boolean).join(' · ') || fact.id;
 }
 
 const qualityChecks = [['numbers', '数字与口径'], ['coverage', '问题覆盖'], ['provenance', '来源追溯']] as const;
@@ -56,12 +87,13 @@ function checkStateText(result: string | undefined): string {
   return result === 'needs_attention' ? '仍有缺口' : '尚未核对';
 }
 
-export function ExplanationQualityPanel({ taskId, quality, state, facts, citedFactIds, factDetails, locatorNotice, locatorPdf, busy, onRecheck, onOpenFact, onOpenLocator, body, onLocateParagraph, paragraphLocateNotice }: {
-  taskId: string; quality: ExplanationQuality | null; state: 'idle' | 'checking' | 'passed' | 'issues' | 'stale' | 'unavailable'; facts: ExplanationFact[]; citedFactIds: string[];
-  factDetails: Record<string, FinanceDrilldown>; locatorNotice: Record<string, string>; locatorPdf: { factId: string; dataUrl: string; page?: number } | null; busy: boolean; onRecheck(): void; onOpenFact(fact: ExplanationFact): void; onOpenLocator(fact: ExplanationFact): void;
+export function ExplanationQualityPanel({ runs, taskId, quality, state, facts, citedFactIds, factDetails, locatorNotice, locatorPdf, busy, onRecheck, onOpenFact, onOpenLocator, body, onLocateParagraph, paragraphLocateNotice }: {
+  runs?: AnalysisRun[]; taskId: string; quality: ExplanationQuality | null; state: 'idle' | 'checking' | 'passed' | 'issues' | 'stale' | 'unavailable'; facts: ExplanationFact[]; citedFactIds: string[];
+  factDetails: Record<string, FinanceDrilldown>; locatorNotice: Record<string, string>; locatorPdf: { factId: string; dataUrl: string; page?: number } | null; busy: boolean; onRecheck(): void; onOpenFact(fact: ExplanationFact): void; onOpenLocator(fact: ExplanationFact, index?: number): void;
   /** The checked body; with it each reading suggestion names its paragraph. */
   body?: string; onLocateParagraph?(position: number): void; paragraphLocateNotice?: string;
 }) {
+  const byRun = new Map(runs?.map(run => [run.id, run.result?.rows]));
   const coverage = coverageSummary(quality?.coverage);
   const stale = state === 'stale';
   // One line of what is still open. The seven statuses stay separate records and
@@ -116,10 +148,10 @@ export function ExplanationQualityPanel({ taskId, quality, state, facts, citedFa
     {!(quality?.issues?.length) && <p className="analysis-note">{state === 'passed' ? '当前文稿数字、单位和引用未发现问题。' : '检查只提示风险，不会阻止你保存经理判断。'}</p>}
     {facts.length > 0 && <details className="analysis-details"><DisclosureSummary>可引用事实 · {facts.length} 条</DisclosureSummary>
       <div className="analysis-fact-list">{facts.map((fact) => <article key={fact.id} className="analysis-fact-card fnd-fold-inset" aria-label={`事实 ${fact.id}`}>
-        <p><strong>{factLabel(fact)}</strong>{citedFactIds.includes(fact.id) ? <span className="analysis-note"> · 已引用</span> : null}</p>
+        <p><strong>{factLabel(fact, fact.row != null ? byRun.get(fact.run_id)?.[fact.row] : undefined)}</strong>{citedFactIds.includes(fact.id) ? <span className="analysis-note"> · 已引用</span> : null}</p>
         <EvidenceLabelChip entry={evidenceFor(fact.id)} />
         <p className="analysis-note">计算结果第 {Number(fact.row ?? 0) + 1} 行{fact.column ? ` · ${fact.column}` : ''}{fact.scope ? ` · ${scopeSummary(fact.scope)}` : ''}</p>
-        <Button variant="outline" type="button" disabled={busy} onClick={() => onOpenLocator(fact)}>打开原文定位</Button>
+        <FactSource fact={fact} busy={busy} open={onOpenLocator} />
         {fact.row != null && <Button variant="outline" type="button" disabled={busy} onClick={() => onOpenFact(fact)}>下钻此事实来源</Button>}
         {locatorNotice[fact.id] ? <p className="analysis-note" role="status">{locatorNotice[fact.id]}</p> : null}
         {locatorPdf?.factId === fact.id ? <PdfComparison dataUrl={locatorPdf.dataUrl} page={locatorPdf.page} /> : null}

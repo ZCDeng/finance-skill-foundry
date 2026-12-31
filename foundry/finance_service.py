@@ -1979,15 +1979,24 @@ class FinanceStore:
         run_ids = spec.get("run_ids", draft.get("run_ids", []))
         if not isinstance(run_ids, list):
             raise FoundryError("run_ids must be an array")
-        for run_id in dict.fromkeys(run_ids):
-            self._named_run(run_id)
+        # Claims can cite the same immutable run hundreds of times. Keep this
+        # authorization local to the current validation and its snapshot scope.
+        checked_runs = set()
+
+        def check_run(run_id):
+            if not isinstance(run_id, str) or run_id not in checked_runs:
+                self._named_run(run_id)
+                checked_runs.add(run_id)
+
+        for run_id in run_ids:
+            check_run(run_id)
         if self.allowed is None:
             for run_id in draft.get("run_ids", []):
-                self._authorize(self.analysis.get_run(run_id)["bindings"])
+                check_run(run_id)
         for claim in spec.get("claims", draft.get("claims", [])):
             if isinstance(claim, dict):
                 if claim.get("run_id"):
-                    self._named_run(claim["run_id"])
+                    check_run(claim["run_id"])
                 if claim.get("dataset_id"):
                     self._authorize({"source": claim["dataset_id"]})
         self._authorize_evidence_recipes(spec.get("evidence_recipes", draft.get("evidence_recipes", [])))
