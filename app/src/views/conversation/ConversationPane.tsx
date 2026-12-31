@@ -1,11 +1,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { RiAddLine, RiSettings3Line, RiShareForwardLine } from '@remixicon/react';
+import { RiAddLine, RiSettings3Line, RiShareForwardLine, RiLock2Line, RiTeamLine, RiArrowDownLine } from '@remixicon/react';
 import type { AgentEvent, ChatRequest } from '../../types/agent.js';
 import type { Catalogue } from '../../types/credentials.js';
 import { bridge, isWebBridge, type Answer, type ConversationThread, type PreviewSpec } from '../../bridge.js';
 import { request as webRequest, useAction } from '../../web/api.js';
 import { webSession } from '../../lib/webBridge.js';
 import { Button } from '../../components/ui/button.js';
+import { ThreadList } from '../../components/affectui/thread-list.js';
+import { ThinkingLoader } from '../../components/affectui/thinking-loader-clean.js';
 import { Checkbox } from '@/components/boardui/base/checkbox/checkbox.js';
 import { Input } from '../../components/ui/input.js';
 import { NativeSelect } from '../../components/ui/native-select.js';
@@ -16,7 +18,14 @@ import { MessageRow } from './MessageRow.js';
 import { append, reconcile, turnsOf, type ConversationHistory, type SourceProps } from './conversation.js';
 import './ConversationPane.css';
 
-type Props = SourceProps & {viewer?: boolean; sessionId: string; onSettings: () => void; onPreview?: (spec: PreviewSpec) => void};
+type Props = SourceProps & {
+  viewer?: boolean;
+  expanded?: boolean;
+  onThreadChange?: (id: string) => void;
+  sessionId: string;
+  onSettings: () => void;
+  onPreview?: (spec: PreviewSpec) => void;
+};
 
 export function ConversationPane({onPreview, ...props}: Props) {
   const pane = props.viewer ? <Session {...props} picker={null}/> : <ThreadPane key={JSON.stringify([props.taskId, props.sessionId])} {...props}/>;
@@ -27,6 +36,8 @@ function ThreadPane(props: Props) {
   const api = bridge();
   const [threads, setThreads] = useState<ConversationThread[]>([]);
   const [selected, select] = useState(props.sessionId);
+  const {onThreadChange} = props;
+  useEffect(() => { onThreadChange?.(selected); }, [selected, onThreadChange]);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [title, setTitle] = useState('');
@@ -42,7 +53,7 @@ function ThreadPane(props: Props) {
       if (!result.ok) { setProblem(result.message); return; }
       setThreads(result.value.filter(row => row.taskId === task));
       setProblem('');
-    });
+    }).catch(() => { if (live) setProblem('暂时无法读取对话列表。'); });
     return () => { live = false; };
   }, [api, task, refresh]);
 
@@ -50,28 +61,41 @@ function ThreadPane(props: Props) {
   const create = async () => {
     if (!api?.agentThreadCreate || busy || !title.trim()) return;
     setBusy(true);
-    const result = await api.agentThreadCreate(task, { title: title.trim(), shared });
-    setBusy(false);
-    if (!result.ok) { setProblem(result.message); return; }
-    if (result.value.taskId !== task) { setProblem('会话与当前任务不匹配。'); return; }
-    setThreads(current => [...current, result.value]);
-    select(result.value.sessionId);
-    setRefresh(value => value + 1);
-    close();
+    try {
+      const result = await api.agentThreadCreate(task, {title: title.trim(), shared});
+      if (!result.ok) { setProblem(result.message); return; }
+      if (result.value.taskId !== task) { setProblem('会话与当前任务不匹配。'); return; }
+      setThreads(current => [...current, result.value]);
+      select(result.value.sessionId);
+      setRefresh(value => value + 1);
+      close();
+    } catch {
+      setProblem('新建对话失败，请重试。');
+    } finally {
+      setBusy(false);
+    }
   };
+  const selectedThread = threads.find(t => t.sessionId === selected);
+  function choose(id: string) {
+    select(id);
+    close();
+  }
   const picker = api?.agentThreads && api.agentThreadCreate ? <div className="fa-chat-threads">
     <div className="fa-thread-picker">
-      <NativeSelect aria-label="切换对话" value={selected} disabled={busy}
-        onChange={event => { select(event.target.value); close(); }}>
-        {!threads.some(thread => thread.sessionId === selected) && <option value={selected}>当前对话</option>}
-        {threads.map(thread => <option value={thread.sessionId} key={thread.sessionId}>
-          {thread.shared ? '团队共享' : '仅自己'} · {thread.title}
-        </option>)}
-      </NativeSelect>
+      <div className="fa-thread-current">
+        {selectedThread?.shared ? <RiTeamLine aria-hidden size={15}/> : <RiLock2Line aria-hidden size={15}/>}
+        <NativeSelect className="border-transparent bg-transparent shadow-none text-body-2-medium" aria-label="切换对话" title={selectedThread?.title} value={selected} disabled={busy}
+          onChange={event => choose(event.target.value)}>
+          {!selectedThread && <option value={selected}>当前对话</option>}
+          {threads.map(thread => <option value={thread.sessionId} key={thread.sessionId}>
+            {thread.shared ? '团队共享' : '仅自己'} · {thread.title}
+          </option>)}
+        </NativeSelect>
+      </div>
       <Button type="button" size="sm" variant="ghost" disabled={busy} aria-expanded={editing}
         onClick={() => editing ? close() : setEditing(true)}>{!editing && <RiAddLine size={16} aria-hidden/>}{editing ? '取消' : '新建对话'}</Button>
     </div>
-    {!editing && isWebBridge() && threads.some(t => t.sessionId===selected && !t.shared) &&
+    {!editing && isWebBridge() && selectedThread && !selectedThread.shared &&
       <ShareAnalysis key={selected} taskId={task} sessionId={selected}/>}
     {editing && <form onSubmit={event => { event.preventDefault(); void create(); }}>
       <Input aria-label="对话名称" placeholder="对话名称" autoFocus required maxLength={100} value={title}
@@ -84,7 +108,10 @@ function ThreadPane(props: Props) {
     {problem && <small role="alert">{problem} {!editing && <Button type="button" size="sm" variant="ghost"
       onClick={() => setRefresh(value => value + 1)}>刷新列表</Button>}</small>}
   </div> : null;
-  return <Session key={selected} {...props} sessionId={selected} picker={picker}/>;
+  return <div className="fa-thread-layout">
+    {props.expanded && picker && threads.length > 0 && <ThreadList threads={threads} selected={selected} disabled={busy} choose={choose}/>}
+    <Session key={selected} {...props} sessionId={selected} picker={picker}/>
+  </div>;
 }
 
 function Session({sessionId, taskId, onSource, onSettings, picker, viewer}: Props & { picker: ReactNode }) {
@@ -97,6 +124,12 @@ function Session({sessionId, taskId, onSource, onSettings, picker, viewer}: Prop
   const [retry, setRetry] = useState(0);
   const log = useRef<HTMLDivElement>(null);
   const following = useRef(true);
+  const [away, setAway] = useState(false);
+  function toLatest() {
+    following.current = true;
+    setAway(false);
+    if (log.current) log.current.scrollTop = log.current.scrollHeight;
+  }
   const eventsSeen = useRef(0);
   // Reading the history consumes the initial draft. Share this request across
   // StrictMode's mount/cleanup/mount probe, but never between sessions.
@@ -140,6 +173,17 @@ function Session({sessionId, taskId, onSource, onSettings, picker, viewer}: Prop
   const turns = useMemo(() => turnsOf(history?.events ?? []), [history?.events]);
   const waiting = history?.pending ? turns.slice().reverse().find(turn => turn.questions.length > 0) : undefined;
   useLayoutEffect(() => {
+    const node = log.current;
+    if (!node || typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(() => {
+      if (following.current || node.scrollHeight <= node.clientHeight) toLatest();
+    });
+    observer.observe(node);
+    if (node.firstElementChild) observer.observe(node.firstElementChild);
+    return () => observer.disconnect();
+  }, []);
+
+  useLayoutEffect(() => {
     if (following.current && log.current) log.current.scrollTop = log.current.scrollHeight;
   }, [history]);
 
@@ -160,7 +204,7 @@ function Session({sessionId, taskId, onSource, onSettings, picker, viewer}: Prop
         setError(result && !result.ok ? result.message : '操作未完成，请重试。');
         return false;
       }
-      following.current = true;
+      toLatest();
       if (before === eventsSeen.current && !control) setHistory(current => current && {...current, running: true});
       return true;
     } catch {
@@ -169,8 +213,10 @@ function Session({sessionId, taskId, onSource, onSettings, picker, viewer}: Prop
     } finally { setBusy(false); }
   }
 
+  const welcome = !!history && !turns.length && !history.running && !history.pending && !error;
+  const missingModel = !viewer && !!catalogue && models.length === 0 && !history?.running;
   const modelPicker = !viewer && <div className="fa-chat-model-picker">
-      {models.length > 0 ? <NativeSelect wrapperClassName="fa-chat-model" aria-label="对话模型"
+      {models.length > 0 ? <NativeSelect wrapperClassName="fa-chat-model" className="border-transparent bg-transparent shadow-none text-body-2-medium" aria-label="对话模型" title={models[active]?.label}
         value={active} disabled={history?.running || busy} onChange={event => setSelection(models[Number(event.target.value)])}>
         {models.map((model, i) => <option key={i} value={i}>{model.label}</option>)}
       </NativeSelect> : <Button variant="ghost" size="sm" onClick={onSettings}>{isWebBridge() ? '查看模型' : '配置模型'}</Button>}
@@ -179,18 +225,26 @@ function Session({sessionId, taskId, onSource, onSettings, picker, viewer}: Prop
       </Button>
     </div>;
   return <section className="fa-chat" aria-label="任务对话">
-    {viewer && <p className="fa-chat-scope">只读查询范围为已认可的看板卡片和已发布文稿。输入“看板”或“文稿”查看。</p>}
+    {viewer && !welcome && <p className="fa-chat-scope">只读查询范围为已认可的看板卡片和已发布文稿。输入“看板”或“文稿”查看。</p>}
     {picker}
-    <div ref={log} className="fa-chat-log" role="log" aria-label="历史消息" onScroll={event => {
-      const node = event.currentTarget;
-      following.current = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
-    }}>
-      {!history && !error && <small role="status">正在读取对话…</small>}
-      {turns.map((turn, i) => <MessageRow key={i} turn={turn} taskId={taskId} sessionId={sessionId}
-        onSource={onSource} waiting={turn === waiting} running={!!history?.running && i === turns.length - 1}/>)}
-      {history && waiting && !history.running && waiting.questions.length === history.pending &&
-        <AskUserQuestionCard key={turns.indexOf(waiting)} calls={waiting.questions}
-          busy={busy} onSubmit={answers => void submit({answers})}/>}
+    <div className="fa-chat-scroll" hidden={welcome}>
+      <div ref={log} className="fa-chat-log" role="log" aria-label="历史消息" onScroll={event => {
+        const node = event.currentTarget;
+        following.current = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
+        setAway(!following.current);
+      }}>
+        <div className="fa-chat-feed">
+          {!history && !error && <ThinkingLoader label="正在读取对话"/>}
+          {history?.running && !turns.length && <ThinkingLoader label="正在处理"/>}
+          {turns.map((turn, i) => <MessageRow key={i} turn={turn} taskId={taskId} sessionId={sessionId}
+            onSource={onSource} waiting={turn === waiting} running={!!history?.running && i === turns.length - 1}/>)}
+          {history && waiting && !history.running && waiting.questions.length === history.pending &&
+            <AskUserQuestionCard key={turns.indexOf(waiting)} calls={waiting.questions}
+              busy={busy} onSubmit={answers => void submit({answers})}/>}
+        </div>
+      </div>
+      {away && <Button className="fa-chat-latest rounded-full" aria-label="回到最新消息" variant="outline" size="sm"
+        onClick={toLatest}><RiArrowDownLine size={15} aria-hidden/>最新消息</Button>}
     </div>
     {error && <div className="fa-chat-error" role="alert">{error}
       {!history && <Button type="button" size="sm" variant="outline" onClick={() => {
@@ -200,7 +254,7 @@ function Session({sessionId, taskId, onSource, onSettings, picker, viewer}: Prop
       }}>重试</Button>}
     </div>}
     {history && <ConversationComposer history={history} busy={busy} modelPicker={modelPicker}
-      welcome={!viewer && !turns.length && !error} onSend={(text,queue) => submit({text}, queue)}
+      welcome={welcome} viewer={viewer} missingModel={missingModel} onSend={(text,queue) => submit({text}, queue)}
       onStop={() => void submit('stop')}/>}
   </section>;
 }

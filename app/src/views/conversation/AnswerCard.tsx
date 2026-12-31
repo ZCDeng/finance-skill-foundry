@@ -1,7 +1,9 @@
+import { RiBarChart2Line, RiCalculatorLine, RiExternalLinkLine, RiPushpinLine, RiLineChartLine } from '@remixicon/react';
 import { Button } from '../../components/ui/button.js';
 import { OpenWorkbookSource } from '../Preview.js';
 import { memo, useContext, useEffect, useState, type ReactNode } from 'react';
 import { CARD_ACTION, bridge, type ConversationCardAction, type PinnedCard, type AnalysisState, type Answer } from '../../bridge.js';
+import { DisclosureSummary } from '../../components/Disclosure.js';
 import { Figure } from '../../components/Figure.js';
 import { RankBars, type RankItem } from '../../components/charts/RankBars.js';
 import { SmallMultiples } from '../../components/charts/SmallMultiples.js';
@@ -204,11 +206,18 @@ export const AnswerCard = memo(function AnswerCard({card, taskId, onSource}: Pro
   else {
     const chart = chartOf(card, title);
     if (!chart) return <small>{title} · 图表数据不完整</small>;
-    const linked = records(card.steps ?? card.items ?? card.points).filter(item => locatorOf(item));
+    const points = records(card.kind === 'rank' ? card.items : card.kind === 'bridge' || card.kind === 'waterfall'
+      ? card.steps : card.kind === 'trend' || card.kind === 'sparkline' ? card.points : []).filter(point);
+    const linked = points.filter(item => locatorOf(item));
     body = <>
       {string(card.subject) && <small>{string(card.subject)}</small>}
       {locator ? <button type="button" className="fa-chat-chart" aria-label={title + '，打开来源单元格'}
         onClick={() => onSource(locator)}>{chart}<small>查看来源单元格 {string(locator.excel_range)}</small></button> : chart}
+      {points.length > 0 && !linked.length && <details className="fa-result-values">
+        <DisclosureSummary tone="quiet">查看图表数值 · {points.length} 项</DisclosureSummary>
+        <dl>{points.map((item, i) => <div key={i}><dt>{string(item.label)}</dt>
+          <dd><Figure text={string(item.text) || '—'}/></dd></div>)}</dl>
+      </details>}
       {linked.map((item, i) => <button key={i} type="button" className="fnd-figure-source"
         onClick={() => onSource(locatorOf(item)!)}>{string(item.label)} <Figure text={string(item.text)}/></button>)}
       {card.kind !== 'bridge' && string(card.unit) && <small>单位 · {string(card.unit)}</small>}
@@ -221,12 +230,15 @@ export const AnswerCard = memo(function AnswerCard({card, taskId, onSource}: Pro
     && object(card.pin.select.match) && Object.values(card.pin.select.match).every(value => typeof value === 'string')
     && ['figure', 'rank', 'bridge', 'goal', 'sensitivity'].includes(string(card.pin.kind))
     ? {kind:card.pin.kind, title, run_id:runId, select:card.pin.select} as PinnedCard : null;
-  return <section className="fa-chat-card" aria-label={title}><h4>{title}</h4>{body}
-    {/^[a-f0-9]{32}$/.test(runId) && <div className="flex gap-2">
+  const Icon = card.kind === 'figure' ? RiCalculatorLine : card.kind === 'trend' || card.kind === 'sparkline' ? RiLineChartLine : RiBarChart2Line;
+  return <section className="fa-chat-card fa-result-card" aria-label={title}>
+    <h4><Icon size={17} aria-hidden/>{title}</h4>
+    {body}
+    {/^[a-f0-9]{32}$/.test(runId) && <div className="fa-result-actions">
       <Button type="button" size="chip" variant="outline" onClick={() => dispatch(source.kind === 'collection'
         ? {action: 'open', taskId, kind: 'collection', runId}
-        : {action: 'open', taskId, kind: 'analysis', runId, analysisId: string(source.analysis_id) || null})}>打开结果</Button>
-      {pin && <Button type="button" size="chip" variant="outline" onClick={() => dispatch({action: 'pin', taskId, card: pin})}>钉到看板</Button>}
+        : {action: 'open', taskId, kind: 'analysis', runId, analysisId: string(source.analysis_id) || null})}><RiExternalLinkLine size={14} aria-hidden/>打开结果</Button>
+      {pin && <Button type="button" size="chip" variant="outline" onClick={() => dispatch({action: 'pin', taskId, card: pin})}><RiPushpinLine size={14} aria-hidden/>钉到看板</Button>}
     </div>}
   </section>;
 });

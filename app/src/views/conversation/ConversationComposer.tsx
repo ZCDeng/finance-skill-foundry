@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { RiArrowUpLine, RiArrowRightUpLine, RiFileList3Line, RiBarChartBoxLine, RiHistoryLine, RiFileSearchLine, RiSparkling2Line, RiAttachment2, RiCloseLine, RiSlashCommands2, RiStopFill } from '@remixicon/react';
+import { RiArrowUpLine, RiArrowRightUpLine, RiFileList3Line, RiBarChartBoxLine, RiHistoryLine, RiFileSearchLine, RiAttachment2, RiCloseLine, RiSlashCommands2, RiStopFill } from '@remixicon/react';
 import { bridge } from '../../bridge.js';
+import { AssistantWelcome } from '../../components/affectui/layer-stack.js';
 import { ComposerLoader } from '../../components/boardui/application/composer-loader.js';
 import { Popover } from '../../components/boardui/base/popover/popover.js';
 import { Input } from '../../components/ui/input.js';
@@ -41,32 +42,37 @@ function ShortcutMenu({items, filter, anchor, close}: {
 }
 
 const starterIcons = new Map([
-  ['readiness', RiFileSearchLine],
-  ['budget-bridge', RiBarChartBoxLine],
-  ['prior-period', RiHistoryLine],
+  ['readiness', {Icon: RiFileSearchLine, hint: '检查期间、币种与科目映射'}],
+  ['budget-bridge', {Icon: RiBarChartBoxLine, hint: '拆解各项因素对利润差额的影响'}],
+  ['prior-period', {Icon: RiHistoryLine, hint: '找出推动利润变化的主要项目'}],
 ]);
 
 type Props = {
   history: ConversationHistory;
   modelPicker: ReactNode;
   welcome: boolean;
+  viewer?: boolean;
+  missingModel?: boolean;
   busy: boolean;
   onSend: (text: string, queue?: boolean) => Promise<boolean>;
   onStop: () => void;
 };
 
-export function ConversationComposer({history, busy, onSend, onStop, modelPicker, welcome}: Props) {
+export function ConversationComposer({history, busy, onSend, onStop, modelPicker, welcome, viewer = false, missingModel = false}: Props) {
   const {running, pending, taskId, shortcuts, draftReference} = history;
   const {text, reference, setText, setReference, storageError, clearSent} = useConversationDraft(history);
   const [menu, setMenu] = useState<{start: number; end: number; filter: string}>();
+  const [layer, setLayer] = useState(0);
+  const [dragging, setDragging] = useState(false);
   const [loading, setLoading] = useState(false);
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const box = useRef<HTMLTextAreaElement>(null);
+  const restricted = viewer || history.seat === 'viewer';
   const disabled = busy || pending > 0 || loading;
 
   async function attach(files: File[]) {
-    if (disabled || history.seat === 'viewer') return;
+    if (disabled || restricted) return;
     setError('');
     setNotice('');
     if (files.some(file => !/\.(xlsx|docx|pdf|csv)$/i.test(file.name))) {
@@ -102,7 +108,7 @@ export function ConversationComposer({history, busy, onSend, onStop, modelPicker
   function update(value: string, end: number) {
     setText(value);
     const before = value.slice(0, end);
-    if (history.seat === 'viewer') return;
+    if (restricted) return;
     if (before.endsWith('§')) {
       setText(before.slice(0, -1) + value.slice(end));
       void bindDraft();
@@ -115,7 +121,10 @@ export function ConversationComposer({history, busy, onSend, onStop, modelPicker
     if (menu && item) {
       setText(text.slice(0, menu.start) + item.prompt + text.slice(menu.end));
       const next = menu.start + item.prompt.length;
-      requestAnimationFrame(() => box.current?.setSelectionRange(next, next));
+      requestAnimationFrame(() => {
+        box.current?.focus();
+        box.current?.setSelectionRange(next, next);
+      });
     }
     setMenu(undefined);
     box.current?.focus();
@@ -123,8 +132,8 @@ export function ConversationComposer({history, busy, onSend, onStop, modelPicker
   const canControl = !history.shared || history.canManage || (!!history.memberId && history.memberId===history.turnAuthor);
   const enqueue = !!history.shared && running;
   async function send(queue=enqueue) {
-    if (!text.trim() || disabled || menu) return;
-    const prefix = reference ? `基于修订 ${reference.revision}（${reference.draftId}）\n` : '';
+    if (!text.trim() || disabled || menu || missingModel) return;
+    const prefix = !restricted && reference ? `基于修订 ${reference.revision}（${reference.draftId}）\n` : '';
     if (await onSend(prefix + text.trim(), queue)) {
       clearSent();
       setError('');
@@ -133,35 +142,58 @@ export function ConversationComposer({history, busy, onSend, onStop, modelPicker
     }
   }
 
-  const starters = welcome && !text && !reference && !running && !pending
-    ? shortcuts.flatMap(item => {
-        const Icon = starterIcons.get(item.id);
-        return Icon ? [{item, Icon}] : [];
-      }) : [];
+  const starters = restricted ? [
+    {item:{id:'board',label:'已认可的看板',prompt:'看板'}, Icon:RiBarChartBoxLine, hint:'查询经理已认可的卡片'},
+    {item:{id:'reports',label:'已发布的文稿',prompt:'文稿'}, Icon:RiFileList3Line, hint:'查看可阅读的汇报内容'},
+  ] : shortcuts.flatMap(item => {
+    const info = starterIcons.get(item.id);
+    return info ? [{item, ...info}] : [];
+  });
+  const hasDraft = !!text.trim() && !starters.some(({item}) => item.prompt === text);
   return <>
-    {welcome && !running && !pending && <div className="fa-chat-empty">
-      <RiSparkling2Line size={24} aria-hidden/>
-      <strong>想先核对什么？</strong>
-      <p>{starters.length ? '选择一条指令，编辑后再发送。' : '输入问题，或用 / 查找快捷指令。'}</p>
-      {starters.map(({item, Icon}) => <Button key={item.id} type="button" variant="outline" className="justify-start gap-2" disabled={disabled}
-        onClick={()=>{setText(item.prompt);box.current?.focus();}}>
-        <Icon size={16} aria-hidden/>{item.label}<RiArrowRightUpLine className="ml-auto" size={16} aria-hidden/>
-      </Button>)}
-    </div>}
-    <div className="fa-chat-composer" onDragOver={event => event.preventDefault()}
+    {welcome && !running && !pending &&
+      <AssistantWelcome title={restricted ? '想查看哪些成果？' : '想先核对什么？'} active={layer}
+        description={restricted ? '仅可查询已认可的看板与已发布的文稿。' : !starters.length
+        ? '输入问题，或用 / 查找快捷指令。'
+        : hasDraft ? '选择下方指令，追加到当前草稿。' : '选一个起点，编辑问题后再发送。'}>
+        {starters.length > 0 && <div className="fa-starters" onMouseLeave={()=>setLayer(0)}
+          onBlur={event => {if (!event.currentTarget.contains(event.relatedTarget)) setLayer(0);}}>
+          {starters.map(({item, Icon, hint},index) => <Button key={item.id} type="button" variant="ghost"
+            aria-label={item.label} className="fa-suggestion h-auto w-full justify-start gap-3 whitespace-normal rounded-none px-3 py-[var(--starter-pad)] text-left" disabled={disabled}
+            onMouseEnter={()=>setLayer(index)} onFocus={()=>setLayer(index)}
+            onClick={()=>{
+              setText(hasDraft ? text + '\n' + item.prompt : item.prompt);
+              box.current?.focus();
+            }}>
+            <span className="fa-suggestion-icon"><Icon size={18} aria-hidden/></span>
+            <span className="fa-suggestion-label">{item.label}<small>{hint}</small></span>
+            <RiArrowRightUpLine size={16} aria-hidden/>
+          </Button>)}
+        </div>}
+      </AssistantWelcome>}
+    <div className="fa-chat-composer" data-drop={dragging}
+      onDragOver={event => {
+        event.preventDefault();
+        if (!disabled && !restricted && event.dataTransfer.types.includes('Files')) setDragging(true);
+      }}
+      onDragLeave={event => {if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setDragging(false);}}
       onDrop={event => {
         event.preventDefault();
+        setDragging(false);
         if (event.dataTransfer.files.length) void attach(Array.from(event.dataTransfer.files));
       }}>
       {error && <p role="alert">{error}</p>}
+      {missingModel && <small role="status">暂无可用模型。可先编辑草稿，配置模型后再发送。</small>}
       {storageError && <small role="status">无法保存本地草稿，离开对话前请复制消息。</small>}
       {notice && <small role="status">{notice}</small>}
-      <ComposerLoader active={running} radius={16}>
+      <ComposerLoader active={running} radius={16} intensity={0.65} bloomStrength={0.25}>
         <div className="fa-chat-input">
-          {reference && <Button type="button" size="chip" variant="outline" aria-label="移除修订引用"
+          {dragging && <div className="fa-drop-target"><RiAttachment2 size={18}/>松开以添加到当前任务</div>}
+          {!restricted && reference && <Button type="button" size="chip" variant="outline" aria-label="移除修订引用"
             disabled={disabled} onClick={() => setReference(undefined)}>基于修订 {reference.revision}<RiCloseLine size={14}/></Button>}
           <textarea ref={box} aria-label="消息" rows={3} disabled={pending > 0} readOnly={busy || loading}
-            placeholder={pending ? '请先回答上面的问题' : enqueue ? '输入下一轮问题，回车排队' : running ? '补充说明，让助手调整方向' : '输入消息，/ 选择指令，§ 引用文稿'}
+            placeholder={pending ? '请先回答上面的问题' : enqueue ? '输入下一轮问题，回车排队' : running ? '补充说明，让助手调整方向'
+              : restricted ? '查询已认可的看板或已发布的文稿' : '输入财务问题，或用 / 选择指令'}
             value={text} onChange={event => update(event.target.value, event.target.selectionStart)}
             onKeyDown={event => {
               if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229 || event.shiftKey) return;
@@ -170,7 +202,7 @@ export function ConversationComposer({history, busy, onSend, onStop, modelPicker
             }}/>
           {menu && <ShortcutMenu items={shortcuts} filter={menu.filter} anchor={box} close={close}/>}
           <div className="fa-chat-actions" data-running={running}>
-            {history.seat!=='viewer' && <><Button type="button" variant="ghost" size="icon" aria-label="添加附件" title="添加附件" disabled={disabled}
+            {!restricted && <><Button type="button" variant="ghost" size="icon" aria-label="添加附件" title="添加附件" disabled={disabled}
               onClick={() => void attach([])}><RiAttachment2 size={18}/></Button>
             <Button type="button" variant="ghost" size="icon" title="快捷指令" aria-label="快捷指令" disabled={disabled}
               onClick={() => setMenu({start: box.current!.selectionStart, end: box.current!.selectionEnd, filter: ''})}>
@@ -184,14 +216,19 @@ export function ConversationComposer({history, busy, onSend, onStop, modelPicker
                 onClick={() => void send(false)}>补充</Button>}
               {running && canControl && <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onStop}>
                 <RiStopFill size={14}/>停止</Button>}
-              <Button type="button" size={running ? 'sm' : 'icon'} disabled={disabled || !text.trim()}
-                aria-label={enqueue ? '排队发送' : running ? '补充' : '发送'} onClick={() => void send()}>
+              <Button type="button" size={running ? 'sm' : 'icon'} disabled={disabled || missingModel || !text.trim()}
+                className={running ? undefined : "rounded-full"} aria-label={enqueue ? '排队发送' : running ? '补充' : '发送'} onClick={() => void send()}>
                 {enqueue ? '排队发送' : running ? '补充' : <RiArrowUpLine size={18}/>}
               </Button>
             </div>
           </div>
         </div>
       </ComposerLoader>
+      {!pending && !missingModel && <div className="fa-chat-keys">
+        {history.shared && <span>团队可见</span>}
+        <span><kbd>Enter</kbd> {enqueue ? '排队' : running ? '补充' : '发送'}</span>
+        <span><kbd>Shift</kbd> + <kbd>Enter</kbd> 换行</span>
+      </div>}
     </div>
   </>;
 }

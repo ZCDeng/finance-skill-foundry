@@ -36,7 +36,7 @@ components:
 
 **Creative North Star: "基于 BoardUI 的财务经理任务工作台"**
 
-Web 工作台采用 [BoardUI](https://github.com/BoardUI/boardui/tree/8190cb4318307e7c3ed193e2a6bc6c18fcc73517) 的控件、主题和动效。财务助手沿用同一套令牌，在消息区使用 [AffectUI Clean](https://github.com/flohoeller/affectui/tree/c4ca5e1f70da04c2f360736ca4cae92480dca983/components)。两个项目的 MIT 许可分别保存在 [BoardUI](app/src/components/boardui/LICENSE.txt) 和 [AffectUI](app/src/components/affectui/LICENSE) 目录。
+Web 工作台采用 [BoardUI](https://github.com/BoardUI/boardui/tree/8190cb4318307e7c3ed193e2a6bc6c18fcc73517) 的控件、主题和动效。财务助手沿用同一套令牌，在开场引导、运行反馈与答复区使用 [AffectUI Clean](https://github.com/flohoeller/affectui/tree/c4ca5e1f70da04c2f360736ca4cae92480dca983/components)。两个项目的 MIT 许可分别保存在 [BoardUI](app/src/components/boardui/LICENSE.txt) 和 [AffectUI](app/src/components/affectui/LICENSE) 目录。
 
 样式来源为 [boardui-theme](app/src/styles/boardui-theme.css)、[boardui-typography](app/src/styles/boardui-typography.css)、[boardui-motion](app/src/styles/boardui-motion.css)、[tokens](app/src/styles/tokens.css)、[base](app/src/styles/base.css)、[公共控件](app/src/components/components.css)、[工作区](app/src/components/Workspace.tsx)和[成果样式](app/src/views/analysis.css)；产品事实见 [PRODUCT.md](PRODUCT.md)。
 
@@ -53,8 +53,8 @@ Web 工作台采用 [BoardUI](https://github.com/BoardUI/boardui/tree/8190cb4318
 - **令牌与动态强调色引擎**：[boardui-theme.css](app/src/styles/boardui-theme.css) 提供 BoardUI 中性面与语义令牌，[accent.ts](app/src/components/boardui/theme/accent.ts) 在运行时生成完整 OKLCH 强调色阶（50–950）与对比安全文字色（浅色 `accent-text` 与深色 `accent-300`），通过 [theme-bridge.tsx](app/src/components/boardui/theme/theme-bridge.tsx) 注入 `document.documentElement[data-accent]`，并同步映射到 `--fnd-accent` / `--fnd-selected` / `--fnd-focus`。默认 `blue`，设置页「显示 → 主题强调色」提供 `BoardUI 蓝`、`FA 琥珀金`（`fa-gold`）、靛蓝、青绿、紫、玫瑰与自定义 `#rrggbb` 输入。
 - [Web 导航](app/src/web/Navigation.tsx)使用 BoardUI 命令面板、快捷键提示和通知浮层。用 ⌘K 或 Ctrl+K 搜索可访问的菜单、期间、专题、文稿、看板与助手指令。方向键选择，回车执行，Esc 返回。
 - 主要和次要操作使用 [BoardUI Button](app/src/components/boardui/base/buttons/button.tsx)，表单提交显式指定 `type="submit"`。文字操作使用 [Button](app/src/components/ui/button.tsx) 的 `link` 样式。表单沿用项目的 Input、NativeSelect 和 Textarea。文件选择、行导航和需要光标位置的对话输入保留原生语义。
-- [对话面板](app/src/views/conversation/ConversationPane.tsx)保留历史、共享范围、草稿和权限。空白对话只显示服务端提供的常用指令，点选后填入输入框。指令不自动发送。
-- [AffectUI 适配](app/src/components/affectui/README.md)负责思考提示、工具执行状态和复制反馈。工具组只接收显示名、序号与状态。财务答复须通过当前任务、会话和正文摘要核验后才可复制。工具参数、原始结果和推理内容不进入状态组件。
+- [对话面板](app/src/views/conversation/ConversationPane.tsx)保留历史、共享范围、草稿和权限。普通对话的开场建议取自服务端提供的常用指令，查看者只获得看板和文稿查询。点选建议只编辑草稿。电脑端可在侧栏和专注视图间切换，专注视图可以在当前任务内搜索对话标题。关闭面板再打开时，当前工作范围内仍保留所选会话。
+- [AffectUI 适配](app/src/components/affectui/README.md)负责跟随建议项的分层插画、思考提示、工具执行状态和复制反馈。进度显示已完成的工具数和当前已知工具数。原文核验只说明答复与保存的文本一致，数字依据与审批记录仍由来源组件和复核流程提供。工具组只接收显示名、序号与状态。财务答复须通过当前任务、会话和正文摘要核验后才可复制。工具参数、原始结果和推理内容不进入状态组件。
 - 构建后运行 `python app/tests/check_web_agent_ui.py`。脚本启动隔离的 Web 服务并模拟模型事件，用浏览器检查键盘导航、草稿、工具展开、答复复制和焦点返回。设置 `FOUNDRY_AGENT_SCREENSHOTS` 可保存浅色、深色界面截图。
 - **五档圆角体系**：`--fnd-radius-mark`（8px）、`--fnd-radius-control`（10px）、`--fnd-radius-container`（16px）、`--fnd-radius-card`（24px，用于悬浮侧栏、总览驾驶舱主卡、初次使用入口卡、汇报大卡）、`--fnd-radius-pill`（9999px），全部页面 CSS 继续受 `tokens.test.ts` 的令牌圆角、九档字号与 4px 间距网格自动化检查约束。
 
