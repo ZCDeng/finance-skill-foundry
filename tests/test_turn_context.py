@@ -536,3 +536,51 @@ def test_private_followups_reuse_authorized_origin_across_preview_open_and_send(
     assert call(a, "agentSend", other["sessionId"], {"text": "未授权", "context": request}).status_code == 409
     assert ok(call(a, "agentSend", sid, {"text": "追问", "context": request}))["submitted"]
     assert len(Inbox(tasks.var_root, first).read()["queue"]) == 1
+
+
+def test_private_handoff_refreshes_only_idle_threads_with_a_fresh_receipt(tmp_path, monkeypatch):
+    """A same-period T4 import can extend the current view after the private thread opened."""
+    from uuid import uuid4
+    from test_collection_evidence import add_monthly
+
+    users, tasks = workspace = create_workspace(tmp_path, uuid4().hex)
+    analyst = users["analyst"]
+    window, finance, public = statement(workspace, 100)
+    tid = window["task_id"]
+    row = ok(call(analyst, "agentResume", tid))
+    sid = row["sessionId"]
+    session = dict(session_id=sid, context_revision=1)
+    analysis = finance.analysis
+    revision = analysis.save_analysis({"bindings": public["bindings"], "question": "核对",
+                                       "sql": "select count(*) as total from pnl"}, **session)
+    run = analysis.run_analysis(revision["id"], **session)
+    selection = {"periodResultId": window["id"], "refs": [{"kind": "run", "runId": run["id"]}]}
+
+    def receipt():
+        return {**selection, "fingerprint": ok(preview(analyst, tid, **selection))["fingerprint"]}
+
+    def handoff(context):
+        return call(analyst, "harnessOpen", "analysis", tid, {"verbatim": "继续核对", "context": context})
+
+    monkeypatch.setattr(Chat, "wake", lambda *_: None)
+    monkeypatch.setattr(providers, "resolve", lambda *args: {"type": "test"})
+    old = receipt()
+    ok(call(analyst, "agentSend", sid, {"text": "原问题", "context": old}))
+    initial = resolve_context(tasks.var_root, session_id=sid)
+    add_monthly(finance.task, tmp_path)
+    fresh = receipt()
+    assert old["fingerprint"] != fresh["fingerprint"]
+    inbox = Inbox(tasks.var_root, row)
+    assert handoff(fresh).status_code == 409
+    active = inbox.claim()
+    assert handoff(fresh).status_code == 409
+    inbox.heartbeat(active["key"], finish=True)
+    assert handoff(old).status_code == 409
+    assert handoff({**fresh, "expectedContextRevision": 1}).status_code == 409
+    assert resolve_context(tasks.var_root, session_id=sid).snapshot_ids == initial.snapshot_ids
+
+    assert ok(handoff(fresh))["sessionId"] == sid
+    refreshed = resolve_context(tasks.var_root, session_id=sid)
+    assert set(initial.snapshot_ids) < set(refreshed.snapshot_ids)
+    assert refreshed.context_revision == initial.context_revision + 1
+    assert ok(call(analyst, "agentSend", sid, {"text": "继续核对", "context": fresh}))["submitted"]

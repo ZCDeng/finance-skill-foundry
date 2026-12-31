@@ -123,7 +123,17 @@ def open_thread(user, task_id, *, seat="analysis", shared=False, title="", resum
         if (shared or window or row["shared"] or row["owner"] != user.id or row["taskId"] != task_id
                 or row["preset"] != server.SEATS.get(seat) or row.get("periodResultId") != wid):
             raise WindowBusy("原对话与当前任务或期间不一致，请重新选择")
-        ctx, *_ = server.load_session(user.var, origin)
+        # The preview above checked the current task view. An idle origin may
+        # predate a same-period upload. Use the attachment/queue lock before
+        # adopting that view, never widen an active or explicitly pinned turn.
+        if params.get("fingerprint") and "expectedContextRevision" not in params:
+            with Inbox(user.var, row).change() as state:
+                if state["current"] or state["queue"]:
+                    ctx, *_ = server.load_session(user.var, origin)
+                else:
+                    ctx, *_ = refresh_session(user.var, origin, row=row)
+        else:
+            ctx, *_ = server.load_session(user.var, origin)
         turn_context.resolve(user, task, params, row=row, ctx=ctx)
         return row
     db = task.store.db
