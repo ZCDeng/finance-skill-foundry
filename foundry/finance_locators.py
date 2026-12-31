@@ -80,8 +80,11 @@ def open_source_locator(store, spec: dict | None) -> dict[str, Any]:
     if FORBIDDEN_ARGS & set(spec):
         raise FoundryError("open_source_locator arguments must be fact_id or run_id,row,column")
     keys = set(spec)
-    if keys == {"fact_id"}:
-        return _open_fact(store, spec["fact_id"])
+    if keys in ({"fact_id"}, {"fact_id", "source_index"}):
+        index = spec.get("source_index")
+        if "source_index" in spec and (type(index) is not int or index < 0):
+            return {"status": "locator_unavailable"}
+        return _open_fact(store, spec["fact_id"], index)
     extra = keys - {"run_id", "row", "column"}
     if "run_id" in spec and "row" in spec and not extra:
         return _open_run_cell(store, spec)
@@ -163,7 +166,7 @@ def _indexed_run_id(store, fact_id: str) -> str:
         return ""
 
 
-def _open_fact(store, fact_id: Any) -> dict[str, Any]:
+def _open_fact(store, fact_id: Any, source_index: int | None) -> dict[str, Any]:
     if not isinstance(fact_id, str) or not FACT_ID.fullmatch(fact_id):
         return {"status": "locator_forbidden"}
     run_ids = [run["id"] for run in reversed(store.analysis.state().get("runs") or [])]
@@ -180,7 +183,7 @@ def _open_fact(store, fact_id: Any) -> dict[str, Any]:
         fact = _fact_on_run(run, fact_id)
         if fact is None:
             continue
-        return _payload_from_fact(store, run, fact)
+        return _payload_from_fact(store, run, fact, source_index)
     return {"status": "locator_forbidden"}
 
 
@@ -271,11 +274,20 @@ def _fact_on_run(run: dict, fact_id: str) -> dict | None:
     return None
 
 
-def _payload_from_fact(store, run: dict, fact: dict) -> dict[str, Any]:
-    locator = (fact.get("source_trace") or {}).get("source_locator")
-    if not isinstance(locator, dict) or not locator:
-        refs = (fact.get("source_trace") or {}).get("source_rows") or []
-        locator = _locator_from_refs(refs)
+def _payload_from_fact(store, run: dict, fact: dict, source_index: int | None) -> dict[str, Any]:
+    trace = fact.get("source_trace") or {}
+    refs = trace.get("source_rows") or []
+    if source_index is None:
+        locator = trace.get("source_locator")
+        if not isinstance(locator, dict) or not locator:
+            locator = _locator_from_refs(refs)
+    else:
+        # The index addresses the original evidence list, never a client-supplied range.
+        if not isinstance(refs, list) or source_index >= len(refs):
+            return {"status": "locator_unavailable"}
+        locator = _locator_from_refs([refs[source_index]])
+        if not locator or locator.get("kind") != "xlsx":
+            return {"status": "locator_unavailable"}
     if not locator:
         return {"status": "locator_unavailable"}
     return _authorized_payload(store, run, locator)

@@ -405,3 +405,65 @@ def test_duplicate_headers_keep_both_columns_addressable(tmp_path):
     columns = parsed["transformation"]["header_columns"]
     assert columns == {"金额": "C", "金额 (2)": "D", "科目": "E"}
     assert parsed["rows"][0] == {"金额": "1", "金额 (2)": "2", "科目": "x"}
+
+
+def test_selecting_a_fact_input_uses_only_its_authorized_source_rows(tmp_path):
+    path = _expense_xlsx(tmp_path / "g1.xlsx")
+    service, context, dataset = _finance(tmp_path, path, metadata={"sheet": "费用", "mode": "table"})
+    run = service.run_metric({"context_id": context["id"], "metric": {"kind": "management_pnl"}})
+    facts = service.prepare_explanation({"run_ids": [run["id"]]})["facts"]
+    profit = next(fact for fact in facts if fact["column"] == "profit")
+    spec = {"fact_id": profit["id"]}
+    assert service.open_source_locator(spec)["locator"]["excel_range"] == "费用!D2"
+    for index, expected in enumerate(["费用!D2", "费用!D3", "费用!D18"]):
+        choice = {**spec, "source_index": index}
+        opened = service.open_source_locator(choice)
+        assert opened["locator"]["excel_range"] == expected
+        assert opened["locator"]["source_hash"] == dataset["source_hash"]
+    for invalid in (-1, 3, True, None, "1", 1.5):
+        assert service.open_source_locator({**spec, "source_index": invalid}) == {"status": "locator_unavailable"}
+    with pytest.raises(FoundryError):
+        service.open_source_locator({**spec, "source_index": 1, "excel_range": "费用!K4"})
+    restricted = FinanceStore(service.task, snapshot_ids=[])
+    assert restricted.open_source_locator({**spec, "source_index": 1}) == {"status": "locator_forbidden"}
+
+
+def test_fact_verification_reuses_snapshot_metadata_only_within_one_pass(tmp_path, monkeypatch):
+    from foundry.finance_explanations import _facts_for_run
+
+    path = _expense_xlsx(tmp_path / "g1.xlsx")
+    service, context, dataset = _finance(tmp_path, path, metadata={"sheet": "费用", "mode": "table"})
+    run = service.run_metric({"context_id": context["id"], "metric": {"kind": "management_pnl"}})
+    reads = []
+    read = service.analysis.read_dataset
+
+    def snapshot(key):
+        reads.append(key)
+        return read(key)
+
+    monkeypatch.setattr(service.analysis, "read_dataset", snapshot)
+    facts = _facts_for_run(run, {}, analysis=service.analysis)
+    assert len(facts) == 4 and all(f["evidence_eligibility"]["counts_as_amount_evidence"] for f in facts)
+    assert reads == [dataset["id"]]
+
+    monkeypatch.setattr(service.analysis, "read_dataset", lambda key: {**read(key), "source_hash": "changed"})
+    changed = _facts_for_run(run, {}, analysis=service.analysis)
+    assert all("amount_source_hash_mismatch" in f["evidence_eligibility"]["reason_codes"] for f in changed)
+
+
+def test_repeated_claims_check_each_distinct_run_including_unlisted_ones(tmp_path, monkeypatch):
+    path = _expense_xlsx(tmp_path / "g1.xlsx")
+    service, context, _ = _finance(tmp_path, path, metadata={"sheet": "费用", "mode": "table"})
+    run = service.run_metric({"context_id": context["id"], "metric": {"kind": "management_pnl"}})
+    checked = []
+    named_run = service._named_run
+
+    def check(key):
+        checked.append(key)
+        return named_run(key)
+
+    monkeypatch.setattr(service, "_named_run", check)
+    with pytest.raises(FoundryError):
+        service.validate_explanation({"run_ids": [run["id"]], "claims": [
+            {"run_id": run["id"]}, {"run_id": run["id"]}, {"run_id": "unknown"}]})
+    assert checked == [run["id"], "unknown"]

@@ -1,7 +1,10 @@
+import pytest
+
 from web_helpers import call, create, client
 
 
-def test_rollforward_preview_is_audited_but_only_apply_refreshes_shared_data(tmp_path, monkeypatch):
+@pytest.mark.parametrize("preview", ["workbook-rollforward-preview", "prepare-explanation", "validate-explanation"])
+def test_previews_are_audited_but_only_apply_refreshes_shared_data(tmp_path, monkeypatch, preview):
     from unittest.mock import AsyncMock
     from foundry.web import audit
     from foundry.web.routes import finance
@@ -13,7 +16,6 @@ def test_rollforward_preview_is_audited_but_only_apply_refreshes_shared_data(tmp
     monkeypatch.setattr(finance, "execute", lambda *_: {"id": "synthetic"})
     recorded = []
     monkeypatch.setattr(audit, "record", lambda _, command, task, *args: recorded.append((command, task)))
-    preview = "workbook-rollforward-preview"
     apply = "workbook-rollforward-apply"
     for send in (lambda command: call(c, "financeCall", tid, command, {}),
                  lambda command: c.post(f"/api/tasks/{tid}/finance/{command}", json={})):

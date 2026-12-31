@@ -1780,6 +1780,7 @@ def _facts_for_run(run: dict, materiality: dict, *, analysis=None) -> list[dict]
     column_defs = _column_defs(result)
     columns = list(column_defs)
     facts: list[dict] = []
+    snapshot_meta = {}
     for row_index, row in enumerate(rows):
         if not isinstance(row, dict):
             continue
@@ -1789,7 +1790,8 @@ def _facts_for_run(run: dict, materiality: dict, *, analysis=None) -> list[dict]
             value = row.get(column)
             if not _is_fact_value(value, column):
                 continue
-            fact = _make_fact(run, row_index, row, column, value, materiality, column_defs, analysis=analysis)
+            fact = _make_fact(run, row_index, row, column, value, materiality, column_defs,
+                              analysis=analysis, snapshot_meta=snapshot_meta)
             facts.append(fact)
     return facts
 
@@ -1910,7 +1912,7 @@ def _make_fact(
     value: Any,
     materiality: dict,
     column_defs: dict[str, dict],
-    *, analysis=None,
+    *, analysis=None, snapshot_meta=None,
 ) -> dict:
     exact = _exact(value)
     fact_id = _hash(
@@ -1936,7 +1938,7 @@ def _make_fact(
         dimensions = [*run.get("aggregate_plan", {}).get("group_by", []), "currency", "unit"]
         scope = {**scope, **{key: row[key] for key in dimensions if key in row}}
     from foundry.finance_professional import cell_evidence_eligibility
-    eligibility = cell_evidence_eligibility(run, row, column, analysis=analysis)
+    eligibility = cell_evidence_eligibility(run, row, column, analysis=analysis, _snapshot_meta=snapshot_meta)
     identity = {"metric_key": semantics["metric"], "role": semantics["role"], "unit": unit}
     for key in ("organization", "ledger", "period", "scenario", "currency", "statement", "statement_line",
                 "value_kind", "template_id", "template_version", "scenario_id"):

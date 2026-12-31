@@ -577,7 +577,7 @@ def receipt_professional_view(analysis, receipt, allowed=None, *, cache=None):
                          else professional_message}]}
 
 
-def cell_evidence_eligibility(run, row, column, *, analysis=None):
+def cell_evidence_eligibility(run, row, column, *, analysis=None, _snapshot_meta=None):
     refs = (row.get("evidence") or {}).get(column, row.get("source_rows", []))
     # A zero aging bucket is proved by the complete source-backed population,
     # not by pretending that zero has an originating invoice in that bucket.
@@ -602,7 +602,9 @@ def cell_evidence_eligibility(run, row, column, *, analysis=None):
     if not isinstance(refs, list) or not refs:
         reasons.append("amount_sources_missing")
         refs = []
-    datasets = {}
+    # Share only row counts and digests within a single verification pass.
+    # Binding, row and adjustment checks still apply to every cell.
+    datasets = {} if _snapshot_meta is None else _snapshot_meta
     for ref in refs:
         if not isinstance(ref, dict) or ref.get("dataset_id") not in (run.get("bindings") or {}).values():
             reasons.append("amount_source_outside_bindings")
@@ -615,13 +617,14 @@ def cell_evidence_eligibility(run, row, column, *, analysis=None):
             try:
                 dataset_id = ref["dataset_id"]
                 if dataset_id not in datasets:
-                    datasets[dataset_id] = analysis.read_dataset(dataset_id)
-                dataset = datasets[dataset_id]
-                if index > len(dataset.get("rows") or []):
+                    dataset = analysis.read_dataset(dataset_id)
+                    datasets[dataset_id] = (len(dataset.get("rows") or []), dataset["source_hash"], dataset["data_hash"])
+                row_count, source_hash, data_hash = datasets[dataset_id]
+                if index > row_count:
                     reasons.append("amount_source_row_invalid")
                 for alias, bound in (run.get("bindings") or {}).items():
-                    if bound == dataset_id and ((run.get("source_hashes") or {}).get(alias) != dataset["source_hash"]
-                            or (run.get("input_hashes") or {}).get(alias) != dataset["data_hash"]):
+                    if bound == dataset_id and ((run.get("source_hashes") or {}).get(alias) != source_hash
+                            or (run.get("input_hashes") or {}).get(alias) != data_hash):
                         reasons.append("amount_source_hash_mismatch")
             except (FoundryError, OSError, KeyError, TypeError, ValueError):
                 reasons.append("amount_source_unavailable")

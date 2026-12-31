@@ -222,10 +222,15 @@ def univer_data(page, *, book_id, freeze=(0,0)):
         if not cell["display"] and exact is None:
             continue
         numeric = exact is not None and cell["kind"] in ("number","formula") and not is_date_format(cell["number_format"])
-        if numeric and len(Decimal(exact).as_tuple().digits) <= 15 and abs(Decimal(exact).adjusted()) < 308:
+        amount = Decimal(exact) if numeric else None
+        if amount is not None and len(amount.as_tuple().digits) <= 15 and abs(amount.adjusted()) < 308:
             entry = {"v":float(exact),"t":2}
             if cell["number_format"] != "General":
                 entry["s"] = {"n":{"pattern":cell["number_format"]}}
+        elif amount is not None and amount != amount.to_integral_value() and cell["number_format"] != "General":
+            # Avoid a lossy JS number. Render the inspector's formatted decimal
+            # right-aligned (Univer HorizontalAlign.RIGHT), leaving XML and sums exact.
+            entry = {"v": cell["display"], "t": 1, "s": {"ht": 3}}
         else:
             entry = {"v":exact if numeric else cell["display"],"t":1}
         if exact is not None and len(exact) > 14:

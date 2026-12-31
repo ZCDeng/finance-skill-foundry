@@ -1,0 +1,59 @@
+{
+  "source_choices": [
+    "营业利润 · 11·城市公司明细表!K10",
+    "减值损失 · 11·城市公司明细表!J10",
+    "营业收入 · 11·城市公司明细表!E10",
+    "营业成本 · 11·城市公司明细表!F10",
+    "应收账款 · 11·城市公司明细表!L10",
+    "期间费用 · 11·城市公司明细表!I10",
+    "本年收缴率 · 11·城市公司明细表!M10"
+  ],
+  "sha256": "62e8f2c8f984d9ba7f36d92699254edaf36bc07830c7bf6f8bae2833cb4ca113",
+  "sheet": "11·城市公司明细表",
+  "source_xml": "xl/worksheets/sheet12.xml",
+  "cell": "E10",
+  "source_row": "宁波城市公司",
+  "source_column": "营业收入",
+  "fact": "宁波城市公司 · 风险雷达得分 · 本期 · 0 分",
+  "raw": "10580.4685",
+  "prior": {
+    "address": "E10",
+    "row": 10,
+    "column": 5,
+    "column_letter": "E",
+    "kind": "number",
+    "display": "10,580.47",
+    "exact": "10580.4685",
+    "formula": null,
+    "cached_value_available": false,
+    "cached_value": null,
+    "number_format": "#,##0.00;[Red]-#,##0.00",
+    "merged": false
+  },
+  "inspector": "E10\n显示值\n10,580.47\n公式\n—\n归档缓存\n—\nXML 原值\n10580.4685",
+  "search": "B10",
+  "back": "E10",
+  "keyboard_attempt": "B3",
+  "source_unchanged": true,
+  "browser_errors": [],
+  "date": "2026-12-31",
+  "base": "565f8fc44b06a75fcadaadb5b60ec5b0533724c2",
+  "environment": "本地 Chromium，合成的华宸物业 2026 年 8 月参考账套，经理身份。按事实打开来源，选择营业收入，搜索宁波城市公司，返回来源。",
+  "comparison": {
+    "prepare_explanation": {
+      "count": 368,
+      "sha256": "19d1c4aeb8ddf429d10aa551c54fda5b9db8606897e7c4028f46aed6533664bd",
+      "bytes": 3535059,
+      "seconds_before": 0.728,
+      "seconds_after": 0.107
+    },
+    "validate_explanation": {
+      "count": 368,
+      "sha256": "3a577423f6ba7205ae548c8d719bf1f5da395218d1e7fd4cd042cbb610b73faa",
+      "bytes": 3876080,
+      "seconds_before": 10.029,
+      "seconds_after": 3.064
+    }
+  },
+  "timing_note": "单次本机服务调用，包含 JSON 编码。对照使用相同的合成输入和不同临时目录，计时未包含浏览器和网络。"
+}
