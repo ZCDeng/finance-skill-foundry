@@ -12,6 +12,8 @@ from urllib.parse import urlsplit
 
 from fastapi import HTTPException, Request, Response
 
+from . import accounts
+
 
 @dataclass(frozen=True)
 class Principal:
@@ -32,11 +34,20 @@ class Session:
     user: Principal
     csrf: str
     expires: float
+    created: int = 0
+    agent: str = ""
+    revision: str = ""
+    temporary: bool = False
 
 
 def session(request: Request) -> Session:
     sid = request.cookies.get("foundry_session")
     item = request.app.state.sessions.get(sid)
+    if item:
+        user = item.user
+        row = accounts.records(request.app.state).get(accounts.key(user.workspace_id, user.id), {})
+        if row.get("revision", "") != item.revision:
+            item = None
     if not item or item.expires <= time.time():
         request.app.state.sessions.pop(sid, None)
         raise HTTPException(401, "请先登录")
@@ -51,7 +62,14 @@ async def protect(request: Request):
     item = session(request)
     from foundry.identity import current
     request.state.principal = item.user
-    if item.user.organizations and (request.method, request.url.path) not in {
+    action = request.method, request.url.path
+    if request.method == "DELETE" and re.fullmatch(r"/api/account/devices/[0-9a-f]{64}", request.url.path):
+        action = "DELETE", "/api/account/devices"
+    if item.temporary and action not in {("POST", "/api/account/password"), ("DELETE", "/api/session")}:
+        raise HTTPException(403, "请先修改临时密码")
+    if item.user.organizations and action not in {
+        ("POST", "/api/account/password"), ("GET", "/api/account/devices"),
+        ("DELETE", "/api/account/devices"),
         ("DELETE", "/api/session"), ("GET", "/api/integrations/me"),
         ("POST", "/api/integrations/subscriptions"), ("GET", "/api/integrations/figures"),
         ("GET", "/api/scoped/periods"), ("GET", "/api/scoped/analysis"),
@@ -88,14 +106,17 @@ def open_session(request: Request, response: Response):
             return describe(session(request))
         except HTTPException:
             pass
-    if state.accounts:
+    if state.accounts or accounts.records(state):
         if not credentials.startswith("Bearer "):
             raise HTTPException(401, "请先登录")
         account = next((a for secret, a in state.accounts.items()
                         if secret and not a.get("subject") and secrets.compare_digest(credentials[7:].encode(), secret.encode())), None)
-        if not account:
+        if not account or account.get("password_only"):
             raise HTTPException(401, "登录凭证无效")
-        user = identity(state, account)
+        with accounts.lock(state):
+            if accounts.key(account["workspace"], account["id"]) in accounts.records(state):
+                raise HTTPException(401, "登录凭证无效")
+            return issue(request, response, identity(state, account))
     else:
         if (not state.local or request.url.hostname not in {"127.0.0.1", "localhost", "::1", "testserver"}
                 or not request.client or request.client.host not in {"127.0.0.1", "::1", "testclient"}):
@@ -112,6 +133,8 @@ def identity(state, account):
     path = root / "members.json"
     if path.exists():
         account = {**account, **json.loads(path.read_text()).get(account["id"], {})}
+    if account.get("disabled"):
+        raise HTTPException(403, "该账号已停用")
     role = account["role"]
     organizations = account.get("organizations", ())
     if (role not in {"manager", "admin", "analyst", "viewer"} or not isinstance(organizations, (tuple, list))
@@ -121,20 +144,25 @@ def identity(state, account):
                      tuple(dict.fromkeys(name.strip() for name in organizations)))
 
 
-def issue(request, response, user):
+def issue(request, response, user, *, password=None):
     state = request.app.state
     user.var.mkdir(mode=0o700, parents=True, exist_ok=True)
     (user.var / "period_results").mkdir(exist_ok=True)
     sid = secrets.token_urlsafe(32)
-    item = Session(user, secrets.token_urlsafe(32), time.time() + 28800)
+    now = int(time.time())
+    until = (password or {}).get("until")
+    expires = min(now + 900, until) if until else now + 28800
+    item = Session(user, secrets.token_urlsafe(32), expires, now, request.headers.get("user-agent", "")[:256],
+                   (password or {}).get("revision", ""), bool(until))
     state.sessions.pop(request.cookies.get("foundry_session"), None)
     state.sessions[sid] = item
     response.set_cookie("foundry_session", sid, httponly=True, secure=request.url.scheme == "https" or os.getenv("FOUNDRY_PUBLIC_ORIGIN", "").startswith("https:"),
-                        samesite="strict", max_age=28800, path="/api")
+                        samesite="strict", max_age=expires - now, path="/api")
     return describe(item)
 
 
 def describe(item: Session):
     user = item.user
     return {"csrfToken": item.csrf, "user": {"id": user.id, "role": user.role, "organizations": user.organizations},
-            "workspaceId": user.workspace_id}
+            "workspaceId": user.workspace_id, "mustChangePassword": item.temporary,
+            "passwordEnabled": bool(item.revision)}

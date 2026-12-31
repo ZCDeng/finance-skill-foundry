@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from typing import Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -14,16 +15,20 @@ from foundry.agent_server import providers
 from foundry.db import repository
 from foundry.fsutil import write_json_atomic
 from foundry.locking import exclusive
-from foundry.web import audit
+from foundry.web import accounts, audit
 from foundry.web.deps import Principal, identity, issue, principal
 
 router = APIRouter(prefix="/admin")
 
 
 def membership(state, user):
-    members = {a["id"]: {key: a.get(key, [] if key == "organizations" else None)
-                          for key in ("id", "role", "organizations")}
-               for a in state.accounts.values() if a["workspace"] == user.workspace_id}
+    rows = accounts.records(state)
+    members = {
+        a["id"]: {"id": a["id"], "role": a["role"], "organizations": a.get("organizations", []),
+                  "email": a.get("email", ""), "passwordEnabled": k in rows, "disabled": False,
+                  "mustChangePassword": bool(a.get("until")), "oidc": bool(a.get("subject"))}
+        for k, a in accounts.registered(state, rows).items() if a["workspace"] == user.workspace_id
+    }
     path = user.var / "members.json"
     overrides = json.loads(path.read_text()) if path.exists() else {}
     for key in members:
@@ -111,6 +116,7 @@ def models(body: Selection, user: Principal = Depends(principal)):
 
 
 class Update(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
     role: Literal["admin", "manager", "analyst", "viewer"]
     organizations: list[str] = Field(default_factory=list, max_length=256)
 
@@ -122,7 +128,7 @@ def change(member: str, body: Update, request: Request, user: Principal = Depend
         raise HTTPException(409, "不能给自己更改权限")
     state = request.app.state
     path = user.var / "members.json"
-    with exclusive(user.var / ".members.lock"):
+    with accounts.lock(state), exclusive(user.var / ".members.lock"):
         current = membership(state, user)
         if member not in current:
             raise HTTPException(404, "成员未登记")
@@ -132,11 +138,91 @@ def change(member: str, body: Update, request: Request, user: Principal = Depend
             raise HTTPException(422, "组织范围无效")
         body.organizations = list(dict.fromkeys(s.strip() for s in body.organizations))
         overrides = json.loads(path.read_text()) if path.exists() else {}
-        overrides[member] = body.model_dump()
+        overrides[member] = {**overrides.get(member, {}), **body.model_dump()}
         write_json_atomic(path, overrides)
         state.sessions.revoke(user.var, member)
         audit.record(user, "membership.change", member, body.model_dump())
     return {"id": member, **body.model_dump()}
+
+
+class Create(Update):
+    id: str = Field(pattern=r"^[A-Za-z0-9_-]{1,80}$")
+    email: str = Field(default="", max_length=254)
+
+
+class Status(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    disabled: bool
+
+
+@router.post("/accounts")
+def create(body: Create, request: Request, user: Principal = Depends(principal)):
+    user.require("admin")
+    state = request.app.state
+    email = body.email.strip().casefold()
+    if email and not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        raise HTTPException(422, "邮箱格式无效")
+    if any(not name.strip() or len(name) > 128 for name in body.organizations):
+        raise HTTPException(422, "组织范围无效")
+    account = {"id": body.id, "role": body.role, "workspace": user.workspace_id, "email": email,
+               "organizations": list(dict.fromkeys(name.strip() for name in body.organizations))}
+    with accounts.lock(state):
+        rows = accounts.records(state)
+        if body.id in membership(state, user):
+            raise HTTPException(409, "该成员已登记")
+        accounts.password_allowed(state, user.workspace_id, body.id, email, rows)
+        row, password = accounts.temporary(account)
+        rows[accounts.key(user.workspace_id, body.id)] = row
+        path = user.var / "members.json"
+        overrides = json.loads(path.read_text()) if path.exists() else {}
+        overrides[body.id] = {"role": row["role"], "organizations": row["organizations"]}
+        write_json_atomic(path, overrides)
+        accounts.store(state, rows)
+        audit.record(user, "account.created", body.id, {"role": body.role, "organizations": account["organizations"]})
+    return {"temporaryPassword": password}
+
+
+def other_member(state, user, member):
+    if user.id == member:
+        raise HTTPException(409, "不能在这里修改自己的账号")
+    target = membership(state, user).get(member)
+    if target is None:
+        raise HTTPException(404, "成员未登记")
+    return target
+
+
+@router.post("/accounts/{member}/reset")
+def reset(member: str, request: Request, user: Principal = Depends(principal)):
+    user.require("admin")
+    state = request.app.state
+    with accounts.lock(state):
+        target = other_member(state, user, member)
+        if target["oidc"]:
+            raise HTTPException(409, "请在组织身份系统中重置密码")
+        rows = accounts.records(state)
+        accounts.password_allowed(state, user.workspace_id, member, target["email"], rows)
+        row, password = accounts.temporary({**target, "workspace": user.workspace_id})
+        rows[accounts.key(user.workspace_id, member)] = row
+        accounts.store(state, rows)
+        state.sessions.revoke(user.var, member)
+        audit.record(user, "password.reset", member)
+    return {"temporaryPassword": password}
+
+
+@router.post("/accounts/{member}/status")
+def status(member: str, body: Status, request: Request, user: Principal = Depends(principal)):
+    user.require("admin")
+    state = request.app.state
+    with accounts.lock(state), exclusive(user.var / ".members.lock"):
+        target = other_member(state, user, member)
+        path = user.var / "members.json"
+        overrides = json.loads(path.read_text()) if path.exists() else {}
+        overrides[member] = {"role": target["role"], "organizations": target["organizations"],
+                             "disabled": body.disabled}
+        write_json_atomic(path, overrides)
+        state.sessions.revoke(user.var, member)
+        audit.record(user, "account.disabled" if body.disabled else "account.enabled", member)
+    return {"ok": True}
 
 
 @router.get("/audit")
@@ -206,5 +292,6 @@ def oidc(app):
         if account is None:
             raise HTTPException(403, "请联系管理员登记成员")
         response = RedirectResponse("/", status_code=303)
-        issue(request, response, identity(app.state, account))
+        with accounts.lock(app.state):
+            issue(request, response, identity(app.state, account))
         return response

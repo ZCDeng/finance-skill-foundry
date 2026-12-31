@@ -13,7 +13,7 @@ from .sessions import Sessions
 from .maintenance import lifespan
 from .deps import check_origin, open_session, protect
 from .routes import (admin, agent, analysis, billing, blobs, bridge, collaboration, collection, excel_bridge, files, finance,
-                     integrations, legacy_period, period_results, render, reports, tasks, templates, workbooks)
+                     integrations, legacy_period, passwords, period_results, render, reports, tasks, templates, workbooks)
 
 
 def create_app(var: Path | None = None, *, accounts=None, local=None):
@@ -65,10 +65,11 @@ def create_app(var: Path | None = None, *, accounts=None, local=None):
         response.delete_cookie("foundry_session", path="/api")
         return {"ok": True}
 
+    server.include_router(passwords.public)
     admin.oidc(server)
     server.include_router(excel_bridge.assets)
     server.include_router(integrations.machine_router, prefix="/api")
-    for module in (admin, tasks, files, analysis, finance, billing, render, reports, blobs, excel_bridge,
+    for module in (passwords, admin, tasks, files, analysis, finance, billing, render, reports, blobs, excel_bridge,
                    period_results, templates, collaboration, collection, integrations, legacy_period, workbooks, agent, bridge):
         server.include_router(module.router, prefix="/api", dependencies=[Depends(protect)])
     return server
