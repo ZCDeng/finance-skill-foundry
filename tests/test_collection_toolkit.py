@@ -411,3 +411,21 @@ def test_direct_and_allocated_ledgers_match_on_credits_voids_and_deposits(setup,
     # An absent fee excluded by name selects the allocation path without altering the inputs.
     store.caliber_confirm(params={"fee_classes": {"物业费": "物业费本体"}, "excluded_fee_items": ["无对应费用"]})
     assert read() == direct
+
+
+def test_new_billing_evidence_requires_a_fresh_quality_run(setup, tmp_path):
+    from foundry import governance
+
+    task, _, add = setup
+    billing_quality.quality(task, {})
+
+    def check():
+        rows = governance.report(task)["groups"]
+        return next(g for g in rows if g["rule"] == "到期日缺失")
+
+    assert check()["count"] == 1
+    rows = (tmp_path / "receivable.csv").read_text(encoding="utf-8-sig").splitlines()
+    add("receivable", rows)
+    assert check()["status"] == "需重查"
+    billing_quality.quality(task, {})
+    assert check()["count"] == 1

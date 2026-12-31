@@ -493,7 +493,10 @@ def quality(task, spec):
                 }
             )
         version = uuid.uuid4().hex
-        issues.record_issues(task, "W23", version, records)
+        issues.record_issues(task, "W23", version, records, coverage={
+            "ledger": reconciliation is not None, "previous": previous is not None,
+            "facts": params["_facts_version"], "as_of": params["as_of"],
+        })
         return dict(
             id=version,
             _facts_version=params["_facts_version"],

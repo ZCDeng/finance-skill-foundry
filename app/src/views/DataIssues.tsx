@@ -3,17 +3,20 @@ import { NativeSelect } from '@/components/ui/native-select.js';
 import { Button as BoardButton } from '@/components/boardui/base/buttons/button.js';
 import { Button } from '@/components/ui/button.js';
 import { CollectionBudgetMapping, type CollectionBudget } from './CollectionBudgetMapping.js';
-import { useEffect, useMemo, useState } from 'react';
+import { RiListCheck2 } from '@remixicon/react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { DisclosureSummary } from '../components/Disclosure.js';
 import { useRead } from '../web/api.js';
 import { menuPath, parsePath } from '../web/menu.js';
+import { request, type Group } from './dataIssueApi.js';
+import { IssueGovernance } from './IssueGovernance.js';
 
 type Issue = {
   id: string; table: string; rule: string; level: string; change: string; count: number;
   rows: (string | number)[]; impact: string; message: string; amount: string | null; unit: string;
   department?: string; draft?: string; reason?: string; link?: string;
   previous_period?: string; previous_count?: number; previous_amount?: string; previous_unit?: string;
-  previous_department?: string;
+  previous_department?: string; version: string; revision: string | number;
 };
 type Field = { name: string; description: string; example: string | number; requirement: string; impact: string };
 type Template = { code: string; name: string; purpose: string; version: string; sheets: { name: string; fields: Field[] }[] };
@@ -24,7 +27,7 @@ type Import = { issues: Issue[]; sheets?: { name: string; row_count: number; exc
 type Filters = Pick<Issue, 'table'|'level'|'change'> & {department:string};
 const labels = { table: '来源表', level: '级别', department: '负责部门', change: '版本对比' };
 const empty = { table: '', level: '', department: '', change: '' };
-const changes = ['新出现', '仍存在', '已消失'];
+const changes = ['新出现', '仍存在', '需重查', '已消失'];
 const focusRules = new Set(['无效日期', '本年收缴率不符', '本年收缴率无法核对', '年化合同额不符', '账单无对应房产', '超期预收']);
 function place(issue: Issue, line: string | number) {
   return issue.rule === '无效日期' ? line : String(line).match(/(\d+)\s*行?$/)?.[1] ?? line;
@@ -32,15 +35,6 @@ function place(issue: Issue, line: string | number) {
 const levels = ['不能计算', '影响结果', '提醒'];
 const types = { '': '合同、调整、预算或催收成本（Excel）', receivable: '应收明细（CSV）', receipt: '实收明细（CSV）', property: '房产主数据（CSV）' };
 const displayMoney = new Intl.NumberFormat('zh-CN', {maximumFractionDigits: 2, minimumFractionDigits: 2});
-
-async function request<T>(url:string, options:RequestInit = {}):Promise<T> {
-  const res = await fetch(url, {credentials:'same-origin', ...options});
-  if (!res.ok) {
-    const error = await res.json().catch(() => null);
-    throw new Error(typeof error?.detail === 'string' ? error.detail : '请求失败，请稍后重试');
-  }
-  return res.json() as Promise<T>;
-}
 
 export function BlankTemplates() {
   const base = '/api/import-templates';
@@ -77,26 +71,34 @@ function Templates({items, base, blankOnly}: {items:Template[]; base:string; bla
 }
 
 export default function DataIssues({taskId}: {taskId:string}) {
+  return <IssueWorkspace key={taskId} taskId={taskId}/>;
+}
+
+type View = 'issues' | 'tracking' | 'prepare';
+function IssueWorkspace({taskId}: {taskId:string}) {
   const base = '/api/tasks/' + encodeURIComponent(taskId);
   const templates = base + '/import-templates';
   const issues = base + '/data-issues';
   const [session, setSession] = useState<Session>();
   const [report, setReport] = useState<Report>();
   const [items, setItems] = useState<Template[]>([]);
-  const [prepare, setPrepare] = useState(() => location.pathname.endsWith('/prepare'));
+  const [view, setView] = useState<View>(() => location.pathname.endsWith('/prepare') ? 'prepare' : 'issues');
+  const [target, setTarget] = useState<{rule:string; table:string; ids:Set<string>}>();
+  const detailSection = useRef<HTMLElement>(null);
   const [kind, setKind] = useState('');
   const [filename, setFilename] = useState('');
   const [error, setError] = useState('');
   const [pending, setPending] = useState(false);
   const [notice, setNotice] = useState('');
   const [filters, setFilters] = useState<Filters>(empty);
-  const [comparison, setComparison] = useState({taskId, period: ''});
-  const comparePeriod = comparison.taskId === taskId ? comparison.period : '';
+  const [comparison, setComparison] = useState('');
+  const comparePeriod = target ? '' : comparison;
   const [selected, setSelected] = useState('');
   const [limit, setLimit] = useState(40);
   const [revision, setRevision] = useState(0);
   const manager = session?.user.role === 'manager';
   const canEdit = manager || session?.user.role === 'analyst';
+  const tracking = canEdit && view === 'tracking';
   useEffect(() => {
     const controller = new AbortController();
     const {signal} = controller;
@@ -116,6 +118,13 @@ export default function DataIssues({taskId}: {taskId:string}) {
     return () => controller.abort();
   }, [templates, issues, revision, comparePeriod]);
 
+  useEffect(() => {
+    if (target && report) {
+      detailSection.current?.focus({preventScroll:true});
+      detailSection.current?.scrollIntoView({block:'start'});
+    }
+  }, [target, report]);
+
   async function post<T>(url: string, body: FormData | object, done: (value:T) => string) {
     if (!session || pending) return;
     setPending(true);
@@ -134,14 +143,14 @@ export default function DataIssues({taskId}: {taskId:string}) {
     }
   }
 
-  const rows = useMemo(() => (report?.issues ?? []).filter(row =>
+  const rows = useMemo(() => (report?.issues ?? []).filter(row => target ? target.ids.has(row.id) :
     (Object.keys(filters) as (keyof Filters)[]).every(k => !filters[k] || row[k] === filters[k]))
     .sort((a,b) => levels.indexOf(a.level) - levels.indexOf(b.level) || changes.indexOf(a.change) - changes.indexOf(b.change)),
-  [report, filters]);
+  [report, filters, target]);
   const detail = rows.find(r => r.id === selected);
   const focus = new Map<string, {count:number; first:string}>();
   for (const row of rows) {
-    if (!focusRules.has(row.rule) || row.change === '已消失' || row.reason) continue;
+    if (!focusRules.has(row.rule) || ['已消失','需重查'].includes(row.change) || row.reason) continue;
     const group = focus.get(row.rule);
     if (group) group.count += row.count;
     else focus.set(row.rule, {count:row.count, first:row.id});
@@ -151,7 +160,14 @@ export default function DataIssues({taskId}: {taskId:string}) {
   const url = parsePath(new URL(location.href));
   const context = {ws: session?.workspaceId ?? '', period: url?.period, version: url?.version, topic: url?.topic};
   const options = (key:keyof Filters) => [...new Set((report?.issues ?? []).map(r => r[key]).filter(Boolean))];
-  const switchView = (next:boolean) => {setPrepare(next); setError(''); setSelected('');};
+  const switchView = (next:View) => {setView(next); setError(''); setNotice(''); setTarget(undefined); setSelected('');};
+  const locate = (group:Group) => {
+    switchView('issues');
+    setTarget({rule:group.rule, table:group.table, ids:new Set(group.issue_ids)});
+    setSelected(group.issue_ids[0]);
+    setLimit(40);
+    setRevision(n => n + 1);
+  };
   return <div className="wa-stack di-page">
     <style>{`
       .di-page{min-width:0}
@@ -169,17 +185,23 @@ export default function DataIssues({taskId}: {taskId:string}) {
       .di-page .di-file:focus-within{outline:2px solid var(--fnd-accent-text)}
       .di-page .di-reason{max-width:100%;flex:1 1 18em}
       .di-page .di-num{text-align:right}
-      .di-page [aria-current="page"]{font-weight:650;text-decoration:underline;text-underline-offset:5px}
+      .di-page .di-tabs{gap:4px}
+      .di-page .di-tabs [aria-current="page"]{font-weight:600}
     `}</style>
-    {canEdit && <nav aria-label="资料与问题" className="wa-actions">
-      <Button variant="link" aria-current={!prepare ? 'page' : undefined} onClick={() => switchView(false)}>数据问题</Button>
-      <Button variant="link" aria-current={prepare ? 'page' : undefined} onClick={() => switchView(true)}>资料准备</Button>
+    {canEdit && <nav aria-label="资料与问题" className="wa-actions di-tabs">
+      {(['issues','tracking','prepare'] as const).map(tab => <BoardButton key={tab} size="small"
+        leadingIcon={tab === 'tracking' ? RiListCheck2 : undefined} disabled={pending}
+        variant={view === tab ? 'primary' : tab === 'tracking' ? 'secondary' : 'ghost'}
+        aria-current={view === tab ? 'page' : undefined} onClick={() => switchView(tab)}>
+        {{issues:'数据问题', tracking:'整改跟踪', prepare:'资料准备'}[tab]}
+      </BoardButton>)}
     </nav>}
     {error && <div role="alert" className="wa-error">{error} <Button variant="link" onClick={() => setRevision(n => n + 1)}>重新读取</Button>
-      {comparePeriod && <Button variant="link" onClick={() => setComparison({taskId, period: ''})}>返回本期</Button>}</div>}
+      {comparePeriod && <Button variant="link" onClick={() => setComparison('')}>返回本期</Button>}</div>}
     {notice && <div role="status">{notice}</div>}
     {!report && !error && <p role="status">正在读取资料…</p>}
-    {report && canEdit && <section className="wa-card">
+    {tracking && session && <IssueGovernance base={issues} csrfToken={session.csrfToken} manager={manager} locate={locate}/>}
+    {report && canEdit && <section className="wa-card" hidden={tracking}>
       <h2>导入并检查</h2>
       <p>收费明细请删除姓名、电话和证件号列。个人信息检查只覆盖表头，请自行核查备注。</p>
       <form className="wa-actions" onSubmit={e => {
@@ -190,8 +212,8 @@ export default function DataIssues({taskId}: {taskId:string}) {
           setFilename('');
           setKind('');
           setFilters(empty);
-          setComparison({taskId, period: ''});
-          switchView(false);
+          setComparison('');
+          switchView('issues');
           return '已导入' + (result.sheets?.map(s => ' ' + s.name + ' ' + s.row_count + ' 行（排除 ' + s.excluded_count + ' 行）').join('、') ?? '收费明细') +
             '，发现 ' + result.issues.length + ' 条问题记录。';
         });
@@ -219,14 +241,19 @@ export default function DataIssues({taskId}: {taskId:string}) {
         {budgets.selection && <a className="wa-link" href={menuPath('fin/variance', context)}>按选定预算分析预实差异</a>}
       </div>}
     </section>}
-    {report && prepare && canEdit ? <Templates items={items} base={templates}/> : report && <section className="wa-card">
+    {report && view === 'prepare' && canEdit ? <Templates items={items} base={templates}/> :
+      report && !tracking && <section className="wa-card" ref={detailSection} tabIndex={-1}>
       <div className="wa-split">
         <h2>数据问题清单</h2>
-        {canEdit && <a className="wa-link" href={issues + '/export?' + new URLSearchParams({...filters, compare_period: comparePeriod})}>导出 Excel</a>}
+        {canEdit && !target && <a className="wa-link" href={issues + '/export?' + new URLSearchParams({...filters, compare_period: comparePeriod})}>导出 Excel</a>}
       </div>
-      <div className="wa-actions">
+      {target && canEdit ? <div className="wa-actions">
+        <strong>{target.table} · {target.rule}（本组 {rows.length} 条）</strong>
+        <BoardButton size="small" variant="secondary" onClick={() => switchView('tracking')}>返回整改跟踪</BoardButton>
+        <Button variant="link" onClick={() => switchView('issues')}>退出本组筛选</Button>
+      </div> : <div className="wa-actions">
         {canEdit && !!report.comparison_periods?.length && <label>对比基准 <NativeSelect value={comparePeriod}
-          onChange={e => {setComparison({taskId, period: e.target.value}); setSelected(''); setLimit(40); setFilters(empty);}}>
+          onChange={e => {setComparison(e.target.value); setSelected(''); setLimit(40); setFilters(empty);}}>
           <option value="">本期上一版</option>
           {report.comparison_periods.map(month => <option key={month} value={month}>{month}</option>)}
         </NativeSelect></label>}
@@ -236,7 +263,7 @@ export default function DataIssues({taskId}: {taskId:string}) {
           {options(key).map(value => <option key={value} value={value}>{value}</option>)}
         </NativeSelect>)}
         <span>共 {rows.length} 条</span>
-      </div>
+      </div>}
       {comparePeriod && <p>按各期最近一次检查对比。本期没有检查的来源不计入已消失。</p>}
       {focus.size > 0 && <div className="wa-notice wa-quality-alert" role="region" aria-label="待核查异常">
         <strong>待核查异常</strong>
@@ -257,10 +284,11 @@ export default function DataIssues({taskId}: {taskId:string}) {
         {detail.draft && <p>说明草稿 · {detail.draft}</p>}
         {detail.link && <a className="wa-link" href={menuPath(detail.link === 'master-map' ? 'ops/projects' : 'close/controls', context)}>
           前往{detail.link === 'master-map' ? '项目对照表' : '勾稽控制'}</a>}
-        {canEdit && detail.change !== '已消失' && <form key={detail.id} className="wa-actions" onSubmit={e => {
+        {canEdit && !['已消失','需重查'].includes(detail.change) && <form key={detail.id} className="wa-actions" onSubmit={e => {
           e.preventDefault();
           const form = new FormData(e.currentTarget);
-          void post(issues + '/' + detail.id, Object.fromEntries(form), () => '已保存处理记录');
+          void post(issues + '/' + detail.id, {...Object.fromEntries(form),
+            expected_version:detail.version, expected_revision:detail.revision}, () => '已保存处理记录');
         }}>
           <NativeSelect name="action" aria-label="处理方式">
             <option value="draft">起草说明</option>
@@ -275,13 +303,13 @@ export default function DataIssues({taskId}: {taskId:string}) {
         <div className="wa-table"><table><thead><tr>{['规则','来源表','级别','处数','金额或差额','位置','影响分析','负责部门','版本对比',...(comparePeriod ? ['对比期处数','对比期金额'] : []),'处理'].map(l => <th key={l}>{l}</th>)}</tr></thead>
           <tbody>{rows.slice(0,limit).map(r => <tr key={r.id}>
             <td><Button variant="link" aria-expanded={r.id === selected} onClick={() => setSelected(selected === r.id ? '' : r.id)}>{r.rule}</Button></td>
-            <td>{r.table}</td><td>{r.level}</td><td className="di-num">{comparePeriod && r.change === '已消失' ? 0 : r.count}</td>
-            <td className="di-num">{r.amount == null || (comparePeriod && r.change === '已消失') ? '—' : displayMoney.format(Number(r.amount)) + ' ' + r.unit}</td>
+            <td>{r.table}</td><td>{r.level}</td><td className="di-num">{r.change === '需重查' ? '—' : r.change === '已消失' ? 0 : r.count}</td>
+            <td className="di-num">{r.amount == null || r.change === '已消失' ? '—' : displayMoney.format(Number(r.amount)) + ' ' + r.unit}</td>
             <td>{r.rows.slice(0,2).map(line => place(r, line)).join('、') || '—'}{r.rows.length > 2 && '…'}</td><td>{r.impact}</td>
             <td>{r.department || '—'}</td><td>{r.change}</td>
             {comparePeriod && <><td className="di-num">{r.previous_count ?? '—'}</td>
               <td className="di-num">{r.previous_amount == null ? '—' : displayMoney.format(Number(r.previous_amount)) + ' ' + r.previous_unit}</td></>}
-            <td>{r.change === '已消失' ? '—' : r.reason ? '已接受' : r.draft ? '已起草' : '待处理'}</td>
+            <td>{['已消失','需重查'].includes(r.change) ? '—' : r.reason ? '已接受' : r.draft ? '已起草' : '待处理'}</td>
           </tr>)}</tbody>
         </table></div>}
       {rows.length > limit && <BoardButton variant="secondary" onClick={() => setLimit(n => n + 80)}>显示更多</BoardButton>}

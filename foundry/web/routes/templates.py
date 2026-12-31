@@ -9,14 +9,15 @@ from typing import Literal
 from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Form, HTTPException, Response, UploadFile
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 
-from foundry import data_issues, data_templates, collection_budget
+from foundry import collection_budget, data_issues, data_templates, governance, governance_review
 from foundry.analysis_data import MAX_SOURCE_BYTES
 from foundry.billing_detail import BillingDetailStore, MAX_FILE_BYTES
 from foundry.errors import FoundryError
 from foundry.import_schema import KIND_LABELS, SHEETS, TEMPLATES, VERSION, fields_for
 from foundry.task import TaskStore
+from foundry.web import audit
 from foundry.web.deps import Principal, principal
 from .tasks import active
 
@@ -164,9 +165,69 @@ def export(
     )
 
 
+@router.get(ISSUES + "/governance")
+def followup(task_id: str, user: Principal = Depends(principal)):
+    return governance.report(active(user, task_id))
+
+
+@router.get(ISSUES + "/governance/export")
+def followup_export(task_id: str, user: Principal = Depends(principal)):
+    report = governance.report(active(user, task_id))
+    payload = governance_review.workbook(report)
+    audit.record(user, "governance.export", task_id, {"groups": len(report["groups"])})
+    return _attachment("数据整改台账.xlsx", payload)
+
+
+class ReviewRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    token: str
+
+
+@router.post(ISSUES + "/governance/reviews")
+def save_review(task_id: str, spec: ReviewRequest, user: Principal = Depends(principal)):
+    task = active(user, task_id, write=True)
+    try:
+        return governance_review.save_review(task, spec.token, user)
+    except data_issues.ReviewConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+
+
+@router.get(ISSUES + "/governance/reviews/{review_id}")
+def read_review(task_id: str, review_id: str, user: Principal = Depends(principal)):
+    content = governance_review.read_review(active(user, task_id), review_id)
+    if content is None:
+        raise HTTPException(404, "未找到该复核快照")
+    return _attachment("数据复核快照-" + review_id[:8] + ".xlsx", content)
+
+
+class Remediation(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    action: Literal["assign", "submit", "return", "close"]
+    token: str
+    note: str
+    owner: str | None = None
+    department: str | None = None
+    due: str | None = None
+
+
+@router.post(ISSUES + "/governance/{group_id}")
+def advance(task_id: str, group_id: str, spec: Remediation, user: Principal = Depends(principal)):
+    task = active(user, task_id, write=True)
+    try:
+        event = governance.transition(task, group_id, spec.model_dump(), user)
+    except data_issues.ReviewConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    audit.record(user, "governance." + spec.action, task_id,
+                 {"group": group_id, "version": event["version"], "count": event["count"],
+                  "event": data_issues._id(event)})
+    return {"ok": True}
+
+
 class Decision(BaseModel):
     action: Literal["accept", "department", "draft"]
     value: str
+    expected_version: str | None = None
+    expected_revision: str | None = None
 
 
 @router.post(ISSUES + "/{issue_id}")
@@ -174,7 +235,13 @@ def decision(task_id: str, issue_id: str, spec: Decision, user: Principal = Depe
     task = active(user, task_id, write=True)
     if spec.action != "draft":
         user.require("manager")
-    return data_issues.decide(task, issue_id, spec.action, spec.value, actor=user.actor, user_id=user.id)
+    try:
+        result = data_issues.decide(task, issue_id, spec.action, spec.value, actor=user.actor, user_id=user.id,
+                                    expected_version=spec.expected_version, expected_revision=spec.expected_revision, from_web=True)
+    except data_issues.ReviewConflict as exc:
+        raise HTTPException(409, str(exc)) from exc
+    audit.record(user, "issue." + spec.action, task_id, {"issue": issue_id, "version": result["version"]})
+    return result
 
 
 class Budget(BaseModel):

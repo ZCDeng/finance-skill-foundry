@@ -41,10 +41,14 @@ def inspect_sheet(sheet):
     columns = None
     rates = {}
     count, cells, examples = 0, [], []
+    dated = 0
     for i, row in enumerate(sheet.iter_rows(values_only=True), 1):
         for j, value in enumerate(row, 1):
-            if not isinstance(value, str):
+            if isinstance(value, date):
+                dated += 1
+            if not isinstance(value, str) or not _DATE.search(value):
                 continue
+            dated += 1
             bad = invalid_date(value)
             if bad:
                 count += 1
@@ -64,7 +68,7 @@ def inspect_sheet(sheet):
                 # Ambiguity must survive even if only one of two entries is numeric.
                 rates[name] = None if name in rates else {
                     "value": _rate(row[col]), "source": f"{sheet.title}!{get_column_letter(col + 1)}{i}"}
-    return {"sheet": sheet.title, "count": count, "cells": cells, "dates": examples, "rates": rates}
+    return {"sheet": sheet.title, "dated_cells": dated, "count": count, "cells": cells, "dates": examples, "rates": rates}
 
 
 def date_notice(check):
