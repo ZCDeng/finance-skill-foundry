@@ -275,6 +275,52 @@ def test_dropping_a_sheet_or_its_dates_does_not_clear_the_review(office, tmp_pat
         assert post(m,task,row,"close").status_code == 409
 
 
+@pytest.mark.parametrize("legacy", [False, True])
+def test_date_review_keeps_assignment_baseline_after_multiple_reimports(office, tmp_path, legacy, monkeypatch):
+    from foundry.period_result import PeriodResultStore
+    from test_period_results import META
+    from test_period_quality import pack
+
+    task, clients = office
+    manager = clients["manager"]
+    periods = PeriodResultStore(task.store.var_root)
+    periods.import_result([pack(tmp_path)], **META)
+    assert post(manager, task, group(task, manager, "无效日期"), "assign").is_success
+    assert post(clients["analyst"], task, group(task, manager, "无效日期"), "submit").is_success
+
+    if legacy:
+        read_cases = data_issues.remediation_cases
+
+        def without_baseline(task):
+            cases = read_cases(task)
+            for case in cases.values():
+                case["events"][0].pop("dated_cells", None)
+            return cases
+
+        monkeypatch.setattr(data_issues, "remediation_cases", without_baseline)
+
+    path = pack(tmp_path, corrected=True)
+    book = load_workbook(path)
+    for cell in ("B2", "B4", "D60"):
+        book.active[cell].value = None
+    assert book.active["B3"].value == "2024-02-29"
+    book.save(path)
+    for attempt in range(2):
+        periods.import_result([path], **META)
+        row = group(task, manager, "无效日期")
+        assert row["status"] == "需重查" and not row["can_close"]
+        assert ("缺少分派时的日期检查基准" if legacy and attempt else "日期单元格减少") in row["blocker"]
+        assert post(manager, task, row, "close").status_code == 409
+
+    periods.import_result([pack(tmp_path, corrected=True)], **META)
+    restored = group(task, manager, "无效日期")
+    if legacy:
+        assert restored["status"] == "需重查" and not restored["can_close"]
+        return
+    assert restored["count"] == 0 and restored["can_close"]
+    assert post(manager, task, restored, "close").is_success
+
+
 def test_signed_workbook_integrity_and_archived_tasks(office):
     task, clients = office
     m = clients["manager"]

@@ -77,13 +77,18 @@ def _continuity(task, versions, key, rule, assignment):
     """A different clean contract cannot serve as evidence for the contract assigned."""
     latest = versions[-1]
     start = next((r for r in versions if r["version"] == assignment["version"]), None)
-    if not start:
-        return ""
-    if start.get("dated_cells") and (latest.get("dated_cells") or 0) < start["dated_cells"]:
-        return "可核对的日期单元格减少，请核实缺失的日期。"
     table = latest["source"]
+    if table.startswith("套表日期:"):
+        baseline = assignment.get("dated_cells") or (start or {}).get("dated_cells")
+        if not baseline:
+            return "缺少分派时的日期检查基准，无法核实日期是否完整。"
+        if (latest.get("dated_cells") or 0) < baseline:
+            return "可核对的日期单元格减少，请核实缺失的日期。"
+        return ""
     if rule not in DEPENDENCIES or not latest.get("dataset_id") or table not in KEYS:
         return ""
+    if not start:
+        return "缺少分派时的业务记录，无法复核。"
     locations = {line for item in start["groups"].get(key, []) for line in item["rows"]}
     old = issues._detail(task, table, start["version"])
     new = issues._detail(task, table, latest["version"])
@@ -241,6 +246,10 @@ def transition(task, group_id, spec, user):
             raise issues.ReviewConflict(current["blocker"] or "请先提交复核")
         event = {k: current[k] for k in ("owner", "department", "due", "version", "count")}
         event.update(action=action, note=note, actor=user.id, at=now_iso())
+        source = definitions[group_id]["source"]
+        if action == "assign" and source.startswith("套表日期:"):
+            # The live calendar comparison only retains the two most recent imports.
+            event["dated_cells"] = history[source][-1].get("dated_cells")
         events.append(event)
         write_json_atomic(issues._root(task) / "remediation.json", cases)
         return event
