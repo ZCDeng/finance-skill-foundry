@@ -92,12 +92,22 @@
 .wa-quality-alert{margin-block:12px;border-inline-start:3px solid var(--fnd-warning);background:color-mix(in srgb,var(--fnd-warning) 7%,var(--fnd-surface));color:var(--fnd-warning)}
 .wa-quality-alert [data-variant=link][aria-pressed=true]{font-weight:600;text-decoration:underline}
 .wa-assistant,.wa-source{border-left:1px solid var(--fnd-line);background:var(--fnd-surface);width:clamp(360px,31vw,580px);min-width:0}
-.wa-assistant>p{padding:16px}
-.wa-assistant-heading{display:flex;align-items:center;gap:8px;min-height:52px;padding:8px 12px 8px 16px}
-.wa-assistant-heading>svg{flex:none;color:var(--fnd-accent-text)}
-.wa-assistant-heading h2{font-weight:600;font-size:var(--fnd-size-body);white-space:nowrap}
-.wa-assistant-heading span{min-width:0;flex:1;color:var(--fnd-muted);font-size:var(--fnd-size-small);white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
-.wa-assistant>.fa-chat{flex:1}
+.wa-assistant{width:clamp(396px,32vw,540px);position:relative}
+.wa-columns:has(>.wa-assistant[data-expanded=true])>.wa-page{display:none}
+.wa-columns .wa-assistant[data-expanded=true]{position:relative;inset:auto;width:100%;border:0;box-shadow:none;z-index:auto}
+.wa-assistant-heading{display:flex;align-items:center;gap:6px;min-height:56px;padding:8px 12px 8px 20px}
+.wa-assistant-heading h2{font-size:var(--fnd-size-h3);font-weight:600;white-space:nowrap}
+.wa-assistant-emblem{display:grid;place-items:center;color:var(--fnd-accent-text);margin-right:2px}
+.wa-assistant-context{min-width:0;flex:1;color:var(--fnd-muted);font-size:var(--fnd-size-small);white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.wa-assistant-context::before{content:"/";opacity:.5;margin-inline:4px 10px}
+.wa-assistant-heading button{color:var(--fnd-muted)}
+.wa-assistant-heading button:hover{color:var(--fnd-ink)}
+.wa-assistant>.fa-chat,.wa-assistant>.fa-thread-layout{flex:1}
+.wa-assistant-load{margin:auto}
+.wa-assistant .fa-chat-input textarea:focus-visible{outline:none}
+.wa-assistant .fa-welcome-core h3{font-size:var(--fnd-size-title)}
+.wa-assistant[data-expanded=true] .fa-welcome-core h3{font-size:var(--fnd-size-h2)}
+.wa-assistant .fa-chat-input textarea::placeholder{opacity:1}
 .wa-context>.fnd-native-select{max-width:226px;min-width:0}
 .wa-context>.fnd-native-select select{width:100%}
 .wa-bottom>.fnd-native-select{width:100%}

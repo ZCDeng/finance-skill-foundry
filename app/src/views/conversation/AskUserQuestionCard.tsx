@@ -23,7 +23,10 @@ export function AskUserQuestionCard({calls, busy, onSubmit}: {
     return (questions.length ? questions : [call]).map(question);
   });
   const choose = (key: string, values: string[]) => setSelected(current => ({...current, [key]: values}));
-  const complete = groups.every((group, i) => group.every((_, j) => selected[i + ':' + j]?.[0]?.trim()));
+  const total = groups.reduce((count, rows) => count + rows.length, 0);
+  const answered = groups.reduce((count, rows, i) =>
+    count + rows.filter((_, j) => selected[i + ':' + j]?.[0]?.trim()).length, 0);
+  const complete = total > 0 && answered === total;
   function submit() {
     // The server expects one result per external call, even for a nested questionnaire.
     onSubmit(groups.map((group, i) => {
@@ -35,6 +38,7 @@ export function AskUserQuestionCard({calls, busy, onSubmit}: {
     }));
   }
   return <section aria-label="待回答的问题" className="fa-chat-card fa-chat-questions">
+    <div className="fa-questions-title"><strong>需要你确认</strong><small>已回答 {answered} / {total}</small></div>
     {groups.map((group, i) => group.map(({label, options, multiple}, j) => {
       const key = i + ':' + j;
       const values = selected[key] ?? [];

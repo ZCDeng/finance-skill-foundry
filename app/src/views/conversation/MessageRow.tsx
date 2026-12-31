@@ -1,5 +1,5 @@
 import { useContext, useEffect, useState } from 'react';
-import { RiFileExcel2Line } from '@remixicon/react';
+import { RiFileExcel2Line, RiSparkling2Fill, RiStopCircleLine, RiErrorWarningLine } from '@remixicon/react';
 import { MessageActions } from '../../components/affectui/message-actions-clean.js';
 import { ThinkingLoader } from '../../components/affectui/thinking-loader-clean.js';
 import { Button } from '../../components/ui/button.js';
@@ -97,8 +97,13 @@ function FinanceStageRow({proof, taskId, sessionId, onSource}: SourceProps & {se
 export function MessageRow({turn, running, sessionId, waiting, ...source}: MessageProps) {
   const processing = running && !turn.error && !turn.stopped && !turn.delivery && !waiting;
   return <div className="fa-chat-turn">
-    {turn.author && <small className="fnd-muted">{turn.author}</small>}
+    {turn.author && <small className="fa-chat-author">{turn.author}</small>}
     {turn.user && <div className="fa-chat-text fa-chat-user">{turn.user}</div>}
+    {(turn.tools.length > 0 || turn.delivery || turn.text || turn.children.size > 0 || turn.error || turn.stopped || processing || waiting) &&
+      <div className="fa-chat-agent">
+        <RiSparkling2Fill size={16} aria-hidden/>财务助手
+        {processing && <ThinkingLoader label={turn.thinking ? '正在思考' : '正在处理'}/>}
+      </div>}
     {turn.tools.length > 0 && <ToolStepGroup tools={turn.tools} running={processing} stopped={turn.stopped}/>}
     {turn.tools.map(tool => tool.result && succeeded(tool) && <FoundryRow key={tool.index} data={tool.result} {...source}/>)}
     {turn.children.size > 0 && <SubagentTabs trails={turn.children} render={(id, events) => {
@@ -112,8 +117,7 @@ export function MessageRow({turn, running, sessionId, waiting, ...source}: Messa
       : turn.text && <div className="fa-chat-text fa-affect-answer">{turn.text}</div>}
     {!waiting && turn.questions.length > 0 && <small>{turn.questions.flatMap(call =>
       Array.isArray(call.questions) ? records(call.questions) : [call]).map(q => string(q.question)).join(' · ')}</small>}
-    {turn.stopped && <small>已停止</small>}
-    {turn.error && <p role="alert">{turn.error}</p>}
-    {processing && <ThinkingLoader label={turn.thinking ? '正在思考' : '正在处理'}/>}
+    {turn.stopped && <small className="fa-chat-stop"><RiStopCircleLine size={15} aria-hidden/>已停止</small>}
+    {turn.error && <p className="fa-chat-turn-error" role="alert"><RiErrorWarningLine size={16} aria-hidden/>{turn.error}</p>}
   </div>;
 }

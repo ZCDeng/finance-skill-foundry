@@ -23,14 +23,17 @@ function StatusIcon({status}: {status: ToolCallStatus}) {
 
 export function ToolCallGroup({calls}: {calls: ToolCall[]}) {
   const status = priority.find(state => calls.some(call => call.status === state)) ?? 'success';
+  const done = calls.filter(call => call.status === 'success').length;
   const title = <span className="fa-affect-heading" aria-live="polite" aria-atomic="true">
-    <span className="fa-affect-stack" aria-hidden="true">
-      {calls.slice(-3).map(call => <span key={call.index}><StatusIcon status={call.status}/></span>)}
+    <StatusIcon status={status}/>
+    <span>{calls.length} 项工具 · {states[status].label}</span>
+    <span className="fa-affect-progress" aria-hidden="true" data-status={status}>
+      <span><span style={{width: (done / calls.length * 100) + '%'}}/></span>
+      {done}/{calls.length}
     </span>
-    <span data-status={status}>{calls.length} 项工具 · {states[status].label}</span>
   </span>;
 
-  return <Accordion className="fa-affect-tools [&_button]:gap-1 [&_button]:px-1.5 [&_button]:py-1">
+  return <Accordion className="fa-affect-tools [&_button]:gap-2 [&_button]:px-3 [&_button]:py-2">
     <AccordionItem id="steps" title={title}>
       <ol>{calls.map(call => <li key={call.index}>
         <span>{call.name}</span>

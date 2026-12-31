@@ -1,4 +1,4 @@
-import { RiCloseLine, RiSparkling2Line } from '@remixicon/react';
+import { RiCloseLine, RiExpandDiagonalLine, RiCollapseDiagonalLine, RiSparkling2Fill } from '@remixicon/react';
 import { Button as BoardButton } from '@/components/boardui/base/buttons/button.js';
 import { Button } from '@/components/ui/button.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -7,6 +7,8 @@ import { watchTask } from './taskEvents.js';
 import { webSession } from '../lib/webBridge.js';
 import { OpenWorkbookSource, PreviewBar } from '../views/Preview.js';
 import { WorkbookPreviewPane } from '../views/WorkbookPreviewPane.js';
+import { AssistantWelcome } from '../components/affectui/layer-stack.js';
+import { ThinkingLoader } from '../components/affectui/thinking-loader-clean.js';
 import { ConversationPane } from '../views/conversation/ConversationPane.js';
 import { ASK_EVENT } from '../views/guide/ask.js';
 import { GUIDE_EVENT } from '../views/guide/GuideHub.js';
@@ -119,12 +121,26 @@ function Connected({api,session}: {api: Bridge; session: Session}) {
   const [problem,setProblem] = useState('');
   const [assistant,setAssistant] = useState(false);
   const [chat,setChat] = useState<{task:string; sessionId:string}>();
+  const activeThread = useRef<string | undefined>(undefined);
+  const rememberThread = useCallback((id:string) => { activeThread.current = id; }, []);
+  const [expanded,setExpanded] = useState(false);
+  const wide = expanded && !mobile;
+  useEffect(() => setExpanded(false), [scope, route?.page.id, mobile]);
+  function closeAssistant() {
+    if (chat && activeThread.current && chat.sessionId !== activeThread.current) {
+      setChat({...chat, sessionId:activeThread.current});
+    }
+    setExpanded(false);
+    setAssistant(false);
+    document.getElementById('assistant-trigger')?.focus();
+  }
   const [chatError, setChatError] = useState('');
   const [connecting,setConnecting] = useState(false);
   const ticket = useRef(0);
   const sourceTicket = useRef(0);
   useEffect(() => {
     ticket.current++; sourceTicket.current++;
+    activeThread.current = undefined;
     showSnapshot(undefined);
     setChat(undefined); setAssistant(false); setConnecting(false); setProblem(''); setChatError(''); showPreview(undefined);
   },[scope]);
@@ -153,18 +169,19 @@ function Connected({api,session}: {api: Bridge; session: Session}) {
     setAssistant(true);
     if (!scope || !taskId || (readOnly && !viewerQuery)) return;
     if (options?.targetTaskId && options.targetTaskId !== taskId) return;
-    if (!question && !draftId && chat?.task === taskId) return;
+    if (!question && !draftId && chat?.task === taskId && !chatError) return;
     const seq = ++ticket.current;
     setConnecting(true); setChatError('');
     try {
       const result = !question && !draftId && api.agentResume ? unwrap(await api.agentResume(taskId))
         : unwrap(await api.harnessOpen!('analysis',taskId,{verbatim:question,draftId,submit:options?.submit,requestId:options?.requestId}));
       if (seq !== ticket.current) return;
+      activeThread.current = result.sessionId;
       setChat({task:taskId,sessionId:result.sessionId});
       if (options?.submit && !result.submitted) throw new Error(result.blockedReason || '尚未发送，请检查对话设置。');
     } catch (error) { if (seq === ticket.current) setChatError(message(error)); }
     finally { if (seq === ticket.current) setConnecting(false); }
-  },[api,scope,taskId,readOnly,viewerQuery,chat]);
+  },[api,scope,taskId,readOnly,viewerQuery,chat,chatError]);
   useEffect(() => {
     const assistant = (e:Event) => void ask(String((e as CustomEvent).detail || ''));
     const guide = () => navigate(menuPath('guide',{ws,period:period?.period,version: period && String(period.version)}));
@@ -211,28 +228,45 @@ function Connected({api,session}: {api: Bridge; session: Session}) {
   const loadingHome = page.id==='home' && task && (!state || board===undefined || !basis.data);
   const error = problem || index.error || list.error || monthlyView.error || topicState.error || topicBoard.error || publications.error;
   return <OpenWorkbookSource.Provider value={showPreview}>
-    <Navigation w={w} stale={stale} assistant={assistant} onAssistant={() => assistant ? setAssistant(false) : void ask()}>
+    <Navigation w={w} stale={stale} assistant={assistant} onAssistant={() => assistant ? closeAssistant() : void ask()}>
       <main className="wa-main" key={page.id + ':' + scope + ':' + period?.id}>
         {error && <div className="wa-error" role="alert">{error} <Button variant="link" onClick={() => {setProblem('');refresh();}}>重试</Button></div>}
         {index.data && list.data ? (!certified && route.period && !period ? <p>找不到指定的期间或版本，请在上方重新选择。</p> :
           topic && !task ? <p>找不到此专题，请返回专题列表。</p> :
           loadingHome && !error && !basis.error ? <p role="status">正在读取本期进度和已认可的数字…</p> : <PageContent w={w} />) : !error ? <p role="status">正在读取期间…</p> : null}
       </main>
-      {assistant && <aside id="assistant-panel" className="wa-assistant" aria-label="助手面板">
+      {assistant && <aside id="assistant-panel" className="wa-assistant" aria-label="助手面板" data-expanded={wide}
+        onKeyDown={e => {
+          if (wide && e.key === 'Escape' && !e.defaultPrevented && !e.nativeEvent.isComposing &&
+              e.currentTarget.contains(e.target as Node) && !(e.target instanceof HTMLSelectElement)) setExpanded(false);
+        }}>
         <header className="wa-assistant-heading">
-          <RiSparkling2Line size={19} aria-hidden/>
+          <span className="wa-assistant-emblem"><RiSparkling2Fill size={17} aria-hidden/></span>
           <h2>财务助手</h2>
-          <span title={task?.title}>{task?.title ?? '未选择资料'}</span>
-          <BoardButton iconOnly size="small" variant="ghost" leadingIcon={RiCloseLine} aria-label="关闭助手"
-            onClick={()=>{setAssistant(false);document.getElementById('assistant-trigger')?.focus();}}/>
+          <span className="wa-assistant-context" title={task?.title}>{task?.title ?? '未选择资料'}</span>
+          {!mobile && <Button size="icon" variant="ghost" aria-label={wide ? '收起专注视图' : '展开专注视图'} aria-pressed={wide}
+            title={wide ? '收起专注视图（Esc）' : '展开专注视图'} onClick={()=>setExpanded(!wide)}>
+            {wide ? <RiCollapseDiagonalLine size={17}/> : <RiExpandDiagonalLine size={17}/>}
+          </Button>}
+          <Button size="icon" variant="ghost" aria-label="关闭助手" title="关闭助手" onClick={closeAssistant}><RiCloseLine size={19}/></Button>
         </header>
-        {readOnly && !viewerQuery ? <p>当前为只读模式。</p> : blocked ? <p>财务基数确认后可在这里分析经营情况。</p> : !task ? <p>请先导入月结结果，或打开一个专题。</p>
-          : connecting ? <p role="status">正在连接…</p> : chat?.task === task.id && <ConversationPane viewer={viewerQuery} key={chat.sessionId} taskId={task.id} sessionId={chat.sessionId}
+        {readOnly && !viewerQuery ? <AssistantWelcome title="当前为只读模式" description={mobile
+          ? '请在电脑端打开助手，手机上可继续查看已发布的汇报。' : stale
+            ? '当前为历史版本，请切换到最新版本后使用助手。' : '此工作空间或任务仅允许查看。'}/>
+          : blocked ? <AssistantWelcome title="等待确认财务基数" description="财务基数确认后可在这里分析经营情况。"/>
+          : !task ? <AssistantWelcome title="先选择分析资料" description="请先导入月结结果，或打开一个专题。">
+            {!viewerQuery && <div className="wa-actions">
+              <BoardButton size="small" onClick={()=>{closeAssistant();go('data');}}>导入月结结果</BoardButton>
+              <BoardButton size="small" variant="secondary" onClick={()=>{closeAssistant();go('topics');}}>打开专题列表</BoardButton>
+            </div>}
+          </AssistantWelcome>
+          : connecting ? <div className="wa-assistant-load"><ThinkingLoader label="正在连接"/></div>
+          : chat?.task === task.id && <ConversationPane expanded={wide} onThreadChange={rememberThread} viewer={viewerQuery} key={chat.sessionId} taskId={task.id} sessionId={chat.sessionId}
             onSettings={() => go('me')} onPreview={showPreview} onSource={locator => {
               if (typeof locator.fact_id === 'string') void openSource({fact_id:locator.fact_id});
               else if (typeof locator.run_id === 'string' && typeof locator.row === 'number') void openSource({run_id:locator.run_id,row:locator.row,column: typeof locator.column === 'string' ? locator.column : undefined});
             }} />}
-        {chatError && <div role="alert">{chatError}<Button variant="link" onClick={() => void ask()}>重新连接</Button></div>}
+        {chatError && <div className="fa-chat-error" role="alert">{chatError}<Button variant="link" onClick={() => void ask()}>重新连接</Button></div>}
       </aside>}
       {snapshot && !preview && <aside className="wa-source wa-card" aria-label="数字来源">
         <div className="wa-split"><h2>{snapshot.data.name} · 第 {snapshot.row} 行</h2>

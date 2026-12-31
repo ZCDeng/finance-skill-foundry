@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { RiCheckLine, RiErrorWarningLine, RiFileCopyLine, RiLoader4Line } from '@remixicon/react';
-import { Button } from '../boardui/base/buttons/button.js';
+import { RiShieldCheckLine, RiCheckLine, RiErrorWarningLine, RiFileCopyLine, RiLoader4Line } from '@remixicon/react';
+import { Button } from '../ui/button.js';
 import './affectui.css';
 
 const copyStates = {
@@ -11,6 +11,7 @@ const copyStates = {
 };
 
 export function MessageActions({verifiedText}: {verifiedText: string}) {
+  const [details, showDetails] = useState(false);
   const [state, setState] = useState<keyof typeof copyStates>('idle');
   useEffect(() => {
     if (state !== 'copied' && state !== 'failed') return;
@@ -29,10 +30,14 @@ export function MessageActions({verifiedText}: {verifiedText: string}) {
     }
   }
 
+  const Icon = copyStates[state].icon;
   return <div className="fa-affect-actions" data-copy={state}>
-    <Button type="button" variant="ghost" size="small" iconOnly leadingIcon={copyStates[state].icon}
-      aria-label="复制最终答复" title="复制最终答复" aria-disabled={state === 'copying'}
-      aria-busy={state === 'copying'} onClick={copy}/>
+    <Button variant="ghost" size="sm" aria-expanded={details} onClick={() => showDetails(!details)}>
+      <RiShieldCheckLine size={15} aria-hidden/>原文已核验
+    </Button>
+    <Button type="button" variant="ghost" size="icon" aria-label="复制最终答复" title="复制最终答复"
+      aria-disabled={state === 'copying'} aria-busy={state === 'copying'} onClick={copy}><Icon size={16} aria-hidden/></Button>
     <span role="status">{copyStates[state].message}</span>
+    {details && <p>答复与本次对话保存的原文一致。财务数字和口径仍需查看来源与经理的复核记录。</p>}
   </div>;
 }

@@ -471,3 +471,51 @@ it('queues another member’s question without sending it as steering or allowin
   fireEvent.click(button('补充'));
   expect(api.agentControl).toHaveBeenCalledWith('session','steer','限定当月');
 });
+
+it('limits viewer starters to published queries and does not attach a draft reference', async () => {
+  const api = connect({seat:'viewer', draftReference:{draftId:'d1',revision:1}});
+  render(<ConversationPane {...props} viewer expanded/>);
+  const field = await input();
+  fireEvent.click(button('已认可的看板'));
+  expect(field.value).toBe('看板');
+  expect(api.agentSend).not.toHaveBeenCalled();
+  expect(api.providersList).not.toHaveBeenCalled();
+  for (const name of ['新建对话','添加附件','引用文稿修订','模型设置','快捷指令','移除修订引用']) {
+    expect(screen.queryByRole('button',{name})).toBeNull();
+  }
+  fireEvent.click(button('已发布的文稿'));
+  expect(field.value).toBe('文稿');
+  fireEvent.click(button('发送'));
+  await waitFor(()=>expect(api.agentSend).toHaveBeenCalledWith('session',{text:'文稿'}));
+});
+
+it('does not remount the active turn when the conversation list opens', async () => {
+  const api = connect({draft:'保留范围'});
+  const threads = [
+    {taskId:'task',sessionId:'session',title:'应收分析',shared:false},
+    {taskId:'other',sessionId:'another',title:'其他任务内容',shared:true},
+  ];
+  Object.assign(api, {agentThreads:async()=>ok(threads), agentThreadCreate:vi.fn()});
+  const {rerender}=render(<ConversationPane {...props}/>);
+  const field = await input();
+  rerender(<ConversationPane {...props} expanded/>);
+  const list = await screen.findByRole('navigation',{name:'当前任务的对话'});
+  expect(list.textContent).not.toContain('其他任务内容');
+  expect(within(list).getByRole('button',{name:/应收分析/}).getAttribute('aria-current')).toBe('true');
+  expect(await input()).toBe(field);
+  expect(field.value).toBe('保留范围');
+  expect(api.agentHistory).toHaveBeenCalledTimes(1);
+});
+
+it('allows drafting while the model catalogue is empty and avoids a failed send', async () => {
+  const api = connect();
+  Object.assign(api, {providersList:async () => ok({providers:[]})});
+  render(<ConversationPane {...props}/>);
+  const field = await input();
+  await screen.findByText(/暂无可用模型/);
+  change(field,'请检查本期预算');
+  fireEvent.keyDown(field, {key:'Enter'});
+  expect((button('发送') as HTMLButtonElement).disabled).toBe(true);
+  expect(api.agentSend).not.toHaveBeenCalled();
+  expect(field.value).toBe('请检查本期预算');
+});
