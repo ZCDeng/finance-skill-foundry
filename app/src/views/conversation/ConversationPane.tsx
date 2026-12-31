@@ -1,11 +1,12 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { RiSettings3Line } from '@remixicon/react';
+import { RiAddLine, RiSettings3Line, RiShareForwardLine } from '@remixicon/react';
 import type { AgentEvent, ChatRequest } from '../../types/agent.js';
 import type { Catalogue } from '../../types/credentials.js';
 import { bridge, isWebBridge, type Answer, type ConversationThread, type PreviewSpec } from '../../bridge.js';
 import { request as webRequest, useAction } from '../../web/api.js';
 import { webSession } from '../../lib/webBridge.js';
 import { Button } from '../../components/ui/button.js';
+import { Checkbox } from '@/components/boardui/base/checkbox/checkbox.js';
 import { Input } from '../../components/ui/input.js';
 import { NativeSelect } from '../../components/ui/native-select.js';
 import { OpenWorkbookSource } from '../Preview.js';
@@ -59,7 +60,7 @@ function ThreadPane(props: Props) {
     close();
   };
   const picker = api?.agentThreads && api.agentThreadCreate ? <div className="fa-chat-threads">
-    <div>
+    <div className="fa-thread-picker">
       <NativeSelect aria-label="切换对话" value={selected} disabled={busy}
         onChange={event => { select(event.target.value); close(); }}>
         {!threads.some(thread => thread.sessionId === selected) && <option value={selected}>当前对话</option>}
@@ -67,8 +68,8 @@ function ThreadPane(props: Props) {
           {thread.shared ? '团队共享' : '仅自己'} · {thread.title}
         </option>)}
       </NativeSelect>
-      <Button type="button" size="sm" variant="outline" disabled={busy}
-        onClick={() => editing ? close() : setEditing(true)}>{editing ? '取消' : '新建对话'}</Button>
+      <Button type="button" size="sm" variant="ghost" disabled={busy} aria-expanded={editing}
+        onClick={() => editing ? close() : setEditing(true)}>{!editing && <RiAddLine size={16} aria-hidden/>}{editing ? '取消' : '新建对话'}</Button>
     </div>
     {!editing && isWebBridge() && threads.some(t => t.sessionId===selected && !t.shared) &&
       <ShareAnalysis key={selected} taskId={task} sessionId={selected}/>}
@@ -76,8 +77,7 @@ function ThreadPane(props: Props) {
       <Input aria-label="对话名称" placeholder="对话名称" autoFocus required maxLength={100} value={title}
         disabled={busy} onChange={event => setTitle(event.target.value)}/>
       <div>
-        <label><input type="checkbox" checked={shared} disabled={busy}
-          onChange={event => setShared(event.target.checked)}/> 与团队共享</label>
+        <Checkbox size="sm" isSelected={shared} isDisabled={busy} onChange={setShared}>与团队共享</Checkbox>
         <Button type="submit" size="sm" disabled={busy || !title.trim()}>{shared ? '创建共享对话' : '创建私密对话'}</Button>
       </div>
     </form>}
@@ -169,9 +169,7 @@ function Session({sessionId, taskId, onSource, onSettings, picker, viewer}: Prop
     } finally { setBusy(false); }
   }
 
-  return <section className="fa-chat" aria-label="任务对话">
-    {viewer ? <p>只读查询范围为已认可的看板卡片和已发布文稿。输入“看板”或“文稿”查看。</p> : <header>
-      <strong>助手</strong>
+  const modelPicker = !viewer && <div className="fa-chat-model-picker">
       {models.length > 0 ? <NativeSelect wrapperClassName="fa-chat-model" aria-label="对话模型"
         value={active} disabled={history?.running || busy} onChange={event => setSelection(models[Number(event.target.value)])}>
         {models.map((model, i) => <option key={i} value={i}>{model.label}</option>)}
@@ -179,17 +177,15 @@ function Session({sessionId, taskId, onSource, onSettings, picker, viewer}: Prop
       <Button type="button" variant="ghost" size="icon" aria-label="模型设置" title="模型设置" onClick={onSettings}>
         <RiSettings3Line size={18}/>
       </Button>
-    </header>}
+    </div>;
+  return <section className="fa-chat" aria-label="任务对话">
+    {viewer && <p className="fa-chat-scope">只读查询范围为已认可的看板卡片和已发布文稿。输入“看板”或“文稿”查看。</p>}
     {picker}
     <div ref={log} className="fa-chat-log" role="log" aria-label="历史消息" onScroll={event => {
       const node = event.currentTarget;
       following.current = node.scrollHeight - node.scrollTop - node.clientHeight < 48;
     }}>
       {!history && !error && <small role="status">正在读取对话…</small>}
-      {history && !turns.length && !history.running && <div className="fa-chat-empty">
-        <strong>想先核对什么？</strong>
-        {!viewer && <p>从当前任务的资料开始，或选择一条快捷指令。</p>}
-      </div>}
       {turns.map((turn, i) => <MessageRow key={i} turn={turn} taskId={taskId} sessionId={sessionId}
         onSource={onSource} waiting={turn === waiting} running={!!history?.running && i === turns.length - 1}/>)}
       {history && waiting && !history.running && waiting.questions.length === history.pending &&
@@ -203,7 +199,8 @@ function Session({sessionId, taskId, onSource, onSettings, picker, viewer}: Prop
         setRetry(retry + 1);
       }}>重试</Button>}
     </div>}
-    {history && <ConversationComposer history={history} busy={busy} onSend={(text,queue) => submit({text}, queue)}
+    {history && <ConversationComposer history={history} busy={busy} modelPicker={modelPicker}
+      welcome={!viewer && !turns.length && !error} onSend={(text,queue) => submit({text}, queue)}
       onStop={() => void submit('stop')}/>}
   </section>;
 }
@@ -225,8 +222,9 @@ function ShareAnalysis({taskId,sessionId}:{taskId:string;sessionId:string}) {
     });
   }
   return <>
-    <div>
-      {!runs.length ? <Button size="sm" variant="ghost" disabled={pending} onClick={()=>void findRuns()}>选择私有结果</Button> :
+    <div className={runs.length ? 'fa-chat-publish' : 'fa-chat-share'}>
+      {!runs.length ? <Button size="icon" variant="ghost" aria-label="选择私有结果" title="选择私有结果发布到任务"
+        disabled={pending} onClick={()=>void findRuns()}><RiShareForwardLine size={16} aria-hidden/></Button> :
         <><NativeSelect aria-label="要发布的运行" disabled={pending} value={selected} onChange={e=>setSelected(e.target.value)}>
           {runs.map(row=><option value={row.id} key={row.id}>{row.name}</option>)}
         </NativeSelect>

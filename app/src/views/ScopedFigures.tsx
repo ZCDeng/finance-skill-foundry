@@ -108,15 +108,15 @@ export function ScopedFigures({ session }: { session: WebSession }) {
       <article className="wa-card wa-stack" key={c.organization+c.metric+c.unit}>
         <h2>{c.organization} · {c.metric}</h2>
         <strong className="fnd-figure">{c.value} {c.unit}</strong>
-        {c.source_ids.map(id=><button className="wa-link" key={id} onClick={()=>choose(selected,id)}>
-          查看{metricName(rows.find(row=>row.source_id===id)?.metric ?? '')}出处</button>)}
+        {c.source_ids.map(id=><Button variant="link" key={id} onClick={()=>choose(selected,id)}>
+          查看{metricName(rows.find(row=>row.source_id===id)?.metric ?? '')}出处</Button>)}
       </article>)}
     {!source && selected && view==='已认可看板' && <div className="scoped-board">
       {visible.map(row=><article className="wa-card wa-stack" key={row.source_id}>
         <p>{row.organization} · {metricName(row.metric)}</p>
         <h2 className="fnd-figure">{row.value} {row.unit}</h2>
         <p>{row.confirmed_by} 认可 · {row.evidence_label}</p>
-        <button className="wa-link" onClick={()=>choose(selected,row.source_id)}>查看出处</button>
+        <Button variant="link" onClick={()=>choose(selected,row.source_id)}>查看出处</Button>
       </article>)}
       {result.data && !visible.length && <p>该版本暂无可见的已认可卡片。</p>}
     </div>}
@@ -145,7 +145,7 @@ export function ScopedFigures({ session }: { session: WebSession }) {
         <table>
           <thead><tr><th>指标</th><th>来源</th><th>组织</th><th>数值</th><th>单位</th><th>证据</th><th>签发人</th><th>签发时间</th></tr></thead>
           <tbody>{visible.map(row => <tr key={row.source_id}>
-            <td>{source ? metricName(row.metric) : <button className="wa-link" type="button" onClick={() => choose(selected, row.source_id)}>{metricName(row.metric)}</button>}</td>
+            <td>{source ? metricName(row.metric) : <Button variant="link" type="button" onClick={() => choose(selected, row.source_id)}>{metricName(row.metric)}</Button>}</td>
             <td>{row.kind === 'card' ? '已认可看板' : row.kind === 'report' ? '已发布文稿' : '财务基数'}</td>
             <td>{row.organization}</td><td className="fnd-figure">{row.value}</td><td>{row.unit}</td>
             <td>{row.evidence_label}</td><td>{row.confirmed_by}</td><td>{row.confirmed_at}</td>

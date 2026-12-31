@@ -1,3 +1,6 @@
+import { NativeSelect } from '@/components/ui/native-select.js';
+import { Button as BoardButton } from '@/components/boardui/base/buttons/button.js';
+import { Button } from '@/components/ui/button.js';
 import { DisclosureSummary } from '../components/Disclosure.js';
 import { useState } from 'react';
 import type { AnalysisRun } from '../bridge.js';
@@ -11,14 +14,14 @@ export function WaitForBasis({w}:{w:Workspace}) {
   return <section className="wa-card wa-stack">
     <h2>等待财务基数</h2>
     <p>本期财务基数尚未确认，经营分析暂不能运行。</p>
-    {w.basisError && <p role="alert">{w.basisError} <button className="wa-link" onClick={w.refresh}>重新读取</button></p>}
+    {w.basisError && <p role="alert">{w.basisError} <Button variant="link" onClick={w.refresh}>重新读取</Button></p>}
     {basis && <><p>提议人　{basis.proposed_by || '尚未提议'}　　待确认　{basis.manager || '财务经理'}</p>
       <p>待确认项　{basis.pending.slice(0,6).map(k => basis.fields[k] ?? k).join('、') || '请检查财务基数版本'}</p>
       {basis.pending.length > 6 && <details><DisclosureSummary>查看全部 {basis.pending.length} 项</DisclosureSummary>
         <ul className="wa-form">{basis.pending.map(k=><li key={k}>{basis.fields[k] ?? k}</li>)}</ul></details>}</>}
-    <div className="wa-actions">{canEdit(w.session.user.role) && <button className="wa-primary" onClick={() => go('fin/basis')}>{manager ? '去确认' : '去提议'}</button>}
+    <div className="wa-actions">{canEdit(w.session.user.role) && <BoardButton variant="primary" onClick={() => go('fin/basis')}>{manager ? '去确认' : '去提议'}</BoardButton>}
       {w.periods.windows.filter(p => p.id !== w.period?.id).map(p =>
-        <button className="wa-button" key={p.id} onClick={() => go(w.page?.section==='ops'?w.page.id:'ops',{period:p.period,version:String(p.version)})}>查看 {p.period} · v{p.version}</button>)}</div>
+        <BoardButton variant="secondary" key={p.id} onClick={() => go(w.page?.section==='ops'?w.page.id:'ops',{period:p.period,version:String(p.version)})}>查看 {p.period} · v{p.version}</BoardButton>)}</div>
   </section>;
 }
 
@@ -41,8 +44,8 @@ export function difference(from?:string,to?:string) {
 }
 
 function BasisValue({w,item}:{w:Workspace;item?:Item}) {
-  return item ? <><button className="wa-link" onClick={()=>w.openSource({run_id:item.run_id,row:item.row,column:item.column})}>
-    {item.value}</button> {item.unit}</> : <>—</>;
+  return item ? <><Button variant="link" onClick={()=>w.openSource({run_id:item.run_id,row:item.row,column:item.column})}>
+    {item.value}</Button> {item.unit}</> : <>—</>;
 }
 
 function Changes({w,before,after}:{w:Workspace;before:BasisVersion;after:BasisVersion}) {
@@ -77,13 +80,13 @@ export function BasisChanges({w,run,onRun}:{w:Workspace;run?:Stamped;onRun?:(r:A
     <p>运行 {run.id} · {run.finance_basis_id || '原版本'} → {current.id}</p>
     {old ? <Changes w={w} before={old} after={current}/> : <p>原版本明细不可用，无法比较差额。</p>}
     {!w.readOnly && canEdit(w.session.user.role) && <div className="wa-actions">
-      <button className="wa-button" disabled={pending} onClick={()=>void perform(async()=>{
+      <BoardButton variant="secondary" disabled={pending} onClick={()=>void perform(async()=>{
         const next:Stamped=unwrap(await w.api.analysisRun!(w.task!.id,run.analysis_id));
         if (!succeeded(next)) throw new Error(next.error || '重算未完成。');
         w.refresh();
         if (next.finance_basis_id!==current.id) throw new Error('本次运行的财务基数与页面版本不一致，请刷新后核对。');
         onRun?.(next);
-      },'已按新财务基数重算。')}>按新财务基数重算</button>
+      },'已按新财务基数重算。')}>按新财务基数重算</BoardButton>
     </div>}
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
   </section>;
@@ -127,20 +130,20 @@ export function FinanceBasis({w}:{w:Workspace}) {
       </> : <p>只引用本期成功运行的实际数。确认后，经营分析才能使用这些数字。</p>}
       {!w.readOnly && <>
         <div className="wa-actions">
-          <button className="wa-button" disabled={pending} onClick={() => submit('propose',{auto:true})}>从财务运行自动提议</button>
-          <button className="wa-primary" disabled={!manager || !proposed || pending} onClick={() => submit('confirm',{id:display.id})}>确认本期财务基数</button>
+          <BoardButton variant="secondary" disabled={pending} onClick={() => submit('propose',{auto:true})}>从财务运行自动提议</BoardButton>
+          <BoardButton variant="primary" disabled={!manager || !proposed || pending} onClick={() => submit('confirm',{id:display.id})}>确认本期财务基数</BoardButton>
           {!manager && <span>需要财务经理确认</span>}
         </div>
         <details><DisclosureSummary>逐项选择运行、行和列</DisclosureSummary>
           <div className="wa-form">
-            <label>财务基数项<select value={field} onChange={e=>setField(e.target.value)}><option value="">选择项目</option>{Object.entries(display.fields).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
-            <label>来源运行<select value={run?.id ?? ''} onChange={e=>{setRunId(e.target.value);setRow(0);setColumn('');}}>{runs.map(r=><option key={r.id} value={r.id}>{state?.analyses.find(a=>a.id===r.analysis_id)?.question} · {r.id}</option>)}</select></label>
-            <label>行<select value={row} onChange={e=>{setRow(Number(e.target.value));setColumn('');}}>{run?.result?.rows.map((r,i)=><option key={i} value={i}>{[i+1,r.organization??r.entity,r.period,scenarioNames[String(r.scenario)]??r.scenario,r.metric_label??r.metric_key??r.metric??r.name].filter(Boolean).join(' · ')}</option>)}</select></label>
-            <label>列与数值<select value={column} onChange={e=>setColumn(e.target.value)}><option value="">选择数值列</option>{values.map(([key,value])=><option key={key} value={key}>{key} · {String(value)}</option>)}</select></label>
+            <label>财务基数项<NativeSelect value={field} onChange={e=>setField(e.target.value)}><option value="">选择项目</option>{Object.entries(display.fields).map(([k,v])=><option key={k} value={k}>{v}</option>)}</NativeSelect></label>
+            <label>来源运行<NativeSelect value={run?.id ?? ''} onChange={e=>{setRunId(e.target.value);setRow(0);setColumn('');}}>{runs.map(r=><option key={r.id} value={r.id}>{state?.analyses.find(a=>a.id===r.analysis_id)?.question} · {r.id}</option>)}</NativeSelect></label>
+            <label>行<NativeSelect value={row} onChange={e=>{setRow(Number(e.target.value));setColumn('');}}>{run?.result?.rows.map((r,i)=><option key={i} value={i}>{[i+1,r.organization??r.entity,r.period,scenarioNames[String(r.scenario)]??r.scenario,r.metric_label??r.metric_key??r.metric??r.name].filter(Boolean).join(' · ')}</option>)}</NativeSelect></label>
+            <label>列与数值<NativeSelect value={column} onChange={e=>setColumn(e.target.value)}><option value="">选择数值列</option>{values.map(([key,value])=><option key={key} value={key}>{key} · {String(value)}</option>)}</NativeSelect></label>
           </div>
-          <div className="wa-actions"><button className="wa-button" disabled={!run || !field || !column} onClick={() => setSelected({...selected,[field]:{run_id:run!.id,row,column}})}>加入清单</button>
-            <button className="wa-primary" disabled={!Object.keys(selected).length || pending} onClick={() => submit('propose',{items:{...sources,...selected},entities})}>提交清单（{Object.keys(selected).length} 项变更）</button></div>
-          {Object.keys(selected).map(k=><button key={k} className="wa-link" onClick={()=>{const next={...selected};delete next[k];setSelected(next);}}>{display.fields[k]} ×</button>)}
+          <div className="wa-actions"><BoardButton variant="secondary" disabled={!run || !field || !column} onClick={() => setSelected({...selected,[field]:{run_id:run!.id,row,column}})}>加入清单</BoardButton>
+            <BoardButton variant="primary" disabled={!Object.keys(selected).length || pending} onClick={() => submit('propose',{items:{...sources,...selected},entities})}>提交清单（{Object.keys(selected).length} 项变更）</BoardButton></div>
+          {Object.keys(selected).map(k=><Button key={k} variant="link" onClick={()=>{const next={...selected};delete next[k];setSelected(next);}}>{display.fields[k]} ×</Button>)}
         </details>
       </>}
       {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
@@ -151,7 +154,7 @@ export function FinanceBasis({w}:{w:Workspace}) {
         const refs = state?.runs.filter((r:Stamped)=>r.finance_basis_id===display.id && succeeded(r) &&
           r.result?.rows.some(row=>(row.source_rows as {finance_basis?:{basis:string}}[]|undefined)?.some(ref=>ref.finance_basis?.basis===key)))
           .map(r=>state.analyses.find(a=>a.id===r.analysis_id)?.question+' · '+r.id);
-        return <tr key={key}><th>{label}</th><td>{item ? <button className="wa-link" onClick={() => w.openSource({run_id:item.run_id,row:item.row,column:item.column})}>{item.value}</button> : '—'}</td>
+        return <tr key={key}><th>{label}</th><td>{item ? <Button variant="link" onClick={() => w.openSource({run_id:item.run_id,row:item.row,column:item.column})}>{item.value}</Button> : '—'}</td>
           <td>{item ? [item.run_id,item.row+1,item.column].join(' · ') : '待提议'}</td><td>{(item?.references ?? display.references?.[key] ?? refs)?.join('、') || '—'}</td></tr>;
       })}</tbody></table></div>
     {!!basis?.history?.length && <details className="wa-card"><DisclosureSummary>已确认版本（{basis.history.length}）</DisclosureSummary>
@@ -171,8 +174,8 @@ function scopeLabel(row:Row) {
 
 export function SourceValue({w,run,index,row,column,display}:{w:Workspace;run:string;index:number;row:Row;column:string;display?:unknown}) {
   if (row[column] == null || row[column] === '') return <>—</>;
-  return <button className="wa-link" data-run={run} data-column={column} title={`查看出处 · 第 ${index+1} 行 · ${column}`}
-    onClick={()=>w.openSource({run_id:run,row:index,column})}>{String(display??row[column])}</button>;
+  return <Button variant="link" data-run={run} data-column={column} title={`查看出处 · 第 ${index+1} 行 · ${column}`}
+    onClick={()=>w.openSource({run_id:run,row:index,column})}>{String(display??row[column])}</Button>;
 }
 
 export function FinanceOverview({w}:{w:Workspace}) {
@@ -181,7 +184,7 @@ export function FinanceOverview({w}:{w:Workspace}) {
   const rows = topVariances(state,w.period?.currency);
   const accounts = ['revenue','cost','expense','profit'];
   return <div className="wa-stack">
-    <section className="wa-card"><div className="wa-split"><h2>管理利润表摘要</h2><button className="wa-link" onClick={()=>go('fin/pnl')}>管理利润表 →</button></div>
+    <section className="wa-card"><div className="wa-split"><h2>管理利润表摘要</h2><Button variant="link" onClick={()=>go('fin/pnl')}>管理利润表 →</Button></div>
       {!pnl?.result?.rows.length ? <p>本期还没有管理利润表运行。</p> :
         <div className="wa-table"><table aria-label="管理利润表摘要"><thead><tr><th>范围</th><th>情景</th>
           {accounts.map(key=><th key={key}>{labels[key]}</th>)}</tr></thead>
@@ -191,7 +194,7 @@ export function FinanceOverview({w}:{w:Workspace}) {
         </table>{pnl.result.rows.length>6 && <p>摘要显示前 6 行，完整 {pnl.result.rows.length} 行见管理利润表。</p>}</div>}
     </section>
     <section className="wa-card">
-      <div className="wa-split"><h2>金额最大的五项预实差异</h2><button className="wa-link" onClick={()=>go('fin/variance')}>预实差异 →</button></div>
+      <div className="wa-split"><h2>金额最大的五项预实差异</h2><Button variant="link" onClick={()=>go('fin/variance')}>预实差异 →</Button></div>
       {rows.length ? <div className="wa-table"><table aria-label="金额最大的五项预实差异"><thead><tr><th>项目与范围</th><th>金额变化</th><th>利润影响</th><th>价格影响</th><th>数量影响</th><th>结构影响</th><th>交互项</th><th>解释</th></tr></thead>
         <tbody>{rows.map(({run,index,column,row})=>{
           const metric=String(row.metric_label ?? row.metric ?? row.name ?? row.metric_key ?? '');
@@ -200,7 +203,7 @@ export function FinanceOverview({w}:{w:Workspace}) {
             row.volume_contribution==null?'quantity_contribution':'volume_contribution','mix_contribution','interaction'];
           return <tr key={run.id+':'+index}><th>{labels[metric] ?? (metric || (row.volume_contribution!=null?'价量与结构':'价量差异'))} {scopeLabel(row)}</th>
             {columns.map(key=><td key={key}><SourceValue w={w} run={run.id} row={row} index={index} column={key}/></td>)}
-            <td><button className="wa-link" disabled={w.readOnly} onClick={()=>void w.ask(`请解释这项预实差异。引用运行 ${run.id}、第 ${index+1} 行（行号从 0 计为 ${index}）、列 ${column}，逐项核对价量与结构影响并标出来源。不要重算或补造原因。`)}>为什么</button></td></tr>;
+            <td><Button variant="link" disabled={w.readOnly} onClick={()=>void w.ask(`请解释这项预实差异。引用运行 ${run.id}、第 ${index+1} 行（行号从 0 计为 ${index}）、列 ${column}，逐项核对价量与结构影响并标出来源。不要重算或补造原因。`)}>为什么</Button></td></tr>;
         })}</tbody></table></div> : <p>尚无已完成的预实差异运行。</p>}
     </section>
   </div>;
@@ -209,9 +212,9 @@ export function FinanceOverview({w}:{w:Workspace}) {
 export function Scale({w}: {w:Workspace}) {
   const run = w.state?.runs.filter(succeeded).filter(r=>kindOf(w.state?.analyses.find(a=>a.id===r.analysis_id),r)==='collection_health').at(-1);
   const rows = run?.result?.rows.flatMap((row,index)=>/面积|续约|人均|area|renew|per_(capita|person|head|employee)/i.test(String(row.metric_key)+' '+String(row.metric_label)) ? [{row,index}] : []);
-  if (!run || !rows?.length) return <section className="wa-card">回款健康运行里还没有面积、续约或人均指标。 <button className="wa-link" onClick={()=>w.go('ops/health')}>查看回款健康</button></section>;
+  if (!run || !rows?.length) return <section className="wa-card">回款健康运行里还没有面积、续约或人均指标。 <Button variant="link" onClick={()=>w.go('ops/health')}>查看回款健康</Button></section>;
   return <div className="wa-table"><table><thead><tr><th>城市公司</th><th>指标</th><th>数值</th><th>口径</th></tr></thead>
     <tbody>{rows.map(({row,index})=><tr key={index}><td>{String(row.entity ?? '')}</td><th>{String(row.metric_label ?? row.metric_key)}</th>
-      <td><button className="wa-link" onClick={()=>w.openSource({run_id:run.id,row:index,column:'value'})}>{String(row.display_value ?? row.value)}</button></td><td>{String(row.formula ?? '')}</td></tr>)}</tbody>
+      <td><Button variant="link" onClick={()=>w.openSource({run_id:run.id,row:index,column:'value'})}>{String(row.display_value ?? row.value)}</Button></td><td>{String(row.formula ?? '')}</td></tr>)}</tbody>
   </table></div>;
 }

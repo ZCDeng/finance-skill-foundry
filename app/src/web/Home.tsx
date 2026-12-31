@@ -1,3 +1,5 @@
+import { Button as BoardButton } from '@/components/boardui/base/buttons/button.js';
+import { Button } from '@/components/ui/button.js';
 import { useState } from 'react';
 import { RiCheckLine, RiArrowRightLine, RiLockLine, RiUploadCloud2Line } from '@remixicon/react';
 import { MonthBrief } from '../views/analysis/MonthBrief.js';
@@ -16,9 +18,9 @@ export function EmptyPeriod({w}: {w:Workspace}) {
     <h2>还没有月结结果</h2>
     <p>导入本期套表后，就可以核对收入、成本和预算差异。</p>
     {!w.readOnly ? <div className="wa-actions">
-      <button className="wa-primary" onClick={() => w.go('data')}>导入月结结果</button>
-      <button className="wa-button" onClick={() => w.go('data/prepare')}>下载空白模板</button>
-      <button disabled={pending} className="wa-button" onClick={() => void perform(w.sample)}>{pending ? '正在准备示例…' : '打开示例'}</button>
+      <BoardButton variant="primary" onClick={() => w.go('data')}>导入月结结果</BoardButton>
+      <BoardButton variant="secondary" onClick={() => w.go('data/prepare')}>下载空白模板</BoardButton>
+      <BoardButton disabled={pending} variant="secondary" onClick={() => void perform(w.sample)}>{pending ? '正在准备示例…' : '打开示例'}</BoardButton>
     </div> : <p>请联系财务经理或分析师导入本期数据。</p>}
     {error && <p role="alert">{error}</p>}
   </section>;
@@ -137,7 +139,7 @@ export function Home({w}: {w: Workspace}) {
               if (value === owner) return;
               void perform(async () => { await request(periodPath(period!,'owners'),session,{step,owner:value}); setStamp(n=>n+1); });
             }}/></label>
-          {step === 'import' && <button className="wa-link" onClick={() => go('close')}>{reconciliation(progress)}</button>}
+          {step === 'import' && <Button variant="link" onClick={() => go('close')}>{reconciliation(progress)}</Button>}
         </li>;
       })}</ol>
       {(error || owners.error) && <p role="alert">{error || owners.error}</p>}
@@ -155,10 +157,10 @@ export function Home({w}: {w: Workspace}) {
           onOpen={t => go(targets[t] ?? 'reports')} onOpenResult={run => go(destination(run,state))}/> : <h2>本月三句话</h2>}
       </section>
     </div>
-    <section className="wa-card"><div className="wa-split"><h2>关键数字</h2><button className="wa-link" onClick={() => go('reports')}>打开看板 →</button></div>
+    <section className="wa-card"><div className="wa-split"><h2>关键数字</h2><Button variant="link" onClick={() => go('reports')}>打开看板 →</Button></div>
       {board && cards.some(c=>c.kind === 'figure') ? <KeyFigures board={{...board,cards}} view={state ?? null} onBoard={() => go('reports')}/> : <p>本期还没有已认可的数字卡片。</p>}
     </section>
-    {viewer ? <section className="wa-card"><button className="wa-link" onClick={() => go('reports/drafts')}>查看已发布文稿</button></section>
+    {viewer ? <section className="wa-card"><Button variant="link" onClick={() => go('reports/drafts')}>查看已发布文稿</Button></section>
       : <section className="wa-card"><h2>团队动态</h2>
         {!events.length && <p>本期还没有分析或发布记录。</p>}
         {events.map((e,i) => <div className="wa-split" key={i}><span>{e.title}</span><time>{when(e.date)}</time></div>)}

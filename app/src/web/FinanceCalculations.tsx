@@ -1,3 +1,7 @@
+import { Input } from '@/components/ui/input.js';
+import { NativeSelect } from '@/components/ui/native-select.js';
+import { Button as BoardButton } from '@/components/boardui/base/buttons/button.js';
+import { Button } from '@/components/ui/button.js';
 import { DisclosureSummary } from '../components/Disclosure.js';
 import { useState, type FormEvent } from 'react';
 import type { AnalysisRun, FinanceCommand, FinanceContextState } from '../bridge.js';
@@ -59,22 +63,22 @@ function SourceFields({context,data,w,linked,index=0}:FormProps & {linked?:boole
   const choices=columns.map(key=><option key={key}>{key}</option>);
   const name=(key:string)=>linked?key:key+index;
   return <div className="wa-form">
-    <label>来源资料<select required name={name('source')} value={alias} onChange={e=>setAlias(e.target.value)}>{options}</select></label>
+    <label>来源资料<NativeSelect required name={name('source')} value={alias} onChange={e=>setAlias(e.target.value)}>{options}</NativeSelect></label>
     {w.page.id==='ops/health' ? <>
-      <label>匹配列<select name="match" required>{choices}</select></label>
-      <label>收缴率所在行<input name="label" placeholder="原表中的项目全名" required/></label>
-      <label>收缴率列<select name="rate" required>{choices}</select></label>
+      <label>匹配列<NativeSelect name="match" required>{choices}</NativeSelect></label>
+      <label>收缴率所在行<Input name="label" placeholder="原表中的项目全名" required/></label>
+      <label>收缴率列<NativeSelect name="rate" required>{choices}</NativeSelect></label>
     </> : linked ? <>
-      <label>期初余额来源<select required name="opening" key={alias} defaultValue={alias}>{options}</select></label>
-      <label>输入名称列<select required name="input" defaultValue="input_name">{choices}</select></label>
-      <label>金额列<select required name="amount" defaultValue="amount">{choices}</select></label>
+      <label>期初余额来源<NativeSelect required name="opening" key={alias} defaultValue={alias}>{options}</NativeSelect></label>
+      <label>输入名称列<NativeSelect required name="input" defaultValue="input_name">{choices}</NativeSelect></label>
+      <label>金额列<NativeSelect required name="amount" defaultValue="amount">{choices}</NativeSelect></label>
     </> : <>
-      <label>报表项目<select name={name('field')} defaultValue={['revenue','ar_end','cash_from_sales'][index]}>
-        {Object.entries(statementLabels).map(([key,title])=><option key={key} value={key}>{title}</option>)}</select></label>
-      <label>匹配列<select name={name('match')} required>{choices}</select></label>
-      <label>项目名称<input name={name('label')} placeholder="原表中的项目全名" required/></label>
-      <label>本期列<select required name={name('value')} defaultValue="amount">{choices}</select></label>
-      <label>上年同期列<select name={name('previous')}><option value="">仅本期</option>{choices}</select></label>
+      <label>报表项目<NativeSelect name={name('field')} defaultValue={['revenue','ar_end','cash_from_sales'][index]}>
+        {Object.entries(statementLabels).map(([key,title])=><option key={key} value={key}>{title}</option>)}</NativeSelect></label>
+      <label>匹配列<NativeSelect name={name('match')} required>{choices}</NativeSelect></label>
+      <label>项目名称<Input name={name('label')} placeholder="原表中的项目全名" required/></label>
+      <label>本期列<NativeSelect required name={name('value')} defaultValue="amount">{choices}</NativeSelect></label>
+      <label>上年同期列<NativeSelect name={name('previous')}><option value="">仅本期</option>{choices}</NativeSelect></label>
     </>}
   </div>;
 }
@@ -109,10 +113,10 @@ export function FinanceCalculations({w,onRun}:CalculationProps) {
   const contexts=data.contexts.filter(c=>Object.values(c.bindings).every(id=>visible.has(id)));
   const context=contexts.find(c=>c.id===contextId)??contexts.at(-1);
   if (!context) return <section className="wa-card">请先为本版资料保存财务范围。
-    <button className="wa-link" onClick={()=>w.go('fin/pnl')}>设置财务范围</button></section>;
+    <Button variant="link" onClick={()=>w.go('fin/pnl')}>设置财务范围</Button></section>;
   return <section className="wa-card wa-stack">
-    <div className="wa-form"><label>财务范围<select value={context.id} onChange={e=>select(e.target.value)}>
-      {contexts.map(c=><option value={c.id} key={c.id}>{c.name} · {Object.keys(c.bindings).join('、')}</option>)}</select></label></div>
+    <div className="wa-form"><label>财务范围<NativeSelect value={context.id} onChange={e=>select(e.target.value)}>
+      {contexts.map(c=><option value={c.id} key={c.id}>{c.name} · {Object.keys(c.bindings).join('、')}</option>)}</NativeSelect></label></div>
     <CalculationForm key={context.id} {...{w,data,context,onRun}}/>
   </section>;
 }
@@ -177,18 +181,18 @@ function CalculationForm({w,data,context,onRun}:FormProps & CalculationProps) {
         <p>从利润表、资产负债表或现金流量表中选取项目。每个项目必须唯一匹配实际数据的一行。</p>
         {Array.from({length:count},(_,index)=><SourceFields key={index} {...{w,context,data,index}}/>)}
         <div className="wa-actions">
-          <button type="button" className="wa-link" disabled={count>=Object.keys(statementLabels).length} onClick={()=>setCount(count+1)}>添加报表项目</button>
-          {count>1 && <button type="button" className="wa-link" onClick={()=>setCount(count-1)}>移除末项</button>}
+          <Button type="button" variant="link" disabled={count>=Object.keys(statementLabels).length} onClick={()=>setCount(count+1)}>添加报表项目</Button>
+          {count>1 && <Button type="button" variant="link" onClick={()=>setCount(count-1)}>移除末项</Button>}
         </div>
       </>}
-      {id==='fin/ratios' && <div className="wa-form"><label>财务比率<select name="ratio">
-        {Object.entries(ratios).map(([key,r])=><option key={key} value={key}>{r.name}</option>)}</select></label></div>}
+      {id==='fin/ratios' && <div className="wa-form"><label>财务比率<NativeSelect name="ratio">
+        {Object.entries(ratios).map(([key,r])=><option key={key} value={key}>{r.name}</option>)}</NativeSelect></label></div>}
       {id==='fin/volume' && <div className="wa-form">
-        <label>分解口径<select name="method">
+        <label>分解口径<NativeSelect name="method">
           <option value="quantity_then_price">先量后价</option><option value="base_weights_with_interaction">基期权重，单列交互项</option>
-          <option value="volume_mix_price">数量、结构、价格</option></select></label>
+          <option value="volume_mix_price">数量、结构、价格</option></NativeSelect></label>
         {Object.entries({product:'产品列',quantity:'数量列',price:'价格列',quantity_unit:'数量单位列'}).map(([key,name])=>
-          <label key={key}>{name}<input required name={key} defaultValue={key}/></label>)}
+          <label key={key}>{name}<Input required name={key} defaultValue={key}/></label>)}
       </div>}
       {health && <>
         <p>财务指标取自本期已确认基数。请选择本年账单收缴率的来源，以便计算生死线差额和敏感性矩阵。</p>
@@ -196,9 +200,9 @@ function CalculationForm({w,data,context,onRun}:FormProps & CalculationProps) {
       </>}
       {id==='ops/drivers' && <>
         <p>销量 × 单价得到预计收入，再乘以回款率得到预计回款。输入仅用作预测假设。</p>
-        <div className="wa-form"><label>预计销量<input required name="volume" type="number" min="0" step="any"/></label>
-          <label>预计单价<input required name="price" type="number" min="0" step="any"/></label>
-          <label>预计回款率（%）<input required name="collection_rate" type="number" min="0" max="100" step="any"/></label></div>
+        <div className="wa-form"><label>预计销量<Input required name="volume" type="number" min="0" step="any"/></label>
+          <label>预计单价<Input required name="price" type="number" min="0" step="any"/></label>
+          <label>预计回款率（%）<Input required name="collection_rate" type="number" min="0" max="100" step="any"/></label></div>
       </>}
       {linked && <>
         <p>按登记模板联动利润表、现金流量表和资产负债表。期初余额取上月，其他输入取本月。两份资料需使用同名列。</p>
@@ -207,14 +211,14 @@ function CalculationForm({w,data,context,onRun}:FormProps & CalculationProps) {
           <p>每个输入名称应唯一匹配一行。边界项目需要明确的零值来源。</p>
           <p>{modelInputs.join('、')}</p></details>
       </>}
-      <div className="wa-actions"><button className="wa-primary" disabled={pending}>
+      <div className="wa-actions"><BoardButton type="submit" variant="primary" disabled={pending}>
         {id==='fin/statements'?'比较报表':id==='fin/ratios'?'计算比率':id==='fin/volume'?'分解价量差异':health?'计算回款健康':linked?'运行三表联动':'运行驱动预测'}
-      </button></div>
+      </BoardButton></div>
     </form>
     {(forecast||health) && !!scenarios.length && <div className="wa-actions">{scenarios.map(s=>
-      <button key={String(s.id)} className="wa-button" disabled={pending}
+      <BoardButton key={String(s.id)} variant="secondary" disabled={pending}
         onClick={()=>void perform(async()=>finish(await call('finance-scenario-run',{scenario_id:s.id})))}>
-        运行已保存方案 · {String(s.label)} · {String(s.created_at??s.id)}</button>)}</div>}
+        运行已保存方案 · {String(s.label)} · {String(s.created_at??s.id)}</BoardButton>)}</div>}
     {error && <p role="alert">{error}</p>}
   </>;
 }

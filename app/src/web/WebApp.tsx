@@ -1,3 +1,6 @@
+import { RiCloseLine, RiSparkling2Line } from '@remixicon/react';
+import { Button as BoardButton } from '@/components/boardui/base/buttons/button.js';
+import { Button } from '@/components/ui/button.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { bridge, type Bridge, type PreviewSpec, type SourceLocatorResult } from '../bridge.js';
 import { watchTask } from './taskEvents.js';
@@ -57,7 +60,7 @@ export function WebApp() {
   },attempt);
   const api = bridge();
   if (!api || !data) return <main className="wa-start" role="status">{error || (!api ? '连接服务失败' : '正在打开工作空间…')}
-    {error && <button onClick={() => retry(attempt + 1)}>重新连接</button>}</main>;
+    {error && <BoardButton onClick={() => retry(attempt + 1)}>重新连接</BoardButton>}</main>;
   return <Connected api={api} session={data} />;
 }
 
@@ -200,7 +203,7 @@ function Connected({api,session}: {api: Bridge; session: Session}) {
   };
   if (!route || denied) return <main className="wa-start"><h1>{route ? '没有访问权限' : '找不到此页面'}</h1>
     {route && <p>需要{route.page.roles.map(r => roleName[r]).join('、')}权限并进入对应工作空间。请联系工作空间管理员。</p>}
-    <button onClick={() => navigate(menuPath('home',{ws}))}>返回首页</button></main>;
+    <BoardButton onClick={() => navigate(menuPath('home',{ws}))}>返回首页</BoardButton></main>;
   const page = route.page;
   const w: Workspace = {api,session,page,period,periods:index.data ?? {windows:[],tasks:[]},tasks,task,basis:basis.data,basisError:basis.error,
     state,board,progress:monthlyView.data?.progress,reports:monthlyView.data?.reports,
@@ -212,24 +215,30 @@ function Connected({api,session}: {api: Bridge; session: Session}) {
   return <OpenWorkbookSource.Provider value={showPreview}>
     <Navigation w={w} stale={stale} assistant={assistant} onAssistant={() => assistant ? setAssistant(false) : void ask()}>
       <main className="wa-main" key={page.id + ':' + scope + ':' + period?.id}>
-        {error && <div className="wa-error" role="alert">{error} <button onClick={() => {setProblem('');refresh();}}>重试</button></div>}
+        {error && <div className="wa-error" role="alert">{error} <Button variant="link" onClick={() => {setProblem('');refresh();}}>重试</Button></div>}
         {index.data && list.data ? (!certified && route.period && !period ? <p>找不到指定的期间或版本，请在上方重新选择。</p> :
           topic && !task ? <p>找不到此专题，请返回专题列表。</p> :
           loadingHome && !error && !basis.error ? <p role="status">正在读取本期进度和已认可的数字…</p> : <PageContent w={w} />) : !error ? <p role="status">正在读取期间…</p> : null}
       </main>
-      {assistant && <aside className="wa-assistant" aria-label="助手面板">
-        <div className="wa-split"><b>助手 · {task?.title ?? '未选择资料'}</b><button className="wa-link" onClick={() => setAssistant(false)}>关闭</button></div>
+      {assistant && <aside id="assistant-panel" className="wa-assistant" aria-label="助手面板">
+        <header className="wa-assistant-heading">
+          <RiSparkling2Line size={19} aria-hidden/>
+          <h2>财务助手</h2>
+          <span title={task?.title}>{task?.title ?? '未选择资料'}</span>
+          <BoardButton iconOnly size="small" variant="ghost" leadingIcon={RiCloseLine} aria-label="关闭助手"
+            onClick={()=>{setAssistant(false);document.getElementById('assistant-trigger')?.focus();}}/>
+        </header>
         {readOnly && !viewerQuery ? <p>当前为只读模式。</p> : blocked ? <p>财务基数确认后可在这里分析经营情况。</p> : !task ? <p>请先导入月结结果，或打开一个专题。</p>
           : connecting ? <p role="status">正在连接…</p> : chat?.task === task.id && <ConversationPane viewer={viewerQuery} key={chat.sessionId} taskId={task.id} sessionId={chat.sessionId}
             onSettings={() => go('me')} onPreview={showPreview} onSource={locator => {
               if (typeof locator.fact_id === 'string') void openSource({fact_id:locator.fact_id});
               else if (typeof locator.run_id === 'string' && typeof locator.row === 'number') void openSource({run_id:locator.run_id,row:locator.row,column: typeof locator.column === 'string' ? locator.column : undefined});
             }} />}
-        {chatError && <div role="alert">{chatError}<button className="wa-link" onClick={() => void ask()}>重新连接</button></div>}
+        {chatError && <div role="alert">{chatError}<Button variant="link" onClick={() => void ask()}>重新连接</Button></div>}
       </aside>}
       {snapshot && !preview && <aside className="wa-source wa-card" aria-label="数字来源">
         <div className="wa-split"><h2>{snapshot.data.name} · 第 {snapshot.row} 行</h2>
-          <button className="wa-button" onClick={()=>showSnapshot(undefined)}>关闭来源</button></div>
+          <BoardButton variant="secondary" onClick={()=>showSnapshot(undefined)}>关闭来源</BoardButton></div>
         <div className="wa-table"><table><thead><tr><th>字段</th><th>来源值</th></tr></thead>
           <tbody>{Object.entries(snapshot.data.row).map(([key,value])=><tr key={key}>
             <th>{key}</th><td>{snapshot.column===key?<mark>{String(value)}</mark>:String(value??'—')}</td>

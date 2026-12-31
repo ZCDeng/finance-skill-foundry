@@ -1,3 +1,8 @@
+import { Checkbox } from '@/components/boardui/base/checkbox/checkbox.js';
+import { NativeSelect } from '@/components/ui/native-select.js';
+import { Input } from '@/components/ui/input.js';
+import { Button as BoardButton } from '@/components/boardui/base/buttons/button.js';
+import { Button } from '@/components/ui/button.js';
 import { useEffect, useState } from 'react';
 import { CollectionSources, type SourceSelection } from './CollectionSources.js';
 import { DisclosureSummary } from '../components/Disclosure.js';
@@ -68,7 +73,7 @@ function Table({rows,cols,labels={},link}:{rows?:Row[];cols:string[];labels?:Rec
   return <div className="wa-table"><table><thead><tr>{cols.map(k=><th key={k}>{labels[k] ?? names[k] ?? k}</th>)}</tr></thead>
     <tbody>{rows.slice(0,max).map((r,i)=><tr key={i}>{cols.map(k=><td key={k}>{Array.isArray(r[k]) ? !r[k].length ? '—' : <details><DisclosureSummary>查看 {r[k].length} 行</DisclosureSummary>
         {r[k].map((line:unknown,index:number)=><div key={index}>{String(line)}</div>)}</details> : link?.(r,i,k,display(labels[k]==='率差（元）'?'amount':k,r[k])) ?? display(labels[k]==='率差（元）'?'amount':k,r[k])}</td>)}</tr>)}</tbody></table>
-    {rows.length>max && <button className="wa-button" onClick={()=>more(max+100)}>显示更多（共 {rows.length} 行）</button>}
+    {rows.length>max && <BoardButton variant="secondary" onClick={()=>more(max+100)}>显示更多（共 {rows.length} 行）</BoardButton>}
   </div>;
 }
 
@@ -117,7 +122,7 @@ export default function CollectionToolkit({taskId,tool,windowId,readOnly}:{taskI
     }
     if (tool==='gap' && ['due','paid','volume','rate','difference'].includes(part))
       title=[row.city,row.project,row.segment,row.stage,part==='rate'?'率差':names[part],'实际账单'].filter(Boolean).join(' · ');
-    if (title) return <button className="wa-link" aria-label={title+' '+value} onClick={()=>setSource({run:run.id,index,part,title})}>{value}</button>;
+    if (title) return <Button variant="link" aria-label={title+' '+value} onClick={()=>setSource({run:run.id,index,part,title})}>{value}</Button>;
   };
   const hidden=!manager && ['stress','resources'].includes(tool);
   useEffect(()=>{
@@ -144,7 +149,7 @@ export default function CollectionToolkit({taskId,tool,windowId,readOnly}:{taskI
   const editParameters=(field:string)=>{
     const rateLabel=({开发商集中违约:'停付比例',降费:'单价下降比例',空置上升:'空置房收缴率',老旧小区改造:'改造期收缴率',业委会换届:'往年欠费免除比例'} as Record<string,string>)[scenario];
     return <label key={field}>{field==='rate'?rateLabel:names[field]}
-      <input required name={field} type={field==='start'?'month':['project','counterparty'].includes(field)?'text':'number'}
+      <Input required name={field} type={field==='start'?'month':['project','counterparty'].includes(field)?'text':'number'}
         step={['days','months'].includes(field)?1:'any'} min={0} max={field==='rate'?1:undefined}
         placeholder={field==='rate'?'0 到 1':field==='counterparty'?'可填全部关联方':undefined}/></label>;
   };
@@ -172,41 +177,41 @@ export default function CollectionToolkit({taskId,tool,windowId,readOnly}:{taskI
       }}>
         {tool==='quality' && <>
           <p>核对历史账单覆盖、收款异常和账龄变化。只比较最近两次确认的应收明细。</p>
-          <label><input type="checkbox" checked={ledgerOpen} onChange={e=>setLedgerOpen(e.target.checked)}/> 同时核对总账</label>
-          {ledgerOpen && <div className="wa-form">{ledger.map(k=><label key={k}>{names[k]}<input name={k} required type="number" step="any"/></label>)}</div>}
+          <Checkbox isSelected={ledgerOpen} onChange={setLedgerOpen}>同时核对总账</Checkbox>
+          {ledgerOpen && <div className="wa-form">{ledger.map(k=><label key={k}>{names[k]}<Input name={k} required type="number" step="any"/></label>)}</div>}
         </>}
         {tool==='advance' && <p>按账单账期识别新增预收，押金和保证金不计入。预警需要经理先确认阈值。</p>}
-        {tool==='gap' && <div className="wa-actions"><label>对照　<select name="comparison" className="wa-input">
+        {tool==='gap' && <div className="wa-actions"><label>对照　<NativeSelect name="comparison">
           <option value="year">上年同期</option><option value="previous">上期</option><option value="budget" disabled={!state.budget.confirmed}>收缴预算</option>
-        </select></label>{state.budget.message}<a className="wa-link" href={menuPath('data/issues',context)}>确认收缴预算</a></div>}
+        </NativeSelect></label>{state.budget.message}<a className="wa-link" href={menuPath('data/issues',context)}>确认收缴预算</a></div>}
         {tool==='migration' && <p>按收款日期还原最多 60 个月末的欠费。有效样本满 12 期的档位才可提议。经理可在计提政策中选择原提案，核对分档并补齐缺项。</p>}
         {tool==='stress' && <>
           <p>情景，不是实际数。请填写冲击幅度。系统使用本期同一统计日的账龄底表和已确认口径的收缴运行，不会写入月结或财务基数。</p>
-          <div className="wa-form"><label>情景<select name="scenario" value={scenario} onChange={e=>setScenario(e.target.value)}>
-            {Object.keys(state.scenarios).map(s=><option key={s}>{s}</option>)}</select></label>
+          <div className="wa-form"><label>情景<NativeSelect name="scenario" value={scenario} onChange={e=>setScenario(e.target.value)}>
+            {Object.keys(state.scenarios).map(s=><option key={s}>{s}</option>)}</NativeSelect></label>
             {state.scenarios[scenario]?.map(field=><div key={scenario+field}>{editParameters(field)}</div>)}</div>
-          <label>现金预测基准　<select name="cash_run_id" className="wa-input" required={(state.forecasts?.length ?? 0)>1}><option value="">{state.forecasts?.length===1?'自动使用唯一匹配的预测':state.forecasts?.length?'请选择同基数的预测':'暂无同版本预测，仅估算回款变动'}</option>
+          <label>现金预测基准　<NativeSelect name="cash_run_id" required={(state.forecasts?.length ?? 0)>1}><option value="">{state.forecasts?.length===1?'自动使用唯一匹配的预测':state.forecasts?.length?'请选择同基数的预测':'暂无同版本预测，仅估算回款变动'}</option>
             {state.forecasts?.map(f=><option key={f.id} value={f.id}>{f.organization} · {f.start} 至 {f.end} · {f.id.slice(0,8)}</option>)}
-          </select></label>
+          </NativeSelect></label>
         </>}
         {tool==='resources' && <>
           <p>情景，不是实际数。按每处理一万元欠费的成本和回收率分配，同一份欠费不会重复计算。</p>
           <div className="wa-actions">
-            <label>催收预算（元）<input className="wa-input" name="budget" required type="number" step="0.01" min="0"/></label>
-            <label><input type="checkbox" checked={manual} onChange={e=>setManual(e.target.checked)}/> 使用已导入的催收成本表</label>
+            <label>催收预算（元）<Input name="budget" required type="number" step="0.01" min="0"/></label>
+            <Checkbox isSelected={manual} onChange={setManual}>使用已导入的催收成本表</Checkbox>
             <a className="wa-link" href={menuPath('data/prepare',context)}>下载成本表</a>
           </div>
           {!manual && Array.from({length:costRows},(_,i)=><div key={i} className="wa-form">
-            <label>账龄档<select name={'band'+i}>{state.bands.map(b=><option key={b}>{b}</option>)}</select></label>
-            <label>催收阶段<select name={'stage'+i}>{state.stages.map(s=><option key={s}>{s}</option>)}</select></label>
-            <label>单位成本（元）<input required min="0.01" step="0.01" name={'cost'+i} type="number"/></label>
-            <label>预计回收率（0 到 1）<input required min={0} max={1} step="any" name={'rate'+i} type="number"/></label>
+            <label>账龄档<NativeSelect name={'band'+i}>{state.bands.map(b=><option key={b}>{b}</option>)}</NativeSelect></label>
+            <label>催收阶段<NativeSelect name={'stage'+i}>{state.stages.map(s=><option key={s}>{s}</option>)}</NativeSelect></label>
+            <label>单位成本（元）<Input required min="0.01" step="0.01" name={'cost'+i} type="number"/></label>
+            <label>预计回收率（0 到 1）<Input required min={0} max={1} step="any" name={'rate'+i} type="number"/></label>
           </div>)}
-          {!manual && <div className="wa-actions"><button className="wa-link" type="button" onClick={()=>setCostRows(costRows+1)}>增加阶段</button>
-            {costRows>1 && <button className="wa-link" type="button" onClick={()=>setCostRows(costRows-1)}>删除末行</button>}</div>}
+          {!manual && <div className="wa-actions"><Button variant="link" type="button" onClick={()=>setCostRows(costRows+1)}>增加阶段</Button>
+            {costRows>1 && <Button variant="link" type="button" onClick={()=>setCostRows(costRows-1)}>删除末行</Button>}</div>}
         </>}
-        <div className="wa-actions"><button disabled={pending} className="wa-primary">{pending?'正在计算…':tool==='quality'?'检查收费数据':'运行测算'}</button>
-          {tool==='stress' && <button className="wa-button" type="reset" onClick={()=>{setBaselineOnly(true);setPrior(undefined);setScenario('开发商集中违约');}}>清空假设</button>}
+        <div className="wa-actions"><BoardButton disabled={pending} type="submit" variant="primary">{pending?'正在计算…':tool==='quality'?'检查收费数据':'运行测算'}</BoardButton>
+          {tool==='stress' && <BoardButton variant="secondary" type="reset" onClick={()=>{setBaselineOnly(true);setPrior(undefined);setScenario('开发商集中违约');}}>清空假设</BoardButton>}
           <a className="wa-link" href={menuPath(tool==='quality'?'data/details':'data/quality',context)}>{tool==='quality'?'导入业务明细':'查看收费数据质量和费项分类'}</a>
         </div>
       </form>}
@@ -225,12 +230,12 @@ export default function CollectionToolkit({taskId,tool,windowId,readOnly}:{taskI
           void submit({action:'classify',fee_classes:fees,ledger_tolerance:values.get('tolerance')},'口径已确认，请重新检查收费数据');
         }}>
           <div className="wa-form">{result.fees?.map((fee,i)=><label key={fee}>{fee}
-            <select name={'fee'+i} disabled={!manager} defaultValue={state.caliber.fee_classes[fee] ?? ''}>
+            <NativeSelect name={'fee'+i} disabled={!manager} defaultValue={state.caliber.fee_classes[fee] ?? ''}>
               <option value="">未归类</option>{['物业费本体','增值服务','代收代缴'].map(c=><option key={c}>{c}</option>)}
-            </select></label>)}
-            <label>允许差额（元）<input name="tolerance" type="number" min={0} step="0.01" required defaultValue={state.caliber.ledger_tolerance} disabled={!manager}/></label>
+            </NativeSelect></label>)}
+            <label>允许差额（元）<Input name="tolerance" type="number" min={0} step="0.01" required defaultValue={state.caliber.ledger_tolerance} disabled={!manager}/></label>
           </div>
-          {manager && <button className="wa-button" disabled={pending}>确认口径</button>}
+          {manager && <BoardButton type="submit" variant="secondary" disabled={pending}>确认口径</BoardButton>}
         </form>
       </section>
       <section className="wa-card"><h2>历史覆盖与账龄改动</h2>
@@ -258,13 +263,13 @@ export default function CollectionToolkit({taskId,tool,windowId,readOnly}:{taskI
           e.preventDefault();const fields=new FormData(e.currentTarget);
           void submit({action:'propose',values:{...latest?.values,[String(fields.get('group'))]:Object.fromEntries(thresholds.map(k=>[k,fields.get(k)]))}},'阈值提案已保存');
         }}>
-          <div className="wa-form"><label>业态<select name="group">{['住宅','商办','车位','园区'].map(t=><option key={t}>{t}</option>)}</select></label>
-            {thresholds.map(k=><label key={k}>{names[k]}<input name={k} required min={0} step="any" type="number"/></label>)}</div>
-          <button disabled={pending} className="wa-button">提议阈值</button>
+          <div className="wa-form"><label>业态<NativeSelect name="group">{['住宅','商办','车位','园区'].map(t=><option key={t}>{t}</option>)}</NativeSelect></label>
+            {thresholds.map(k=><label key={k}>{names[k]}<Input name={k} required min={0} step="any" type="number"/></label>)}</div>
+          <BoardButton disabled={pending} type="submit" variant="secondary">提议阈值</BoardButton>
         </form>
         {latest && <><h3>第 {latest.version} 版 · {latest.status==='confirmed'?'已确认':'待确认'}</h3>
           <Table rows={Object.entries(latest.values).map(([segment,v])=>({segment,...v}))} cols={['segment',...thresholds]}/>
-          {manager && latest.status==='proposed' && <button disabled={pending} className="wa-button" onClick={()=>void submit({action:'confirm',version:latest.version},'阈值已确认，请重新测算')}>确认阈值</button>}</>}
+          {manager && latest.status==='proposed' && <BoardButton disabled={pending} variant="secondary" onClick={()=>void submit({action:'confirm',version:latest.version},'阈值已确认，请重新测算')}>确认阈值</BoardButton>}</>}
       </section>}
     </>}
     {tool==='gap' && result && <section className="wa-card">
@@ -307,10 +312,10 @@ export default function CollectionToolkit({taskId,tool,windowId,readOnly}:{taskI
     {tool==='migration' && result && <section className="wa-card"><h2>同批欠费的一年后余额</h2>
       <p>一年前 {display('amount',result.cohort?.start)} 元　仍未收回 {display('amount',result.cohort?.remaining)} 元　占比 {display('rate',result.cohort?.rate)}</p>
       <p>未参与计算的年份　{result.ignored_years?.join('、')||'无'}　开发商占比 {display('rate',result.developer_share)}</p>
-      <div className="wa-actions"><select className="wa-input" aria-label="样本区间" value={recent?'recent':'all'} onChange={e=>setRecent(e.target.value==='recent')}>
-        <option value="all">全部年份</option><option value="recent">近两年</option></select>
+      <div className="wa-actions"><NativeSelect aria-label="样本区间" value={recent?'recent':'all'} onChange={e=>setRecent(e.target.value==='recent')}>
+        <option value="all">全部年份</option><option value="recent">近两年</option></NativeSelect>
         {(recent?result.recent:result.all)?.some(row=>row.proposal!=null) &&
-          <button className="wa-button" disabled={locked || pending} onClick={()=>void submit({action:'propose',id:state?.last?.id,period:recent?'recent':'all'},'历史比例提案已送至计提政策页。请经理带入原提案、补齐分档并填写调整理由后确认。')}>提议计提比例</button>}
+          <BoardButton variant="secondary" disabled={locked || pending} onClick={()=>void submit({action:'propose',id:state?.last?.id,period:recent?'recent':'all'},'历史比例提案已送至计提政策页。请经理带入原提案、补齐分档并填写调整理由后确认。')}>提议计提比例</BoardButton>}
         <a className="wa-link" href={menuPath('fin/policy',context)}>查看计提政策</a></div>
       <Table rows={recent?result.recent:result.all} cols={['party','band','periods','amount','remained','rate','proposal']} labels={{rate:'迁徙率'}}/>
       <details><DisclosureSummary>各年迁徙率与新滚入 365 天以上欠费</DisclosureSummary>

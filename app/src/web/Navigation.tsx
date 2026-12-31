@@ -1,6 +1,10 @@
+import { CommandPalette, CommandPaletteItem } from '@/components/boardui/base/command-palette/command-palette.js';
+import { Kbd } from '@/components/boardui/base/kbd/kbd.js';
+import { NativeSelect } from '@/components/ui/native-select.js';
+import { Button } from '@/components/ui/button.js';
 import { readCopy, writeCopy } from '../views/analysis/workingCopy.js';
-import { DisclosureSummary } from '../components/Disclosure.js';
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { Popover, PopoverTrigger } from '@/components/boardui/base/popover/popover.js';
+import { useEffect, useState, type ReactNode } from 'react';
 import { RiArrowRightSLine, RiChat3Line, RiMenuLine, RiSearchLine, RiNotification3Line, RiBuildingLine } from '@remixicon/react';
 import shortcuts from '../../../foundry/resources/tool_contracts/shortcuts.json';
 import { periodTitle, type Workspace } from './api.js';
@@ -17,8 +21,6 @@ export function Navigation({w,children,stale,assistant,onAssistant}: {
   });
   const [open,setOpen] = useState(false);
   const [search,setSearch] = useState(false);
-  const [query,setQuery] = useState('');
-  const dlg = useRef<HTMLDialogElement>(null);
   const top = primaryMenu(mode,user.role);
   const taskMode = mode === 'A' && user.role !== 'viewer';
   const topics = w.tasks.filter(t => !periods.tasks.some(r => r.kind === 'monthly' && r.id === t.id));
@@ -30,16 +32,12 @@ export function Navigation({w,children,stale,assistant,onAssistant}: {
   const groups = [...new Map(tabs.map(row => [row.group,row])).keys()];
   const leaves = tabs.filter(t => t.group === page.group);
   const todos = w.progress?.todo ?? [];
-  function startSearch() { setQuery(''); setSearch(true); }
   useEffect(() => {
-    const key = (event: KeyboardEvent) => {
-      if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') { event.preventDefault(); startSearch(); }
-      if (event.key === 'Escape') setOpen(false);
-    };
-    window.addEventListener('keydown',key);
-    return () => window.removeEventListener('keydown',key);
-  },[]);
-  useEffect(() => {if (search) dlg.current?.showModal(); else if (dlg.current?.open) dlg.current.close();},[search]);
+    if (!open) return;
+    const dismiss = (event: KeyboardEvent) => { if (event.key === 'Escape') setOpen(false); };
+    window.addEventListener('keydown',dismiss);
+    return () => window.removeEventListener('keydown',dismiss);
+  },[open]);
   const select = (id:PageId) => { setOpen(false); go(id); };
   const link = (id:Section) => {
     const Icon = sections[id][2];
@@ -65,7 +63,6 @@ export function Navigation({w,children,stale,assistant,onAssistant}: {
       options.push({label:'助手 › '+s.label+' /'+s.id,run:() => void w.ask(s.prompt)});
     });
   }
-  const choices = options.filter(row => row.label.toLowerCase().includes(query.toLowerCase().trim()));
   return <div className="wa-shell" data-rail={open} data-chat={assistant}>
     {open && <button className="wa-scrim" aria-label="收起菜单" onClick={() => setOpen(false)} />}
     <nav className="wa-rail" aria-label="主菜单">
@@ -75,42 +72,51 @@ export function Navigation({w,children,stale,assistant,onAssistant}: {
           <div key={group}><h2>{group}</h2>{top.filter(id => sections[id][0] === group).map(link)}</div>)}
       </div>
       <div className="wa-bottom">
-        <select aria-label="试用菜单结构" value={mode} onChange={e => {
+        <NativeSelect className="text-caption-1-medium" aria-label="试用菜单结构" value={mode} onChange={e => {
           const value = e.target.value as Candidate;
           writeCopy('faf.menu',value); setMode(value);
           if (!primaryMenu(value,user.role).includes(page.section)) select('home');
-        }}>{Object.entries(candidates).map(([id,label]) => <option key={id} value={id}>{label}</option>)}</select>
+        }}>{Object.entries(candidates).map(([id,label]) => <option key={id} value={id}>{label}</option>)}</NativeSelect>
         {link('guide')}{link('me')}
       </div>
     </nav>
     <div className="wa-pane">
       <header className="wa-context">
-        <button className="wa-mobile-menu" aria-label="展开菜单" onClick={() => setOpen(true)}><RiMenuLine size={19}/></button>
-        <label className="wa-workspace"><RiBuildingLine size={17}/><select aria-label="工作空间" value={workspaceId} disabled>
-          <option>{workspaceId}</option></select></label>
+        <Button className="hidden max-[1025px]:inline-flex" variant="ghost" size="icon" aria-label="展开菜单" onClick={() => setOpen(true)}><RiMenuLine size={19}/></Button>
+        <span className="wa-workspace" title={workspaceId}><RiBuildingLine size={17} aria-hidden/><span className="sr-only">工作空间</span>{workspaceId}</span>
         <span className="wa-sep">/</span>
-        <select aria-label="期间与版本" value={period?.id ?? ''} onChange={e => {
+        <NativeSelect aria-label="期间与版本" value={period?.id ?? ''} onChange={e => {
           const next = periods.windows.find(row => row.id === e.target.value);
           if (next) go(page.id,{period:next.period,version:String(next.version)});
-        }}><option disabled value="">未选择期间</option>{periods.windows.map(p => <option value={p.id} key={p.id}>{periodTitle(p)}</option>)}</select>
-        {stale && <button className="wa-link" onClick={() => go(page.id,{version:undefined})}>有新版本</button>}
-        {inTopic && <select aria-label="专题" value={task?.id ?? ''} onChange={e => go(page.id,{topic:e.target.value})}>
-          {topics.map(t => <option key={t.id} value={t.id}>{t.title}</option>)}</select>}
+        }}><option disabled value="">未选择期间</option>{periods.windows.map(p => <option value={p.id} key={p.id}>{periodTitle(p)}</option>)}</NativeSelect>
+        {stale && <Button variant="link" onClick={() => go(page.id,{version:undefined})}>有新版本</Button>}
+        {inTopic && <NativeSelect aria-label="专题" value={task?.id ?? ''} onChange={e => go(page.id,{topic:e.target.value})}>
+          {topics.map(t => <option key={t.id} value={t.id}>{t.title}</option>)}</NativeSelect>}
         <div className="wa-right">
           <span className="wa-person" title={roleName[user.role]}>{user.id}</span>
-          {user.role !== 'viewer' && <details className="wa-notifications"><DisclosureSummary><RiNotification3Line size={18}/><span className="sr-only">通知</span></DisclosureSummary>
-            <div>{!todos.length && <p>暂无待办通知</p>}{todos.map((t,i) => <button key={i} onClick={e => {
-              e.currentTarget.closest('details')?.removeAttribute('open'); go(targets[t.target ?? t.kind] ?? 'home');
-            }}>{t.text}</button>)}</div></details>}
-          <button onClick={startSearch} aria-label="快速搜索"><RiSearchLine size={17}/><kbd>⌘K</kbd></button>
-          <button aria-label="助手" aria-pressed={assistant} onClick={onAssistant}><RiChat3Line size={17}/><span>助手</span></button>
+          {user.role !== 'viewer' && <PopoverTrigger>
+            <Button variant="ghost" size="icon" aria-label="通知"><RiNotification3Line size={18}/></Button>
+            <Popover placement="bottom end" aria-label="通知" dialogClassName="grid gap-1 p-2">
+              {({close}) => todos.length ? todos.map((t,i) => <Button key={i} variant="ghost"
+                className="h-auto w-full justify-start whitespace-normal px-3 py-2 text-start leading-normal"
+                onClick={() => {close();go(targets[t.target ?? t.kind] ?? 'home');}}>{t.text}</Button>)
+                : <p className="p-2 text-text-secondary">暂无待办通知</p>}
+            </Popover>
+          </PopoverTrigger>}
+          <Button variant="ghost" size="sm" onClick={()=>setSearch(true)} aria-label="快速搜索" aria-haspopup="dialog">
+            <RiSearchLine size={17}/><Kbd className="max-[1025px]:hidden">⌘K</Kbd>
+          </Button>
+          <Button id="assistant-trigger" size="sm" variant={assistant?'secondary':'ghost'} aria-label="助手"
+            aria-pressed={assistant} aria-expanded={assistant} disabled={inTopic && !task && !assistant} aria-controls={assistant?'assistant-panel':undefined} onClick={onAssistant}>
+            <RiChat3Line size={17}/><span>助手</span>
+          </Button>
         </div>
       </header>
       <div className="wa-columns">
         <div className="wa-page">
           <div className="wa-heading">
             <h1>{title(page.section)}{inTopic && <><RiArrowRightSLine aria-hidden size={20}/>{task?.title}</>}</h1>
-            {inTopic && <button className="wa-link" onClick={() => select('topics')}>返回列表</button>}
+            {inTopic && <Button variant="link" onClick={() => select('topics')}>返回列表</Button>}
           </div>
           {taskMode && active === 'topics' && <nav aria-label="任务功能" className="wa-tabs">
             {(['topics','data','fin','ops','close'] as const).map(id => <button key={id} aria-current={id === page.section ? 'page' : undefined} onClick={() => select(id)}>{title(id)}</button>)}</nav>}
@@ -119,17 +125,17 @@ export function Navigation({w,children,stale,assistant,onAssistant}: {
               onClick={() => select(tabs.find(t => t.group === group)!.id)}>{group}</button>)}</nav>}
           {leaves.length > 1 && <nav aria-label="三级菜单" className="wa-tabs wa-sub">
             {leaves.map(t => <button key={t.id} aria-current={page.id === t.id ? 'page' : undefined} onClick={() => select(t.id)}>{t.title}</button>)}</nav>}
-          {stale && <p className="wa-notice">正在查看历史版本。<button className="wa-link" onClick={() => go(page.id,{version:undefined})}>切换到最新版本</button></p>}
+          {stale && <p className="wa-notice">正在查看历史版本。<Button variant="link" onClick={() => go(page.id,{version:undefined})}>切换到最新版本</Button></p>}
           {Array.isArray(children) ? children[0] : children}
         </div>
         {Array.isArray(children) && children.slice(1)}
       </div>
     </div>
-    <dialog className="wa-search" ref={dlg} aria-label="快速搜索" onClose={() => setSearch(false)}>
-      <input autoFocus placeholder="搜索菜单、期间、专题、文稿、看板和快捷命令" aria-label="搜索内容" value={query} onChange={e => setQuery(e.target.value)}
-        onKeyDown={e => {if(e.key === 'Enter' && choices.length){setSearch(false);choices[0].run();}}}/>
-      {choices.map((row,i) => <button key={i} onClick={() => {setSearch(false);row.run();}}>{row.label}</button>)}
-      {!choices.length && <p>找不到匹配项</p>}
-    </dialog>
+    <CommandPalette isOpen={search} onOpenChange={setSearch} aria-label="快速搜索"
+      placeholder="搜索菜单、期间、专题、文稿、看板和快捷命令" emptyState="找不到匹配项"
+      footer={<><span>方向键选择</span><span>回车打开</span><span>Esc 退出</span></>}>
+      {options.map(({label,run},i) =>
+        <CommandPaletteItem key={i} id={String(i)} textValue={label} onAction={run}>{label}</CommandPaletteItem>)}
+    </CommandPalette>
   </div>;
 }

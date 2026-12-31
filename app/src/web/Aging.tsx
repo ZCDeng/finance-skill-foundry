@@ -1,3 +1,8 @@
+import { Textarea } from '@/components/ui/textarea.js';
+import { NativeSelect } from '@/components/ui/native-select.js';
+import { Input } from '@/components/ui/input.js';
+import { Button as BoardButton } from '@/components/boardui/base/buttons/button.js';
+import { Button } from '@/components/ui/button.js';
 import { useState } from 'react';
 import { periodPath, request, useAction, useRead, type Workspace } from './api.js';
 import { openJournal } from './ProvisionJournals.js';
@@ -40,8 +45,8 @@ export function Rows({rows,drill}:{rows:Row[]; drill?:(row:Row)=>void}) {
   const keys = Object.keys(rows[0]).filter(k=>typeof rows[0][k] !== 'object' || rows[0][k] === null);
   return <div className="wa-table"><table><thead><tr>{keys.map(k=><th key={k}>{words[k] ?? k}</th>)}{drill && <th>明细</th>}</tr></thead>
     <tbody>{rows.slice(0,limit).map((r,i)=><tr key={i}>{keys.map(k=><td key={k} title={String(r[k] ?? '')}>{display(k,r[k])}</td>)}
-      {drill && <td><button className="wa-link" onClick={()=>drill(r)}>下钻</button></td>}</tr>)}</tbody></table>
-    {rows.length>limit && <button className="wa-button" onClick={()=>setLimit(limit+100)}>显示更多（共 {rows.length} 行）</button>}</div>;
+      {drill && <td><Button variant="link" onClick={()=>drill(r)}>下钻</Button></td>}</tr>)}</tbody></table>
+    {rows.length>limit && <BoardButton variant="secondary" onClick={()=>setLimit(limit+100)}>显示更多（共 {rows.length} 行）</BoardButton>}</div>;
 }
 
 export function AgingPage({w,engine}:{w:Workspace;engine:React.ReactNode}) {
@@ -57,25 +62,25 @@ export function AgingPage({w,engine}:{w:Workspace;engine:React.ReactNode}) {
       <span>{w.period!.period} · v{w.period!.version}{w.readOnly?' · 只读':''}
         {data?.scheme && '　'+(data.scheme==='months'?'按月数':'按自然年')+' · 收缴率口径 v'+data.caliber_version}</span>
       {!w.readOnly && w.session.user.role==='manager' &&
-        <button className="wa-link" onClick={()=>w.go('data/details')}>配置账龄分档与个人客户性质</button>}
+        <Button variant="link" onClick={()=>w.go('data/details')}>配置账龄分档与个人客户性质</Button>}
     </div>
     <nav className="wa-tabs wa-sub" aria-label="账龄对象">{Object.entries({...groups,reconcile:'与账面核对'}).map(([k,label])=>
       <button aria-current={group===k?'page':undefined} key={k} onClick={()=>{setGroup(k as typeof group);setDepth(0);setWhere({});}}>{label}</button>)}</nav>
     {group !== 'reconcile' && <form className="wa-actions" key={group} onSubmit={e=>{
       e.preventDefault();setDepth(0);setWhere(Object.fromEntries(new FormData(e.currentTarget)) as Record<string,string>);
     }}>{['city','project','property_type','space_status','fee_item','bucket'].map(k=>
-        <input className="wa-input" key={k} aria-label={words[k]} name={k} placeholder={words[k]}/>)}
-      <button className="wa-button">筛选</button></form>}
-    {error ? <div className="wa-card">{error} {detail && !w.readOnly && <button className="wa-link" onClick={()=>w.go('data/details')}>导入明细并生成底表</button>}</div> :
+        <Input key={k} aria-label={words[k]} name={k} placeholder={words[k]}/>)}
+      <BoardButton type="submit" variant="secondary">筛选</BoardButton></form>}
+    {error ? <div className="wa-card">{error} {detail && !w.readOnly && <Button variant="link" onClick={()=>w.go('data/details')}>导入明细并生成底表</Button>}</div> :
       !data ? <p role="status">正在读取账龄…</p> : group === 'reconcile' ?
         <Rows rows={[{label:'三类合计',...data.reconciliation.ar_gross},{label:'一年以上',...data.reconciliation.ar_over_1y}]}/> :
         <>
           <section className="wa-card"><h2>截至 {data.as_of} · 元</h2><Rows rows={[data.summary]}/>
             <Rows rows={Object.entries(data.buckets).map(([bucket,balance])=>({bucket,balance}))}/></section>
           <div className="wa-actions">{levels.slice(0,detail ? depth+1 : 2).map((l,i)=>
-            <button className="wa-button" disabled={i===depth} key={l} onClick={()=>{
+            <BoardButton variant="secondary" disabled={i===depth} key={l} onClick={()=>{
               setDepth(i);setWhere(Object.fromEntries(Object.entries(where).filter(([key])=>!dimensions.includes(key)|| dimensions.indexOf(key)<i)));
-            }}>{words[dimensions[i]]}</button>)}</div>
+            }}>{words[dimensions[i]]}</BoardButton>)}</div>
           <Rows rows={data.rows} drill={depth<(detail?3:1) ? row=>{
             const filters = Object.fromEntries(dimensions.slice(0,depth+1).map(k=>[k,String(row[k])]));
             setWhere({...where,...filters});setDepth(depth+1);
@@ -110,17 +115,17 @@ function AgingCaliber({w}:{w:Workspace}) {
   }}>
     <h2>收缴率口径 · 账龄与个人客户{version?' · v'+version:' · 待确认'}</h2>
     <div className="wa-form">
-      <label>账龄分档<select name="scheme" defaultValue={data.effective.aging_scheme}>
+      <label>账龄分档<NativeSelect name="scheme" defaultValue={data.effective.aging_scheme}>
         <option value="calendar">自然年（当年、上年、前年、更早）</option>
         <option value="months">月数（每 12 个月一档）</option>
-      </select></label>
+      </NativeSelect></label>
       <label>个人客户性质（多个取值用逗号分隔）
-        <input required name="personal" defaultValue={data.effective.personal_customer_types.join('、')}/></label>
+        <Input required name="personal" defaultValue={data.effective.personal_customer_types.join('、')}/></label>
     </div>
     <p>按账单账期分档，未到期单列。关联方产权始终归为关联方。</p>
-    <div className="wa-actions"><button className="wa-button" disabled={pending}>确认账龄口径</button>
+    <div className="wa-actions"><BoardButton type="submit" variant="secondary" disabled={pending}>确认账龄口径</BoardButton>
       {notice && <span role="status">{notice}</span>}</div>
-    {error && <p role="alert">{error}　<button type="button" className="wa-link" onClick={()=>refresh(v=>v+1)}>重新读取</button></p>}
+    {error && <p role="alert">{error}　<Button type="button" variant="link" onClick={()=>refresh(v=>v+1)}>重新读取</Button></p>}
   </form>;
 }
 
@@ -140,9 +145,9 @@ export function BuildAging({w}:{w:Workspace}) {
     },'已生成欠费账龄底表。');
   }}>
     <h2>欠费账龄底表</h2><p>请先确认应收、实收、房产主数据和收缴率口径。可以同时加入机构客户发票台账。</p>
-    <div className="wa-form"><label>统计日<input required type="date" name="as_of" defaultValue={w.period.as_of}/></label>
+    <div className="wa-form"><label>统计日<Input required type="date" name="as_of" defaultValue={w.period.as_of}/></label>
       <label>发票台账（可选）<input name="invoices" type="file" accept=".json"/></label></div>
-    <button className="wa-button" disabled={pending}>生成底表</button>
+    <BoardButton type="submit" variant="secondary" disabled={pending}>生成底表</BoardButton>
     {notice && meta && <p role="status">{notice}{meta.as_of} · {meta.count} 条未收记录</p>}{error && <p role="alert">{error}</p>}
   </form></>;
 }
@@ -154,12 +159,12 @@ function RateField({group,bucket,index,source}:{group:string;bucket:string;index
   const [band,setBand]=useState(original[suggested] != null?suggested:'');
   const field=group+':'+bucket;
   return <label>{bucketName(bucket)}
-    {Object.keys(original).length>0 && <select name={'source:'+field} aria-label={groups[group as Group]+bucketName(bucket)+'来源'}
+    {Object.keys(original).length>0 && <NativeSelect name={'source:'+field} aria-label={groups[group as Group]+bucketName(bucket)+'来源'}
       value={band} onChange={e=>setBand(e.target.value)}>
       <option value="">手工补齐</option>
       {Object.entries(original).map(([key,value])=><option key={key} value={key}>{key} · {value}</option>)}
-    </select>}
-    <input key={band} name={field} aria-label={groups[group as Group]+bucketName(bucket)+'比例'} defaultValue={original[band] ?? ''}
+    </NativeSelect>}
+    <Input key={band} name={field} aria-label={groups[group as Group]+bucketName(bucket)+'比例'} defaultValue={original[band] ?? ''}
       type="number" min={0} max={1} step="any" required/>
   </label>;
 }
@@ -183,7 +188,7 @@ function PolicyForm({base,period,source,submit,pending}:{base:Base;period:string
       ...(source?{source_policy_id:source.id,mapping,adjustment_reason:form.get('adjustment_reason')}:{})});
   }}>
     <div className="wa-split"><h2>{source?'补齐历史提案 v'+source.version:'按组合提议计提比例'}</h2>
-      <label>生效期间 <input className="wa-input" required type="month" name="effective_period" defaultValue={period}/></label></div>
+      <label>生效期间 <Input required type="month" name="effective_period" defaultValue={period}/></label></div>
     <p>按 {base.as_of} 底表逐档填写 0 至 1 之间的比例，不预设缺档比例。</p>
     {source && <p className="wa-notice">已按年限顺序带入有样本的比例。迁徙率按到期天数分档，与账单账期和机构发票分档有差别，请逐档核对来源。未到期和机构档需手工选择或补齐。</p>}
     {(Object.keys(groups) as Group[]).map(group=><div key={group}>
@@ -192,9 +197,9 @@ function PolicyForm({base,period,source,submit,pending}:{base:Base;period:string
         <RateField key={bucket} group={group} bucket={bucket} index={index} source={source}/>)}</div>
     </div>)}
     {source && <label className="wa-stack">分档补齐与比例调整理由
-      <textarea className="wa-input" name="adjustment_reason" maxLength={500} rows={2} required/></label>}
-    <div className="wa-actions"><button className="wa-primary" disabled={pending}>
-      {source?'保存补齐后的政策提案':'提议计提政策'}</button><span>经理确认后生效。</span></div>
+      <Textarea name="adjustment_reason" maxLength={500} rows={2} required/></label>}
+    <div className="wa-actions"><BoardButton type="submit" variant="primary" disabled={pending}>
+      {source?'保存补齐后的政策提案':'提议计提政策'}</BoardButton><span>经理确认后生效。</span></div>
   </form>;
 }
 
@@ -233,14 +238,14 @@ function PolicyWorkspace({w}:{w:Workspace}) {
   });
   return <div className="wa-stack">
     {(error || policies.error) && <p role="alert">{error || policies.error}</p>}{notice && <p role="status">{notice}</p>}
-    {base.error && <section className="wa-card">{base.error}　{!w.readOnly && <button className="wa-link" onClick={()=>w.go('data/details')}>导入业务明细并生成底表</button>}</section>}
+    {base.error && <section className="wa-card">{base.error}　{!w.readOnly && <Button variant="link" onClick={()=>w.go('data/details')}>导入业务明细并生成底表</Button>}</section>}
     {editing ? <>
       {base.data && !w.readOnly && <>
-        {manager && historical.length>0 && <label>提案来源　<select className="wa-input" value={source?.id ?? ''}
+        {manager && historical.length>0 && <label>提案来源　<NativeSelect value={source?.id ?? ''}
           onChange={e=>setSourceId(e.target.value)}>
           <option value="">手工填写</option>
           {historical.map(row=><option key={row.id} value={row.id}>带入迁徙率提案 v{row.version} · {row.effective_period} · {row.window==='recent'?'近两年':'全部年份'}</option>)}
-        </select></label>}
+        </NativeSelect></label>}
         <PolicyForm key={base.data.id+':'+source?.id} period={p.period} base={base.data} pending={pending}
           source={source} submit={submit}/>
       </>}
@@ -261,22 +266,22 @@ function PolicyWorkspace({w}:{w:Workspace}) {
           {policy.adjustment_reason && <p>调整理由　{policy.adjustment_reason}</p>}
           {policy.mapping && <Rows rows={policy.mapping}/>}
           {!raw && policy.status==='proposed' && !replaced && !w.readOnly && manager &&
-            <div className="wa-actions"><button className="wa-button" disabled={pending || !base.data}
-              onClick={()=>submit('confirm',{id:policy.id})}>确认计提政策</button></div>}
+            <div className="wa-actions"><BoardButton variant="secondary" disabled={pending || !base.data}
+              onClick={()=>submit('confirm',{id:policy.id})}>确认计提政策</BoardButton></div>}
         </section>;
       })}
     </> : <>
       <section className="wa-card"><h2>坏账准备测算 · 估算</h2>
-        <p>{confirmed ? '采用已确认政策 · '+confirmed.effective_period+' v'+confirmed.version : '计提政策待确认'}　<button className="wa-link" onClick={()=>w.go('fin/policy')}>查看计提政策</button></p>
-        <button className="wa-primary" disabled={pending || !base.data || w.readOnly} onClick={calculate}>{confirmed ? '测算坏账准备' : '查看分档余额'}</button>
+        <p>{confirmed ? '采用已确认政策 · '+confirmed.effective_period+' v'+confirmed.version : '计提政策待确认'}　<Button variant="link" onClick={()=>w.go('fin/policy')}>查看计提政策</Button></p>
+        <BoardButton variant="primary" disabled={pending || !base.data || w.readOnly} onClick={calculate}>{confirmed ? '测算坏账准备' : '查看分档余额'}</BoardButton>
       </section>
       {result && <section className="wa-card wa-stack">
         {result.reason && <p>{result.reason}</p>}
         <p>估算合计　{result.total ?? '计提政策待确认'}　 账面准备　{result.book_value??'—'}　 差额　{result.difference??'—'}</p>
         <Rows rows={result.rows}/>
         {!w.readOnly && result.difference != null && Number(result.difference)!==0 && <div className="wa-actions">
-          <button className="wa-button" disabled={pending} onClick={()=>propose('adjustment')}>提议管理调整</button>
-          <button className="wa-button" disabled={pending} onClick={()=>propose('journal')}>起草补提分录</button>
+          <BoardButton variant="secondary" disabled={pending} onClick={()=>propose('adjustment')}>提议管理调整</BoardButton>
+          <BoardButton variant="secondary" disabled={pending} onClick={()=>propose('journal')}>起草补提分录</BoardButton>
           <span>需经理确认，不会过账。</span></div>}
       </section>}
     </>}

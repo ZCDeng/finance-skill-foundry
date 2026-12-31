@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { RadioCard } from '../../components/boardui/base/radio/radio-card.js';
 import { RadioGroup } from '../../components/boardui/base/radio/radio.js';
 import { CheckboxCard } from '../../components/boardui/base/checkbox/checkbox-card.js';
+import { Textarea } from '../../components/ui/textarea.js';
 import { Button } from '../../components/ui/button.js';
 import { object, records, string, type Data } from './conversation.js';
 
@@ -39,7 +40,7 @@ export function AskUserQuestionCard({calls, busy, onSubmit}: {
       const values = selected[key] ?? [];
       return <fieldset key={key} disabled={busy}>
         <legend>{label}{multiple && <small> · 可多选</small>}</legend>
-        {!options.length ? <textarea aria-label={label} value={values[0] ?? ''} rows={2}
+        {!options.length ? <Textarea aria-label={label} value={values[0] ?? ''} rows={2}
           onChange={event => choose(key, [event.target.value])}/> :
           multiple ? options.map(({label, description}) => <CheckboxCard key={label} title={label} description={description || undefined}
             isDisabled={busy} isSelected={values.includes(label)} onChange={checked =>

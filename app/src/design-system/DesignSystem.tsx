@@ -14,6 +14,9 @@ import {
 
 import { DisclosureSummary } from '@/components/Disclosure.js';
 import { Figure } from '@/components/Figure.js';
+import { ToolCallGroup } from '@/components/affectui/tool-call-card-clean.js';
+import { ThinkingLoader } from '@/components/affectui/thinking-loader-clean.js';
+import { MessageActions } from '@/components/affectui/message-actions-clean.js';
 import { AgentThinking } from '@/components/boardui/application/agent-thinking.js';
 import { Kbd } from '@/components/boardui/base/kbd/kbd.js';
 import { ProgressBar } from '@/components/boardui/base/progress/progress.js';
@@ -242,7 +245,7 @@ export function DesignSystem() {
       </div>
     </Section>
 
-    <Section title="BoardUI 原生控件与动效" note="React Aria 驱动的分段切换、进度条、以及用于对话与长计算的 AI 思考指示器。">
+    <Section title="BoardUI 原生控件与动效" note="React Aria 驱动的分段切换、进度条、以及长计算状态。">
       <div className="ds__card">
         <div className="ds__row">
           <SegmentedControl
@@ -260,6 +263,23 @@ export function DesignSystem() {
           <AgentThinking label="正在校验月结科目勾稽…" tone="accent" />
         </div>
         <ProgressBar label="8 月月结进度" value={68} showValueLabel />
+      </div>
+    </Section>
+
+    <Section title="AffectUI 财务助手" note="展开工具查看执行状态。复制操作只用于核验通过的最终答复。">
+      <div className="ds__card">
+        <div className="ds__row">
+          <ThinkingLoader label="正在思考" />
+          <ToolCallGroup calls={[
+            {index: 0, name: '读取套表', status: 'success'},
+            {index: 1, name: '核对收缴率', status: 'running'},
+            {index: 2, name: '匹配城市公司', status: 'attention'},
+          ]} />
+        </div>
+        <div className="ds__row">
+          <span>示例答复：已完成套表核对。</span>
+          <MessageActions verifiedText="已完成套表核对。" />
+        </div>
       </div>
     </Section>
 

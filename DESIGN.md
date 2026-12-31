@@ -36,7 +36,7 @@ components:
 
 **Creative North Star: "基于 BoardUI 的财务经理任务工作台"**
 
-2026-12-26 完成全站 UI、交互与动效升级，全面切换至 **BoardUI MIT 开源体系**（[BoardUI/boardui](https://github.com/BoardUI/boardui)，详见 [LICENSE](app/src/components/boardui/LICENSE.txt)）：采用中性纯净画布、动态强调色引擎（默认 BoardUI 蓝，可在设置页一键切换为经典 **FA 琥珀金** 或任意预设 / 自定义 `#rrggbb`）、左悬浮可折叠导航栏 + 全局 `⌘K` 命令面板、`react-aria-components` 无障碍原语、`@remixicon/react` 线性图标与 `motion` 细腻微交互；同时**完整保留** FA Foundry 的财务专业护栏：离线字体（Noto Sans SC、IBM Plex Mono、Asap Sharp）、会计括号与等宽小数对齐、独立于警示砖红的负数暗红、筛查灯、数字来源溯源与纸面打印规范。
+Web 工作台采用 [BoardUI](https://github.com/BoardUI/boardui/tree/8190cb4318307e7c3ed193e2a6bc6c18fcc73517) 的控件、主题和动效。财务助手沿用同一套令牌，在消息区使用 [AffectUI Clean](https://github.com/flohoeller/affectui/tree/c4ca5e1f70da04c2f360736ca4cae92480dca983/components)。两个项目的 MIT 许可分别保存在 [BoardUI](app/src/components/boardui/LICENSE.txt) 和 [AffectUI](app/src/components/affectui/LICENSE) 目录。
 
 样式来源为 [boardui-theme](app/src/styles/boardui-theme.css)、[boardui-typography](app/src/styles/boardui-typography.css)、[boardui-motion](app/src/styles/boardui-motion.css)、[tokens](app/src/styles/tokens.css)、[base](app/src/styles/base.css)、[公共控件](app/src/components/components.css)、[工作区](app/src/components/Workspace.tsx)和[成果样式](app/src/views/analysis.css)；产品事实见 [PRODUCT.md](PRODUCT.md)。
 
@@ -44,16 +44,18 @@ components:
 
 - FA 图形与 Asap Sharp 品牌字；离线 Noto Sans SC 中文工作界面；离线 IBM Plex Mono 财务数字。
 - BoardUI 中性层级表面（浅色 `#ffffff`/`#f7f7f7`/`#ebebeb`，深色 `#121212`/`#171717`/`#262626`）+ 动态 OKLCH 强调色引擎（`blue` 默认、`fa-gold` 经典预设、其余色系及自定义 Hex，持久化至 `preferences.json` 并同步工作区原生对话栏）。
-- 悬浮可折叠左侧导航栏（`244px ↔ 60px`，`--fnd-radius-card` 24px 圆角与 `shadow-sidebar`）+ 全局 `⌘K` 命令面板（`FoundryCommandPalette`）；持续对话与六步成果并排，窄窗下自动收窄侧栏优先让出工作区空间。
+- Web 版在宽屏显示左侧导航。窄屏用菜单按钮打开导航栏。财务助手在宽屏与当前页面并排，在窄屏覆盖内容区。
 - 全量清除 `radix-ui`、`lucide-react`、`cmdk`、`react-day-picker` 历史依赖，原语层全部建立在 BoardUI + React Aria + Remix Icons + `@internationalized/date` 之上。
 - 按真实参数、来源、版本和状态呈现结果与文稿，导出 Word / PDF / HTML / 一页纸保持既定纸面规范不变。
 
-## BoardUI 体系重构与动效约定（2026-12-26）
+## Web 工作台组件约定
 
 - **令牌与动态强调色引擎**：[boardui-theme.css](app/src/styles/boardui-theme.css) 提供 BoardUI 中性面与语义令牌，[accent.ts](app/src/components/boardui/theme/accent.ts) 在运行时生成完整 OKLCH 强调色阶（50–950）与对比安全文字色（浅色 `accent-text` 与深色 `accent-300`），通过 [theme-bridge.tsx](app/src/components/boardui/theme/theme-bridge.tsx) 注入 `document.documentElement[data-accent]`，并同步映射到 `--fnd-accent` / `--fnd-selected` / `--fnd-focus`。默认 `blue`，设置页「显示 → 主题强调色」提供 `BoardUI 蓝`、`FA 琥珀金`（`fa-gold`）、靛蓝、青绿、紫、玫瑰与自定义 `#rrggbb` 输入。
-- **应用壳与全局命令面板**：顶部主导航条替换为左侧悬浮导航栏 [FoundrySidebar.tsx](app/src/components/FoundrySidebar.tsx)（展开 244px、折叠 60px，内置顶部 `⌘K` 快速入口、总览 / 工作区 / 成果库主导航、底部指南 / 主题切换 / 设置）；工作区在窗口宽度 `< 1600px` 时自动折叠为 60px 图标条，确保 `1080×720` 与 `1440×900` 下双栏对话与成果区空间充裕。按下 `⌘K` / `Ctrl+K` 呼出 [FoundryCommandPalette.tsx](app/src/components/FoundryCommandPalette.tsx)（支持搜索页面、最近任务、当前任务六步、新建任务与快速切换 `BoardUI 蓝` / `FA 琥珀金`），打开任何弹层或命令面板时均经 `useNativeCover` 临时收起 Electron 原生对话视图，避免原生 WebContentsView 遮挡浮层。
-- **动效与主题切换**：外观开关 [ThemeSwitch.tsx](app/src/components/ThemeSwitch.tsx) 支持基于点击坐标的圆形扩散 View Transition（`applyAppearanceWithTransition`，不支持或开启减少动态效果时瞬切）；按钮采用 BoardUI `button-press-motion`（`scale(0.985)` 微按压），浮层与命令面板采用 150ms `scale(0.95) + blur(2px)` 柔焦淡入；工作台启动等待升级为 BoardUI `AgentThinking`（`variant="infinity"`，`tone="accent"`），继续支持 `prefers-reduced-motion` 静帧降级。
-- **右侧原生对话栏**与财务工作台共用 BoardUI 令牌和强调色。工作区内两栏独立滚动，打开命令面板期间保持消息流和输入草稿。只有 Formulator 仍需原生视图遮罩。
+- [Web 导航](app/src/web/Navigation.tsx)使用 BoardUI 命令面板、快捷键提示和通知浮层。用 ⌘K 或 Ctrl+K 搜索可访问的菜单、期间、专题、文稿、看板与助手指令。方向键选择，回车执行，Esc 返回。
+- 主要和次要操作使用 [BoardUI Button](app/src/components/boardui/base/buttons/button.tsx)，表单提交显式指定 `type="submit"`。文字操作使用 [Button](app/src/components/ui/button.tsx) 的 `link` 样式。表单沿用项目的 Input、NativeSelect 和 Textarea。文件选择、行导航和需要光标位置的对话输入保留原生语义。
+- [对话面板](app/src/views/conversation/ConversationPane.tsx)保留历史、共享范围、草稿和权限。空白对话只显示服务端提供的常用指令，点选后填入输入框。指令不自动发送。
+- [AffectUI 适配](app/src/components/affectui/README.md)负责思考提示、工具执行状态和复制反馈。工具组只接收显示名、序号与状态。财务答复须通过当前任务、会话和正文摘要核验后才可复制。工具参数、原始结果和推理内容不进入状态组件。
+- 构建后运行 `python app/tests/check_web_agent_ui.py`。脚本启动隔离的 Web 服务并模拟模型事件，用浏览器检查键盘导航、草稿、工具展开、答复复制和焦点返回。设置 `FOUNDRY_AGENT_SCREENSHOTS` 可保存浅色、深色界面截图。
 - **五档圆角体系**：`--fnd-radius-mark`（8px）、`--fnd-radius-control`（10px）、`--fnd-radius-container`（16px）、`--fnd-radius-card`（24px，用于悬浮侧栏、总览驾驶舱主卡、初次使用入口卡、汇报大卡）、`--fnd-radius-pill`（9999px），全部页面 CSS 继续受 `tokens.test.ts` 的令牌圆角、九档字号与 4px 间距网格自动化检查约束。
 
 ## 中文排版、信息架构与 BoardUI 组件深化（2026-12-29）

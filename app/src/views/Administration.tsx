@@ -1,3 +1,7 @@
+import { Checkbox } from '@/components/boardui/base/checkbox/checkbox.js';
+import { Input } from '@/components/ui/input.js';
+import { NativeSelect } from '@/components/ui/native-select.js';
+import { Button as BoardButton } from '@/components/boardui/base/buttons/button.js';
 import { useEffect, useState } from 'react';
 import { webSession } from '../lib/webBridge.js';
 import { roleName, type Role } from '../web/menu.js';
@@ -17,17 +21,17 @@ function MemberRow({member,session,refresh}:{member:Member;session:Session;refre
   return <section className="wa-card wa-stack">
     <h3>{member.id}</h3>
     <div className="wa-form">
-      <label>工作空间角色<select disabled={!edit} value={role} onChange={e=>setRole(e.target.value as Role)}>
+      <label>工作空间角色<NativeSelect disabled={!edit} value={role} onChange={e=>setRole(e.target.value as Role)}>
         {Object.entries(roleName).map(([key,name])=><option key={key} value={key}>{name}</option>)}
-      </select></label>
-      <label>可见组织（留空可查看全部）<input disabled={!edit} value={scope}
+      </NativeSelect></label>
+      <label>可见组织（留空可查看全部）<Input disabled={!edit} value={scope}
         onChange={e=>setScope(e.target.value)} placeholder="用顿号分隔组织编号"/></label>
     </div>
-    {edit && <button className="wa-button" disabled={pending} onClick={()=>perform(async()=>{
+    {edit && <BoardButton variant="secondary" disabled={pending} onClick={()=>perform(async()=>{
       await request('/api/admin/members/'+encodeURIComponent(member.id),session,{
         role,organizations:scope.split(/[,，、]/).map(x=>x.trim()).filter(Boolean)});
       refresh();
-    },'已保存，成员需重新登录')}>保存权限</button>}
+    },'已保存，成员需重新登录')}>保存权限</BoardButton>}
     {(notice||error) && <p role={error?'alert':'status'}>{error||notice}</p>}
   </section>;
 }
@@ -48,10 +52,10 @@ function Policy({page,config,session,refresh}:{page:string; config:Settings; ses
     {page==='approval' && <>
       <h2>差异复核</h2>
       <p>财务基数、计提政策、看板认可和文稿签发须由财务经理完成。助手只能提交提案。</p>
-      <label><input type="checkbox" checked={review} onChange={e=>setReview(e.target.checked)}/> 全工作空间接受差异后必须由另一位财务经理复核</label>
+      <Checkbox isSelected={review} onChange={setReview}>全工作空间接受差异后必须由另一位财务经理复核</Checkbox>
       <p>开启后，单个任务不能关闭复核。关闭后保留各任务原有设置，已等待复核的处置仍需复核。</p>
-      <button className="wa-button" disabled={pending || review===config.approval.require_second_review}
-        onClick={()=>save({require_second_review:review,expected_version:config.approval.version})}>保存审批策略</button>
+      <BoardButton variant="secondary" disabled={pending || review===config.approval.require_second_review}
+        onClick={()=>save({require_second_review:review,expected_version:config.approval.version})}>保存审批策略</BoardButton>
     </>}
     {page==='models' && <>
       <h2>默认推理服务</h2>
@@ -62,23 +66,23 @@ function Policy({page,config,session,refresh}:{page:string; config:Settings; ses
         {model.models.map(m=>{
           const selected=config.selection?.provider===model.id && config.selection.model===m.modelId;
           return <div className="wa-split" key={m.modelId}><span>{m.modelId}</span>
-            <button className="wa-button" disabled={pending || selected}
+            <BoardButton variant="secondary" disabled={pending || selected}
               onClick={()=>save({provider:model.id,model:m.modelId,expected_selection:config.selection ?? null})}>
-              {selected?'当前默认':'设为默认'}</button></div>;
+              {selected?'当前默认':'设为默认'}</BoardButton></div>;
         })}
       </div>)}
     </>}
     {page==='storage' && <>
       <h2>{config.organization} · 回收站保留期</h2>
       <p>记录存储方式为 {config.storage}。工作空间采用{config.oidc?'企业单点登录':'本地或成员凭证登录'}。</p>
-      <label>至少保留天数<input type="number" min="0" max="3650" step="1" value={days} onChange={e=>setDays(e.target.value)}/></label>
+      <label>至少保留天数<Input type="number" min="0" max="3650" step="1" value={days} onChange={e=>setDays(e.target.value)}/></label>
       <p>从移入回收站时起计算，0 天允许立即删除。到期后仍需财务经理手动永久删除。</p>
-      <button className="wa-button" disabled={pending || !/^\d+$/.test(days) || Number(days)>3650 ||
+      <BoardButton variant="secondary" disabled={pending || !/^\d+$/.test(days) || Number(days)>3650 ||
         Number(days)===config.retention.trash_retention_days}
-        onClick={()=>save({trash_retention_days:Number(days),expected_version:config.retention.version})}>保存保留期</button>
+        onClick={()=>save({trash_retention_days:Number(days),expected_version:config.retention.version})}>保存保留期</BoardButton>
     </>}
     {(error || notice) && <p role={error?'alert':'status'}>{error || notice}</p>}
-    {error && <button className="wa-button" onClick={refresh}>刷新策略</button>}
+    {error && <BoardButton variant="secondary" onClick={refresh}>刷新策略</BoardButton>}
   </section>;
 }
 
@@ -91,7 +95,7 @@ export default function Administration({page}:{page:string}) {
   const {session,config}=settings.data;
   if (page==='audit') return <div className="wa-stack">
     <div className="wa-split"><p>{log.data ? log.data.chain?'记录校验通过':'尚无操作记录':'正在校验记录…'}</p>
-      <button className="wa-button" onClick={()=>refresh(rev+1)}>刷新</button></div>
+      <BoardButton variant="secondary" onClick={()=>refresh(rev+1)}>刷新</BoardButton></div>
     <div className="wa-table"><table><thead><tr><th>时间</th><th>操作人</th><th>操作</th><th>对象</th></tr></thead>
       <tbody>{log.data?.rows.map(r=><tr key={r.seq}><td>{new Date(r.at).toLocaleString('zh-CN')}</td>
         <td>{r.user_id} · {roleName[r.role]}{r.actor==='assistant'?'（助手）':''}</td><td>{r.action}</td><td>{r.target}</td></tr>)}</tbody></table></div></div>;
