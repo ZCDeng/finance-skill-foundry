@@ -6,10 +6,10 @@ import { CollectionBudgetMapping, type CollectionBudget } from './CollectionBudg
 import { RiListCheck2 } from '@remixicon/react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { DisclosureSummary } from '../components/Disclosure.js';
-import { useRead } from '../web/api.js';
+import { useRead, type Ask } from '../web/api.js';
 import { menuPath, parsePath } from '../web/menu.js';
 import { request, type Group } from './dataIssueApi.js';
-import { IssueGovernance } from './IssueGovernance.js';
+import { IssueGovernance, ReviewQuestions } from './IssueGovernance.js';
 
 type Issue = {
   id: string; table: string; rule: string; level: string; change: string; count: number;
@@ -21,7 +21,8 @@ type Issue = {
 type Field = { name: string; description: string; example: string | number; requirement: string; impact: string };
 type Template = { code: string; name: string; purpose: string; version: string; sheets: { name: string; fields: Field[] }[] };
 type Budget = { datasets: Record<string,string>; selection: { budget: string } | null };
-type Report = { issues: Issue[]; budgets: Budget | null; collection_budget?: CollectionBudget; comparison_periods?: string[] };
+type Report = { issues: Issue[]; budgets: Budget | null; collection_budget?: CollectionBudget; comparison_periods?: string[];
+  coverage?: {state:string; warnings:string[]} };
 type Session = { csrfToken: string; user: { role: string }; workspaceId: string };
 type Import = { issues: Issue[]; sheets?: { name: string; row_count: number; excluded_count: number; missing: string[]; unused: string[] }[] };
 type Filters = Pick<Issue, 'table'|'level'|'change'> & {department:string};
@@ -70,12 +71,13 @@ function Templates({items, base, blankOnly}: {items:Template[]; base:string; bla
   </section>;
 }
 
-export default function DataIssues({taskId}: {taskId:string}) {
-  return <IssueWorkspace key={taskId} taskId={taskId}/>;
+type Props = {taskId:string; ask?:Ask};
+export default function DataIssues({taskId, ask}:Props) {
+  return <IssueWorkspace key={taskId} taskId={taskId} ask={ask}/>;
 }
 
 type View = 'issues' | 'tracking' | 'prepare';
-function IssueWorkspace({taskId}: {taskId:string}) {
+function IssueWorkspace({taskId, ask}:Props) {
   const base = '/api/tasks/' + encodeURIComponent(taskId);
   const templates = base + '/import-templates';
   const issues = base + '/data-issues';
@@ -200,7 +202,7 @@ function IssueWorkspace({taskId}: {taskId:string}) {
       {comparePeriod && <Button variant="link" onClick={() => setComparison('')}>返回本期</Button>}</div>}
     {notice && <div role="status">{notice}</div>}
     {!report && !error && <p role="status">正在读取资料…</p>}
-    {tracking && session && <IssueGovernance base={issues} csrfToken={session.csrfToken} manager={manager} locate={locate}/>}
+    {tracking && session && <IssueGovernance base={issues} csrfToken={session.csrfToken} manager={manager} locate={locate} ask={ask}/>}
     {report && canEdit && <section className="wa-card" hidden={tracking}>
       <h2>导入并检查</h2>
       <p>收费明细请删除姓名、电话和证件号列。个人信息检查只覆盖表头，请自行核查备注。</p>
@@ -265,6 +267,7 @@ function IssueWorkspace({taskId}: {taskId:string}) {
         <span>共 {rows.length} 条</span>
       </div>}
       {comparePeriod && <p>按各期最近一次检查对比。本期没有检查的来源不计入已消失。</p>}
+      {report.coverage?.warnings.map(warning => <p key={warning} className="wa-notice">{warning}</p>)}
       {focus.size > 0 && <div className="wa-notice wa-quality-alert" role="region" aria-label="待核查异常">
         <strong>待核查异常</strong>
         <div className="wa-actions">{Array.from(focus, ([rule, group]) =>
@@ -282,6 +285,9 @@ function IssueWorkspace({taskId}: {taskId:string}) {
           {detail.previous_department && '，负责部门 ' + detail.previous_department}。</p>}
         {detail.reason && <p>经理已接受 · {detail.reason}</p>}
         {detail.draft && <p>说明草稿 · {detail.draft}</p>}
+        {ask && canEdit && !comparePeriod && detail.revision && <ReviewQuestions ask={ask}
+          selection={{kind:'issue',issueId:detail.id,revision:String(detail.revision)}}
+          canDraft={!['已消失','需重查'].includes(detail.change)}/>}
         {detail.link && <a className="wa-link" href={menuPath(detail.link === 'master-map' ? 'ops/projects' : 'close/controls', context)}>
           前往{detail.link === 'master-map' ? '项目对照表' : '勾稽控制'}</a>}
         {canEdit && !['已消失','需重查'].includes(detail.change) && <form key={detail.id} className="wa-actions" onSubmit={e => {
@@ -290,16 +296,12 @@ function IssueWorkspace({taskId}: {taskId:string}) {
           void post(issues + '/' + detail.id, {...Object.fromEntries(form),
             expected_version:detail.version, expected_revision:detail.revision}, () => '已保存处理记录');
         }}>
-          <NativeSelect name="action" aria-label="处理方式">
-            <option value="draft">起草说明</option>
-            {manager && <option value="department">指定负责部门</option>}
-            {manager && !detail.link && <option value="accept">接受并记录原因</option>}
-          </NativeSelect>
-          <Input name="value" className="di-reason" required maxLength={1000} aria-label="处理内容" placeholder="填写说明、负责部门或接受原因"/>
+          <DecisionFields detail={detail} manager={manager} refresh={ask && !comparePeriod ? () => setRevision(n => n + 1) : undefined}/>
           <BoardButton type="submit" variant="secondary" disabled={pending}>保存</BoardButton>
         </form>}
       </aside>}
-      {!rows.length ? <p>{report.issues.length ? '没有符合筛选条件的问题。' : '暂无问题记录。导入台账后可在这里查看检查结果。'}</p> :
+      {!rows.length ? <p>{report.issues.length ? '没有符合筛选条件的问题。' : report.coverage?.state === 'complete'
+        ? '已完成的检查中未发现异常。' : '当前范围暂无问题记录，无法据此判断全部资料是否正常。'}</p> :
         <div className="wa-table"><table><thead><tr>{['规则','来源表','级别','处数','金额或差额','位置','影响分析','负责部门','版本对比',...(comparePeriod ? ['对比期处数','对比期金额'] : []),'处理'].map(l => <th key={l}>{l}</th>)}</tr></thead>
           <tbody>{rows.slice(0,limit).map(r => <tr key={r.id}>
             <td><Button variant="link" aria-expanded={r.id === selected} onClick={() => setSelected(selected === r.id ? '' : r.id)}>{r.rule}</Button></td>
@@ -315,4 +317,21 @@ function IssueWorkspace({taskId}: {taskId:string}) {
       {rows.length > limit && <BoardButton variant="secondary" onClick={() => setLimit(n => n + 80)}>显示更多</BoardButton>}
     </section>}
   </div>;
+}
+
+function DecisionFields({detail, manager, refresh}:{detail:Issue; manager:boolean; refresh?():void}) {
+  const [action, setAction] = useState('draft');
+  const [values, setValues] = useState<Record<string,string>>({draft:detail.draft ?? ''});
+  const dirty = Object.entries(values).some(([key, value]) => value !== (key === 'draft' ? detail.draft ?? '' : ''));
+  return <>
+    <NativeSelect name="action" aria-label="处理方式" value={action} onChange={e => setAction(e.target.value)}>
+      <option value="draft">起草说明</option>
+      {manager && <option value="department">指定负责部门</option>}
+      {manager && !detail.link && <option value="accept">接受并记录原因</option>}
+    </NativeSelect>
+    <Input name="value" className="di-reason" required maxLength={action === 'department' ? 80 : 1000}
+      aria-label="处理内容" placeholder="填写说明、负责部门或接受原因" value={values[action] ?? ''}
+      onChange={e => setValues({...values, [action]:e.target.value})}/>
+    {refresh && action === 'draft' && <Button type="button" variant="link" disabled={dirty} onClick={refresh}>刷新草稿</Button>}
+  </>;
 }

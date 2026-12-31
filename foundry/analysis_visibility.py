@@ -42,6 +42,20 @@ def _publication(task, run_id):
     return json.loads(path.read_text()) if path.is_file() else None
 
 
+def private_origin(task, kind, record):
+    """Only unpublished records require a particular thread for follow-up."""
+    private = record.get("private_thread")
+    if not private:
+        return None
+    if kind == "runs":
+        published = _publication(task, record["id"])
+        if published and published["output_hash"] == record["output_hash"] and published["task_id"] == task.id:
+            return None
+    if not isinstance(private.get("session"), str) or not private["session"]:
+        raise PrivateAnalysis("该分析记录不可用")
+    return private["session"]
+
+
 def check_access(task, kind, record):
     private = record.get("private_thread")
     if not private:
@@ -53,11 +67,8 @@ def check_access(task, kind, record):
     if (user and user.id == private["owner"] and user.var == task.store.var_root
             and (scope is None or scope["sessionId"] == private["session"])):
         return
-    if kind == "runs":
-        published = _publication(task, record["id"])
-        if published and published["output_hash"] == record["output_hash"] and published["task_id"] == task.id:
-            return
-    raise PrivateAnalysis("该分析记录不可用")
+    if private_origin(task, kind, record) is not None:
+        raise PrivateAnalysis("该分析记录不可用")
 
 
 def publish(task, run, row, user):

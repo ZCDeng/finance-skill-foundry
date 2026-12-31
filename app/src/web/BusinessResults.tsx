@@ -17,6 +17,7 @@ import type { Workspace } from './api.js';
 import { BasisChanges, difference, SourceValue } from './Finance.js';
 import { FinanceCalculations, statementLabels } from './FinanceCalculations.js';
 import type { PageId } from './menu.js';
+import { canAskBusiness, RunAsk } from './BusinessAsk.js';
 
 export const businessPages = new Set<PageId>(['fin/statements','fin/ratios','fin/volume','fin/waterfall',
   'ops/health','ops/drivers','ops/statements','ops/targets','ops/scenarios']);
@@ -58,6 +59,10 @@ function Projection({w,run}:{w:Workspace;run:AnalysisRun}) {
   const result=valid ? whatIfView('goal',run,{match,goal,target:target?target+'%':undefined}):null;
   const grid=whatIfView('sensitivity',run,{match});
   const base=scenarioBase(run,match);
+  // Attach just the saved inputs behind this entity, never local target or slider values.
+  const inputs=w.page.id==='ops/scenarios' ? (base ? [base.margin,base.expense,base.breakEven,base.gap] : [])
+    : result && 'goal' in result ? result.basis : [];
+  const sourceRows=(run.result?.rows ?? []).flatMap((row,index)=>inputs.some(input=>Object.is(input,row))?[index]:[]);
   return <section className="wa-card wa-stack">
     <div className="wa-form"><label>分析主体<NativeSelect value={entity} onChange={e=>choose(e.target.value)}>
       {entities.map(name=><option key={name}>{name}</option>)}</NativeSelect></label>
@@ -68,6 +73,10 @@ function Projection({w,run}:{w:Workspace;run:AnalysisRun}) {
           placeholder="留空按生死线倒推" inputMode="decimal"/></label>}
       </>}
     </div>
+    {sourceRows.length>0 && sourceRows.length===inputs.length && <div className="wa-actions">
+      <RunAsk w={w} run={run} topic="scenario" row={sourceRows[0]} column="value"
+        extra={sourceRows.slice(1).map(row=>({kind:'run',runId:run.id,row,column:'value'}))}>核对所选主体的测算依据</RunAsk>
+    </div>}
     {w.page.id==='ops/scenarios' ? base ? <ScenarioCard key={entity} base={base} context={context}/>
       : <p>缺少本期毛利率、期间费用率、生死线或收缴率差额。</p> : <>
       {!valid ? <p role="alert">请输入 0 到 100 之间的百分数。</p> : result && 'goal' in result
@@ -92,11 +101,16 @@ function StatementComparison({w,run}:{w:Workspace;run:AnalysisRun}) {
     pairs.set(group,pair);
   });
   const value=(cell?:Cell)=>cell ? <SourceValue w={w} run={run.id} {...cell} column="value"/> : '—';
+  const ask=canAskBusiness(w,run);
   return <div className="wa-table"><table aria-label={w.page.title}><thead><tr>
-    <th>报表项目</th><th>范围</th><th>本期</th><th>上年同期</th><th>同比增减</th>
+    <th>报表项目</th><th>范围</th><th>本期</th><th>上年同期</th><th>同比增减</th>{ask && <th>核对</th>}
   </tr></thead><tbody>{[...pairs].map(([key,pair])=><tr key={key}>
     <th>{pair.name}</th><td>{pair.scope}</td><td>{value(pair.current)}</td><td>{value(pair.previous)}</td>
     <td>{difference(String(pair.previous?.row.value),String(pair.current?.row.value))??'—'}</td>
+    {ask && <td>{pair.current?.row.value!=null && pair.previous?.row.value!=null &&
+      <RunAsk w={w} run={run} topic="variance" row={pair.current.index} column="value"
+        extra={[{kind:'run',runId:run.id,row:pair.previous.index,column:'value'}]}
+        question="请核对本期与上年同期的范围、单位和来源，解释同比增减。若两期不可比，请指出限制，不推断经营原因。">核对同比</RunAsk>}</td>}
   </tr>)}</tbody></table></div>;
 }
 
@@ -107,19 +121,26 @@ function Results({w,run}:{w:Workspace;run:AnalysisRun}) {
   if (!rows.length) return <p>本次运行未返回可用行，请核对范围和输入资料。</p>;
   if (id==='ops/health') return isCollectionHealthRun(run)?
     <CollectionHealthView run={run} technical={[['来源运行',run.id]]} actions={<div className="wa-actions">
+      <RunAsk w={w} run={run} topic="health"/>
       <Button variant="link" onClick={()=>w.go('ops/targets')}>目标倒推与敏感性</Button>
       <Button variant="link" onClick={()=>w.go('ops/scenarios')}>情景测算</Button>
       <Button variant="link" onClick={()=>w.go('ops/scale')}>经营规模</Button></div>}/>:
       <p>脚本草稿不能作为正式回款健康结果。请用财务引擎运行。</p>;
   if (id==='fin/waterfall') {
     const bridges=profitBridges(run);
-    return bridges.length ? <>{bridges.map(({label,steps,unit},i)=><section className="wa-card" key={i}>
-      <Waterfall title={label||'利润差异'} steps={steps} unit={unit}/></section>)}</> :
+    return bridges.length ? <>{bridges.map(({label,steps,unit,match},i)=>{
+      const profit=rows.findIndex(row=>row.metric==='profit' && Object.entries(match).every(([key,v])=>String(row[key]??'')===v));
+      return <section className="wa-card" key={i}>
+        <Waterfall title={label||'利润差异'} steps={steps} unit={unit}/>
+        <RunAsk w={w} run={run} topic="variance" row={profit}>核对利润桥</RunAsk>
+      </section>;
+    })}</> :
       <p>缺少可闭合的收入、成本、费用或利润行，请在预实差异中核对。</p>;
   }
   const checks=(result as {model_checks?:Record<string,string>[]}).model_checks;
   if (id==='fin/statements') return <StatementComparison w={w} run={run}/>;
   const ratio=id==='fin/ratios',volume=id==='fin/volume';
+  const ask=canAskBusiness(w,run);
   const quantity=rows.some(r=>'volume_contribution' in r)?'volume_contribution':'quantity_contribution';
   const columns=ratio ? {numerator:'分子',denominator:'分母',ratio:'比率'} :
     volume ? {actual:'实际',baseline:'预算',total_variance:'金额变化',price_contribution:'价格影响',[quantity]:'数量影响',
@@ -127,15 +148,20 @@ function Results({w,run}:{w:Workspace;run:AnalysisRun}) {
   return <>
     <div className="wa-table"><table aria-label={w.page.title}><thead><tr>
       <th>{ratio?'组织与情景':volume?'产品与范围':'项目'}</th><th>口径</th>
-      {Object.entries(columns).map(([key,title])=><th key={key}>{title}</th>)}</tr></thead>
+      {Object.entries(columns).map(([key,title])=><th key={key}>{title}</th>)}{ask && <th>核对</th>}</tr></thead>
       <tbody>{rows.map((row,index)=>{
         const metric=ratio || volume ? [row.organization,row.product,row.period,row.scenario && label(row.scenario)].filter(Boolean).join(' · ') : label(row.driver);
         const unit=row.driver==='collection_rate'?'%':row.unit;
+        const field=ratio?'ratio':volume?'total_variance':'value';
         return <tr key={index}><th>{metric}</th>
           <td>{[row.entity,row.statement && label(row.statement),row.currency,unit,row.formula].filter(Boolean).join(' · ')||'—'}</td>
           {Object.keys(columns).map(column=><td key={column}>{column==='ratio' && row.ratio==null?'分母为零，未计算':
             row.status==='unverified' && (!Array.isArray(row.source_rows)||!row.source_rows.length) ? String(row[column]) :
-            <SourceValue w={w} run={run.id} {...{row,index,column}} display={column==='ratio'?row.ratio_display:undefined}/>}</td>)}</tr>;
+            <SourceValue w={w} run={run.id} {...{row,index,column}} display={column==='ratio'?row.ratio_display:undefined}/>}</td>)}
+          {ask && <td><RunAsk w={w} run={run} row={index} column={row[field]==null?undefined:field}
+            topic={volume?'variance':ratio?'source':id==='ops/drivers'?'scenario':'cash'}>
+            {volume?'核对价量':ratio?'核对口径':id==='ops/drivers'?'核对假设':'核对资金时点'}
+          </RunAsk></td>}</tr>;
       })}</tbody></table></div>
     {checks && <section className="wa-card"><h2>模型勾稽 · {checks.filter(c=>c.status==='pass').length} / {checks.length} 通过</h2>
       <div className="wa-table"><table><thead><tr><th>检查</th><th>结果</th><th>实际值</th><th>预期值</th><th>差额</th></tr></thead>

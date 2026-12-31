@@ -5,7 +5,8 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, ConfigDict, Field, StrictBool
 
 from foundry.analysis import AnalysisStore
-from foundry.errors import FoundryError
+from foundry.errors import FoundryError, WindowBusy
+from foundry.report_evidence import check_publication
 from foundry.report_collaboration import WorkingCopy, publication, publications
 from foundry.task import TaskStore
 from foundry.web.deps import Principal, principal
@@ -61,8 +62,15 @@ def working_copy(task: str, draft_id: str, user: Principal = Depends(principal))
 @router.get(BASE + "/status")
 def status(task: str, draft_id: str, user: Principal = Depends(principal)):
     store = AnalysisStore(active(user, task))
-    signed = publication(store, store.get_draft(draft_id))
-    return {"published_by": signed["published_by"] if signed else None}
+    draft = store.get_draft(draft_id)
+    signed = publication(store, draft)
+    result = {"published_by": signed["published_by"] if signed else None}
+    try:
+        check_publication(store, draft)
+    except WindowBusy as exc:
+        # This is an advisory projection. Never change a prior signed receipt.
+        result["evidence_warning"] = str(exc)
+    return result
 
 
 @router.post(BASE + "/sections/{section_id}/lease")

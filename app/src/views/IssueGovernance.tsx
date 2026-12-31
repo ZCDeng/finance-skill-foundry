@@ -4,12 +4,13 @@ import { Button, ButtonLink } from '@/components/boardui/base/buttons/button.js'
 import { Input } from '@/components/ui/input.js';
 import { NativeSelect } from '@/components/ui/native-select.js';
 import { Textarea } from '@/components/ui/textarea.js';
-import { useAction, useRead } from '../web/api.js';
+import { useAction, useRead, type Ask } from '../web/api.js';
+import type { FinanceRef } from '../types/financeContext.js';
 import { request, statuses, type Action, type Governance, type Group, type Observation } from './dataIssueApi.js';
 import { GovernanceReview } from './GovernanceReview.js';
 import './issue-governance.css';
 
-type Props = { base:string; csrfToken:string; manager:boolean; locate:(group:Group) => void };
+type Props = { base:string; csrfToken:string; manager:boolean; locate:(group:Group) => void; ask?:Ask };
 const empty = {status:'', department:'', overdue:'', recurring:''};
 const pageSize = 20;
 const actionNames = {assign:'分派', submit:'提交复核', return:'退回', close:'核销'};
@@ -37,7 +38,26 @@ function counts(groups:Group[]) {
   return result;
 }
 
-export function IssueGovernance({base, csrfToken, manager, locate}:Props) {
+type Selection = Extract<FinanceRef, {kind:'issue'|'governance'}>;
+export function ReviewQuestions({ask, selection, canDraft=true}: {ask:Ask; selection:Selection; canDraft?:boolean}) {
+  const group = selection.kind === 'governance';
+  function open(draft:boolean) {
+    const question = draft
+      ? group
+        ? '请在对话中起草本组整改说明，列出分派时的范围、已复核和待核实的位置以及下一步。由我编辑后回到整改跟踪提交。'
+        : '请为这条问题起草可编辑的说明，注明原始位置、影响和仍待核实的事项，只保存为说明草稿，留给我在问题清单核对。'
+      : group
+        ? '请按分派时的原位置或业务键核对本组最新检查，列出未修正或缺证的位置，说明可否核销及依据。请勿代为操作。'
+        : '请核对这条问题的原始位置、最新检查、覆盖范围和报表影响，列出需要我核实的事项。请勿代为操作。';
+    void ask(question, undefined, {context:{scene:'governance', refs:[selection]}});
+  }
+  return <div className="wa-actions">
+    <Button size="small" variant="secondary" onClick={() => open(false)}>{group ? '核对整改组' : '核对这条问题'}</Button>
+    {canDraft && <Button size="small" variant="ghost" onClick={() => open(true)}>起草整改说明</Button>}
+  </div>;
+}
+
+export function IssueGovernance({base, csrfToken, manager, locate, ask}:Props) {
   const url = base + '/governance';
   const [revision, setRevision] = useState(0);
   const [filters, setFilters] = useState(empty);
@@ -137,6 +157,15 @@ export function IssueGovernance({base, csrfToken, manager, locate}:Props) {
             <p>{g.baseline_count != null && '分派时 ' + quantity(g.baseline_count) + ' → '}本次 {quantity(g.count)}
               {g.accepted > 0 && ' · 本版已接受 ' + g.accepted + ' 处，仍计入本次处数'}</p>
             {g.count == null && <p data-warn>缺少最新检查证据，不能认定问题已消失。</p>}
+            {g.positions && <div>
+              <p>原问题位置共 {g.positions.target_count} 处{g.positions.targets.length < g.positions.target_count && '（部分示例）'} · {g.positions.targets.join('、')}</p>
+              {g.positions.unverified_count == null ? <p data-warn>缺少完整位置记录，原位置仍待核实。</p> :
+                g.positions.unverified_count > 0 ? <p data-warn>未检出有效日期 {g.positions.unverified_count} 处
+                  {g.positions.unverified.length < g.positions.unverified_count && '（部分示例）'} · {g.positions.unverified.join('、')}</p>
+                  : <p>原位置均已检出有效日期，仍需按整改流程复核。</p>}
+            </div>}
+            {ask && g.token && (g.version || g.positions) && <ReviewQuestions ask={ask}
+              selection={{kind:'governance', groupId:g.id, revision:g.token}}/>}
             {g.months.length > 0 && <History title="各期最近检查" items={g.months}/>}
             <History title="本期历次检查" items={g.checks} versions/>
           </div>

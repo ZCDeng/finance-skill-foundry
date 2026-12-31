@@ -17,6 +17,7 @@ from foundry.context import resolve_context
 from foundry.errors import FoundryError
 from foundry.fsutil import write_json_atomic
 from foundry.task import TaskStore
+from . import scenes
 from .protocol import PublicReply, answer_input, encode_event
 
 SEATS = {"analysis": "analysis", "period": "period", "followup": "f3", "author": "author"}
@@ -83,10 +84,11 @@ def build_agent(root, session, seat, workspace, config, steering, state, slots=N
     model = make_model(config, purpose)
     pages = None
     roster = list(tools)
-    if mode == "grouped":
+    preferred = scenes.selected_tools(scenes.active_context.get()) if seat == "analysis" else ()
+    if mode == "grouped" or preferred:
         stages = {item["name"]: item["stage"] for item in tools_for_seat(seat)}
         pages = ToolPages(tools, stages, model)
-        tools = pages.initial()
+        tools = pages.initial(preferred, model)
     elif mode == "full":
         tools = full_roster(tools, model)
     agent = create_agent(model=model, tools=tools, seat=seat, session_id=session,
@@ -115,7 +117,7 @@ def register(root, data):
         raise FoundryError("Invalid task or seat")
     sid = uuid4().hex
     task.record_session(sid, role=data["role"], window_id=data.get("windowId"),
-                        workspace_path=workspace_for(root, task.id))
+                        workspace_path=workspace_for(root, task.id), web_snapshot_ids=data.get("_web_snapshot_ids"))
     return {"sessionId": sid, "seat": SEATS[data["role"]]}
 
 
@@ -291,6 +293,8 @@ class Conversations:
     async def turn(self, request):
         sid = request.match_info["sid"]
         data = await request.json()
+        # Only the authenticated Web queue creates a validated context.
+        data.pop("finance_context", None)
         answering = request.match_info["action"] == "answer"
         if not answering:
             text_input(data)
@@ -313,6 +317,14 @@ class Conversations:
             self.active.pop(sid, None)
 
     async def stream(self, response, ctx, seat, path, saved, data, steering):
+        bound = scenes.suggest(data.get("finance_context"), data.get("text")) if seat == "analysis" else None
+        token = scenes.active_context.set(bound)
+        try:
+            return await self._stream(response, ctx, seat, path, saved, data, steering, bound)
+        finally:
+            scenes.active_context.reset(token)
+
+    async def _stream(self, response, ctx, seat, path, saved, data, steering, bound):
         disconnected = False
 
         async def send(frame):
@@ -361,6 +373,16 @@ class Conversations:
                                             workspace_for(self.root, ctx.task_id), config, steering, state, slots, publish,
                                             data.get("purpose", "default"), data.get("fallback"))
             agent.state.session_id = ctx.session_id
+            if bound:
+                prepared = await scenes.prepare(bound)
+                agent.turn_guidance = scenes.prompt(bound, prepared)
+                # Retain only method identity and provenance, no second copy of
+                # evidence, raw file handles or the private binding.
+                agent.state.middle_context.setdefault("finance", {})["last_method"] = {
+                    "scene": prepared["scene"],
+                    "methods": {m["name"]: m["sha256"] for m in prepared["methods"]},
+                    "resources": prepared["resources"],
+                }
             if saved["pending"]:
                 trigger = answer_input(saved["pending"], data["answers"])
                 await emit({"type": "answer", "answers": data["answers"]})

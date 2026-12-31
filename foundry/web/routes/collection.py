@@ -17,12 +17,13 @@ def state(task_id: str, tool: str, user: Principal = Depends(principal),
 
 
 @router.post(PATH)
-def run(task_id: str, tool: str, spec: dict, user: Principal = Depends(principal)):
+def run(task_id: str, tool: str, spec: dict, user: Principal = Depends(principal),
+        window_id: str | None = None):
     task = active(user, task_id, write=True)
     if spec.get("action") in ("confirm", "classify") or tool in ("stress", "resources"):
         user.require("manager")
     return collection_toolkit.execute(
-        task, tool, spec, actor=user.actor, user_id=user.id
+        task, tool, spec, actor=user.actor, user_id=user.id, window_id=window_id
     )
 
 

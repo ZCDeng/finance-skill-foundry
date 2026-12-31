@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { RiAddLine, RiSettings3Line, RiShareForwardLine, RiLock2Line, RiTeamLine, RiArrowDownLine } from '@remixicon/react';
 import type { AgentEvent, ChatRequest, ModelPurpose } from '../../types/agent.js';
+import type { TurnContext } from '../../types/financeContext.js';
 import type { Catalogue } from '../../types/credentials.js';
-import { bridge, isWebBridge, type Answer, type ConversationThread, type PreviewSpec } from '../../bridge.js';
+import { bridge, isWebBridge, type Answer, type AnalysisDraft, type ConversationThread, type PreviewSpec } from '../../bridge.js';
 import { request as webRequest, useAction } from '../../web/api.js';
 import { webSession } from '../../lib/webBridge.js';
 import { Button } from '../../components/ui/button.js';
@@ -19,6 +20,10 @@ import { append, reconcile, turnsOf, type ConversationHistory, type SourceProps 
 import './ConversationPane.css';
 
 type Props = SourceProps & {
+  periodResultId?: string;
+  boundPeriod?: string;
+  revisions?: AnalysisDraft[];
+  initial?: Pick<ConversationHistory, 'draft'|'draftContext'|'draftReceipt'> & {onReady?:(error?:string) => void};
   viewer?: boolean;
   purpose?: ModelPurpose;
   expanded?: boolean;
@@ -29,7 +34,8 @@ type Props = SourceProps & {
 };
 
 export function ConversationPane({onPreview, ...props}: Props) {
-  const pane = props.viewer ? <Session {...props} picker={null}/> : <ThreadPane key={JSON.stringify([props.taskId, props.sessionId])} {...props}/>;
+  const key = JSON.stringify([props.taskId, props.periodResultId, props.boundPeriod, props.sessionId]);
+  const pane = props.viewer ? <Session key={key} {...props} picker={null}/> : <ThreadPane key={key} {...props}/>;
   return onPreview ? <OpenWorkbookSource.Provider value={onPreview}>{pane}</OpenWorkbookSource.Provider> : pane;
 }
 
@@ -40,32 +46,37 @@ function ThreadPane(props: Props) {
   const {onThreadChange} = props;
   useEffect(() => { onThreadChange?.(selected); }, [selected, onThreadChange]);
   const [editing, setEditing] = useState(false);
-  const [busy, setBusy] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const busy = creating || !!props.initial;
   const [title, setTitle] = useState('');
   const [shared, setShared] = useState(false);
   const [problem, setProblem] = useState('');
   const [refresh, setRefresh] = useState(0);
   const task = props.taskId;
+  const {periodResultId} = props;
+  const boundPeriod = props.boundPeriod ?? periodResultId;
   useEffect(() => {
     if (!api?.agentThreads) return;
     let live = true;
-    void api.agentThreads(task).then(result => {
+    void (periodResultId ? api.agentThreads(task,periodResultId) : api.agentThreads(task)).then(result => {
       if (!live) return;
       if (!result.ok) { setProblem(result.message); return; }
-      setThreads(result.value.filter(row => row.taskId === task));
+      setThreads(result.value.filter(row => row.taskId === task && (row.periodResultId ?? undefined) === boundPeriod));
       setProblem('');
     }).catch(() => { if (live) setProblem('暂时无法读取对话列表。'); });
     return () => { live = false; };
-  }, [api, task, refresh]);
+  }, [api, task, periodResultId, boundPeriod, refresh]);
 
   const close = () => { setEditing(false); setTitle(''); setShared(false); setProblem(''); };
   const create = async () => {
     if (!api?.agentThreadCreate || busy || !title.trim()) return;
-    setBusy(true);
+    setCreating(true);
     try {
-      const result = await api.agentThreadCreate(task, {title: title.trim(), shared});
+      const result = await api.agentThreadCreate(task, {title: title.trim(), shared, ...(periodResultId && {periodResultId})});
       if (!result.ok) { setProblem(result.message); return; }
-      if (result.value.taskId !== task) { setProblem('会话与当前任务不匹配。'); return; }
+      if (result.value.taskId !== task || (result.value.periodResultId ?? undefined) !== boundPeriod) {
+        setProblem('会话与当前任务或版本不匹配。'); return;
+      }
       setThreads(current => [...current, result.value]);
       select(result.value.sessionId);
       setRefresh(value => value + 1);
@@ -73,11 +84,12 @@ function ThreadPane(props: Props) {
     } catch {
       setProblem('新建对话失败，请重试。');
     } finally {
-      setBusy(false);
+      setCreating(false);
     }
   };
   const selectedThread = threads.find(t => t.sessionId === selected);
   function choose(id: string) {
+    if (!threads.some(row => row.sessionId === id)) return;
     select(id);
     close();
   }
@@ -111,12 +123,14 @@ function ThreadPane(props: Props) {
   </div> : null;
   return <div className="fa-thread-layout">
     {props.expanded && picker && threads.length > 0 && <ThreadList threads={threads} selected={selected} disabled={busy} choose={choose}/>}
-    <Session key={selected} {...props} sessionId={selected} picker={picker}/>
+    <Session key={selected} {...props} sessionId={selected} picker={picker}
+      initial={selected === props.sessionId ? props.initial : undefined}/>
   </div>;
 }
 
-function Session({sessionId, taskId, onSource, onSettings, picker, viewer, purpose}: Props & { picker: ReactNode }) {
+function Session({sessionId, taskId, onSource, onSettings, picker, viewer, purpose:pagePurpose, periodResultId, boundPeriod, initial, revisions}: Props & { picker: ReactNode }) {
   const api = bridge();
+  const incoming = useRef(initial);
   const [history, setHistory] = useState<ConversationHistory>();
   const [catalogue, setCatalogue] = useState<Catalogue>();
   const [selection, setSelection] = useState<Catalogue['selected']>();
@@ -136,7 +150,8 @@ function Session({sessionId, taskId, onSource, onSettings, picker, viewer, purpo
   // StrictMode's mount/cleanup/mount probe, but never between sessions.
   const request = useRef<Promise<Answer<ConversationHistory>>>(undefined);
   useEffect(() => {
-    if (!api?.agentHistory) { setError('对话服务不可用。'); return; }
+    const fail = (problem:string) => { setError(problem); incoming.current?.onReady?.(problem); };
+    if (!api?.agentHistory) { fail('对话服务不可用。'); return; }
     let live = true;
     let ready = false;
     const queue: AgentEvent[] = [];
@@ -149,26 +164,37 @@ function Session({sessionId, taskId, onSource, onSettings, picker, viewer, purpo
     request.current ??= api.agentHistory(sessionId);
     void request.current.then(result => {
       if (!live) return;
-      if (!result.ok) {setError(result.message); return;}
+      if (!result.ok) {fail(result.message); return;}
       const snapshot = result.value;
-      if (snapshot.taskId !== taskId || snapshot.sessionId !== sessionId) {
-        setError('会话与当前任务不匹配。');
+      if (snapshot.taskId !== taskId || snapshot.sessionId !== sessionId || (snapshot.seat === 'viewer') !== !!viewer) {
+        fail('会话与当前任务不匹配。');
         return;
       }
-      setHistory(reconcile(snapshot, queue));
+      const handoff = incoming.current;
+      const context = handoff?.draftContext ?? snapshot.draftContext;
+      if (((snapshot.periodResultId ?? undefined) !== (boundPeriod ?? periodResultId))
+          || (context?.periodResultId && context.periodResultId !== snapshot.periodResultId)
+          || (handoff && snapshot.draftContext && context?.fingerprint !== snapshot.draftContext.fingerprint)) {
+        fail('会话与当前版本不匹配，请重新选择。');
+        return;
+      }
+      setHistory(reconcile({...snapshot, draft:handoff?.draft ?? snapshot.draft, draftContext:context,
+        draftReceipt:handoff?.draftReceipt ?? snapshot.draftReceipt}, queue));
       ready = true;
-    }).catch(() => { if (live) setError('无法读取对话，请重试。'); });
+    }).catch(() => { if (live) fail('无法读取对话，请重试。'); });
     if (!viewer) void api.providersList?.().then(result => {
       if (!live) return;
       if (result.ok) setCatalogue(result.value);
       else setError(result.message);
     }).catch(() => { if (live) setError('无法读取模型配置。'); });
     return () => {live = false; off?.();};
-  }, [api, sessionId, taskId, retry, viewer]);
+  }, [api, sessionId, taskId, retry, viewer, boundPeriod, periodResultId]);
 
   const models = catalogue?.providers.flatMap(provider => provider.models.map(model => ({
     provider: provider.id, model: model.modelId, label: provider.label + ' · ' + (model.label || model.modelId),
   }))) ?? [];
+  const [selectionPurpose,setSelectionPurpose] = useState<ModelPurpose>();
+  const purpose = selectionPurpose ?? pagePurpose;
   const automatic = purpose && purpose !== 'default' ? catalogue?.routes?.[purpose] : undefined;
   const configured = automatic ?? catalogue?.selected;
   const preset = models.find(row => row.provider === configured?.provider && row.model === configured.model);
@@ -209,9 +235,11 @@ function Session({sessionId, taskId, onSource, onSettings, picker, viewer, purpo
       const choice = followPolicy || !effective ? {} : {provider:effective.provider, model:effective.model};
       const result = input === 'stop' ? await api?.agentControl?.(sessionId, 'stop')
         : steer && 'text' in input ? await api?.agentControl?.(sessionId, 'steer', input.text)
-        : await api?.agentSend?.(sessionId, viewer ? input : {...input, ...choice, ...(purpose && {purpose})});
+        : await api?.agentSend?.(sessionId, {...input, ...choice, ...(!viewer && purpose && {purpose}),
+            ...(periodResultId && {context:{...input.context,periodResultId}})});
       if (!result?.ok || !('submitted' in result.value ? result.value.submitted : result.value.ok)) {
-        setError(result && !result.ok ? result.message : '操作未完成，请重试。');
+        setError(result && !result.ok ? result.message :
+          (result?.ok && 'blockedReason' in result.value && result.value.blockedReason) || '操作未完成，请重试。');
         return false;
       }
       toLatest();
@@ -268,7 +296,9 @@ function Session({sessionId, taskId, onSource, onSettings, picker, viewer, purpo
       }}>重试</Button>}
     </div>}
     {history && <ConversationComposer history={history} busy={busy} modelPicker={modelPicker}
-      welcome={welcome} viewer={viewer} missingModel={missingModel} onSend={(text,queue) => submit({text}, queue)}
+      welcome={welcome} viewer={viewer} missingModel={missingModel} periodResultId={periodResultId}
+      revisions={revisions} onReady={initial?.onReady} onPurpose={setSelectionPurpose}
+      onSend={(text,queue,context?:TurnContext) => submit({text,...(context && {context})}, queue)}
       onStop={() => void submit('stop')}/>}
   </section>;
 }

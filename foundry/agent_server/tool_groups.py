@@ -119,8 +119,18 @@ class ToolPages:
                 if _cost([self.switch, *page], model) >= LIMIT:
                     raise ValueError("当前模型的工具页超出上下文预算")
 
-    def initial(self):
+    def initial(self, preferred=(), model=None):
         self.current = self.pages["intake"][0]
+        if preferred:
+            # Start with the task's methods and tools. Keep every eligible tool
+            # reachable through the original stage pages, never add a new grant.
+            available = {t.name: t for pages in self.pages.values() for page in pages for t in page}
+            chosen = []
+            for key in preferred:
+                if key in available and _cost([self.switch, *chosen, available[key]], model) < LIMIT:
+                    chosen.append(available[key])
+            if chosen:
+                self.current = chosen
         return [self.switch, *self.current]
 
     async def switch_tool_group(self, stage: str, page: int = 1, tool: str = ""):

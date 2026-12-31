@@ -1,6 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { RiArrowUpLine, RiArrowRightUpLine, RiFileList3Line, RiBarChartBoxLine, RiHistoryLine, RiFileSearchLine, RiAttachment2, RiCloseLine, RiSlashCommands2, RiStopFill } from '@remixicon/react';
-import { bridge } from '../../bridge.js';
+import { bridge, type AnalysisDraft } from '../../bridge.js';
+import type { ModelPurpose } from '../../types/agent.js';
+import type { FinanceIntent, TurnContext } from '../../types/financeContext.js';
+import { draftRef } from '../analysis/reportIntent.js';
+import { hasIntent, scopedIntent, turnPurpose } from './financeContext.js';
+import { SelectionOverview, TurnPreview, useTurnPreview } from './TurnPreview.js';
 import { AssistantWelcome } from '../../components/affectui/layer-stack.js';
 import { ComposerLoader } from '../../components/boardui/application/composer-loader.js';
 import { Popover } from '../../components/boardui/base/popover/popover.js';
@@ -54,13 +59,31 @@ type Props = {
   viewer?: boolean;
   missingModel?: boolean;
   busy: boolean;
-  onSend: (text: string, queue?: boolean) => Promise<boolean>;
+  periodResultId?: string;
+  revisions?: AnalysisDraft[];
+  onReady?: (problem?:string) => void;
+  onPurpose?: (purpose?:ModelPurpose) => void;
+  onSend: (text: string, queue?: boolean, context?: TurnContext) => Promise<boolean>;
   onStop: () => void;
 };
 
-export function ConversationComposer({history, busy, onSend, onStop, modelPicker, welcome, viewer = false, missingModel = false}: Props) {
+export function ConversationComposer({history, busy, onSend, onStop, modelPicker, welcome, viewer = false,
+  missingModel = false, periodResultId, revisions, onReady, onPurpose}: Props) {
   const {running, pending, taskId, shortcuts, draftReference} = history;
-  const {text, reference, setText, setReference, storageError, clearSent} = useConversationDraft(history);
+  const api = bridge();
+  const restricted = viewer || history.seat === 'viewer';
+  const contextual = !!api?.agentContext && !restricted;
+  const {text, reference, setText, setReference, storageError, clearSent, count, nextDraft, context, setContext} = useConversationDraft(history);
+  const preview = useTurnPreview(history, contextual ? context : undefined, setContext);
+  const purpose = contextual ? turnPurpose(context,preview.receipt?.scene) : undefined;
+  useLayoutEffect(() => { onPurpose?.(purpose); }, [onPurpose,purpose]);
+  const [choices, setChoices] = useState<AnalysisDraft[]>();
+  const live = useRef(false);
+  useLayoutEffect(() => {
+    live.current = true;
+    return () => {live.current = false;};
+  }, []);
+  useEffect(() => { onReady?.(); }, [onReady]);
   const [menu, setMenu] = useState<{start: number; end: number; filter: string}>();
   const [layer, setLayer] = useState(0);
   const [dragging, setDragging] = useState(false);
@@ -68,8 +91,15 @@ export function ConversationComposer({history, busy, onSend, onStop, modelPicker
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
   const box = useRef<HTMLTextAreaElement>(null);
-  const restricted = viewer || history.seat === 'viewer';
   const disabled = busy || pending > 0 || loading;
+  function changeContext(intent: FinanceIntent) {
+    setContext(hasIntent(intent) ? scopedIntent(intent,periodResultId) : undefined);
+    setNotice('');
+    setError('');
+  }
+  function insertShortcut(id:string) {
+    if (contextual) changeContext({...context,shortcutId:id});
+  }
 
   async function attach(files: File[]) {
     if (disabled || restricted) return;
@@ -81,9 +111,18 @@ export function ConversationComposer({history, busy, onSend, onStop, modelPicker
     }
     setLoading(true);
     try {
-      const result = await bridge()?.agentAttach?.(taskId, files);
+      const result = await (contextual ? api.agentAttach?.(taskId,files,history.sessionId) : api?.agentAttach?.(taskId,files));
+      if (!live.current) return;
       if (!result?.ok) setError(result?.message || '无法添加附件。');
-      else if (Array.isArray(result.value) ? result.value.length > 0 : !(object(result.value) && result.value.cancelled))
+      else if (contextual) {
+        const ids = result.value;
+        if (!Array.isArray(ids) || !ids.every(id => typeof id === 'string' && id)) {
+          setError('没有收到附件引用，请重新添加。');
+        } else if (ids.length) {
+          changeContext({...context, refs:[...context?.refs ?? [], ...ids.map((path, i) =>
+            ({kind:'attachment' as const,path,label:files[i]?.name}))]});
+        }
+      } else if (Array.isArray(result.value) ? result.value.length > 0 : !(object(result.value) && result.value.cancelled))
         setNotice(files.length ? '已归档 · ' + files.map(file => file.name).join('、') : '附件已归档到当前任务');
     } catch {
       setError('附件归档失败，请重试。');
@@ -92,13 +131,15 @@ export function ConversationComposer({history, busy, onSend, onStop, modelPicker
 
   async function bindDraft() {
     setError('');
-    if (draftReference) {setReference(draftReference); return;}
+    if (!contextual && draftReference) {setReference(draftReference); return;}
     setLoading(true);
     try {
-      const result = await bridge()?.analysisState?.(taskId);
-      const drafts = result?.ok && result.value.task_id === taskId ? result.value.drafts : [];
+      // A monthly view already filters revisions. Never fall back to the whole task there.
+      const result = !revisions && !periodResultId ? await api?.analysisState?.(taskId) : undefined;
+      const drafts = revisions ?? (result?.ok && result.value.task_id === taskId ? result.value.drafts : []);
       const last = drafts.at(-1);
-      if (last) setReference({draftId: last.id, revision: drafts.length});
+      if (last && contextual) setChoices(drafts);
+      else if (last) setReference({draftId:last.id, revision:drafts.length});
       else setError('当前任务没有可引用的文稿修订。');
     } catch {
       setError('暂时无法读取文稿修订。');
@@ -107,6 +148,7 @@ export function ConversationComposer({history, busy, onSend, onStop, modelPicker
 
   function update(value: string, end: number) {
     setText(value);
+    if (!value && context?.shortcutId) changeContext({...context,shortcutId:undefined});
     const before = value.slice(0, end);
     if (restricted) return;
     if (before.endsWith('§')) {
@@ -120,6 +162,7 @@ export function ConversationComposer({history, busy, onSend, onStop, modelPicker
   function close(item?: Shortcut) {
     if (menu && item) {
       setText(text.slice(0, menu.start) + item.prompt + text.slice(menu.end));
+      insertShortcut(item.id);
       const next = menu.start + item.prompt.length;
       requestAnimationFrame(() => {
         box.current?.focus();
@@ -130,16 +173,26 @@ export function ConversationComposer({history, busy, onSend, onStop, modelPicker
     box.current?.focus();
   }
   const canControl = !history.shared || history.canManage || (!!history.memberId && history.memberId===history.turnAuthor);
-  const enqueue = !!history.shared && running;
+  const selected = contextual && hasIntent(context);
+  const enqueue = (!!history.shared || selected) && running;
   async function send(queue=enqueue) {
-    if (!text.trim() || disabled || menu || missingModel) return;
-    const prefix = !restricted && reference ? `基于修订 ${reference.revision}（${reference.draftId}）\n` : '';
-    if (await onSend(prefix + text.trim(), queue)) {
-      clearSent();
+    if (!text.trim() || disabled || menu || choices || missingModel || preview.problem) return;
+    const prefix = !restricted && !contextual && reference ? `基于修订 ${reference.revision}（${reference.draftId}）\n` : '';
+    setLoading(true);
+    try {
+      const bound = preview.checking ? await preview.pending() : context;
+      if (!live.current || ((selected || context?.fingerprint) && !bound?.fingerprint)) return;
+      const accepted = await onSend(prefix + text.trim(), queue, contextual ? bound : undefined);
+      if (accepted) clearSent(bound);
+      if (!live.current) return;
+      if (!accepted) {
+        if (selected) preview.retry();
+        return;
+      }
       setError('');
       setNotice(queue ? '已提交下一轮问题' : running ? '已补充说明' : '');
       box.current?.focus();
-    }
+    } finally { if (live.current) setLoading(false); }
   }
 
   const starters = restricted ? [
@@ -151,8 +204,9 @@ export function ConversationComposer({history, busy, onSend, onStop, modelPicker
   });
   const hasDraft = !!text.trim() && !starters.some(({item}) => item.prompt === text);
   return <>
-    {welcome && !running && !pending &&
-      <AssistantWelcome title={restricted ? '想查看哪些成果？' : '想先核对什么？'} active={layer}
+    {welcome && !running && !pending && (contextual && context?.refs?.length
+      ? <SelectionOverview receipt={preview.receipt} intent={context} checking={preview.checking}/>
+      : <AssistantWelcome title={restricted ? '想查看哪些成果？' : '想先核对什么？'} active={layer}
         description={restricted ? '仅可查询已认可的看板与已发布的文稿。' : !starters.length
         ? '输入问题，或用 / 查找快捷指令。'
         : hasDraft ? '选择下方指令，追加到当前草稿。' : '选一个起点，编辑问题后再发送。'}>
@@ -163,6 +217,7 @@ export function ConversationComposer({history, busy, onSend, onStop, modelPicker
             onMouseEnter={()=>setLayer(index)} onFocus={()=>setLayer(index)}
             onClick={()=>{
               setText(hasDraft ? text + '\n' + item.prompt : item.prompt);
+              insertShortcut(item.id);
               box.current?.focus();
             }}>
             <span className="fa-suggestion-icon"><Icon size={18} aria-hidden/></span>
@@ -170,7 +225,7 @@ export function ConversationComposer({history, busy, onSend, onStop, modelPicker
             <RiArrowRightUpLine size={16} aria-hidden/>
           </Button>)}
         </div>}
-      </AssistantWelcome>}
+      </AssistantWelcome>)}
     <div className="fa-chat-composer" data-drop={dragging}
       onDragOver={event => {
         event.preventDefault();
@@ -189,7 +244,12 @@ export function ConversationComposer({history, busy, onSend, onStop, modelPicker
       <ComposerLoader active={running} radius={16} intensity={0.65} bloomStrength={0.25}>
         <div className="fa-chat-input">
           {dragging && <div className="fa-drop-target"><RiAttachment2 size={18}/>松开以添加到当前任务</div>}
-          {!restricted && reference && <Button type="button" size="chip" variant="outline" aria-label="移除修订引用"
+          {count > 1 && <Button size="chip" variant="outline" disabled={disabled} onClick={nextDraft}>切换草稿 · {count}</Button>}
+          {contextual && context && (selected || context.fingerprint) && <TurnPreview intent={context}
+            receipt={preview.receipt} checking={preview.checking} problem={preview.problem} retry={preview.retry}
+            shortcut={shortcuts.find(item => item.id === context.shortcutId)?.label}
+            disabled={disabled} change={changeContext}/>}
+          {!contextual && !restricted && reference && <Button type="button" size="chip" variant="outline" aria-label="移除修订引用"
             disabled={disabled} onClick={() => setReference(undefined)}>基于修订 {reference.revision}<RiCloseLine size={14}/></Button>}
           <textarea ref={box} aria-label="消息" rows={3} disabled={pending > 0} readOnly={busy || loading}
             placeholder={pending ? '请先回答上面的问题' : enqueue ? '输入下一轮问题，回车排队' : running ? '补充说明，让助手调整方向'
@@ -200,6 +260,20 @@ export function ConversationComposer({history, busy, onSend, onStop, modelPicker
               event.preventDefault();
               void send();
             }}/>
+          {choices && <Popover triggerRef={box} isOpen placement="top start" aria-label="选择文稿修订"
+            dialogClassName="fa-chat-menu" onOpenChange={open => { if (!open) setChoices(undefined); }}>
+            <div className="fa-revision-list">
+              {choices.slice().reverse().map(item => {
+                const ref = draftRef(item);
+                return <Button key={item.id} variant="ghost" type="button" onClick={() => {
+                  const refs = context?.refs?.filter(row => row.kind !== 'draft') ?? [];
+                  changeContext({...context, scene:context?.scene ?? 'report', refs:[...refs,ref]});
+                  setChoices(undefined);
+                  box.current?.focus();
+                }}>{ref.revision != null ? '修订 ' + ref.revision : item.id.slice(0,8)} · {item.title}</Button>;
+              })}
+            </div>
+          </Popover>}
           {menu && <ShortcutMenu items={shortcuts} filter={menu.filter} anchor={box} close={close}/>}
           <div className="fa-chat-actions" data-running={running}>
             {!restricted && <><Button type="button" variant="ghost" size="icon" aria-label="添加附件" title="添加附件" disabled={disabled}
@@ -212,11 +286,11 @@ export function ConversationComposer({history, busy, onSend, onStop, modelPicker
               onClick={() => void bindDraft()}><RiFileList3Line size={18} aria-hidden/></Button></>}
             {modelPicker}
             <div className="fa-chat-submit">
-              {enqueue && canControl && <Button type="button" size="sm" variant="outline" disabled={disabled || !text.trim()}
+              {enqueue && !selected && canControl && <Button type="button" size="sm" variant="outline" disabled={disabled || !text.trim()}
                 onClick={() => void send(false)}>补充</Button>}
               {running && canControl && <Button type="button" variant="outline" size="sm" disabled={busy} onClick={onStop}>
                 <RiStopFill size={14}/>停止</Button>}
-              <Button type="button" size={running ? 'sm' : 'icon'} disabled={disabled || missingModel || !text.trim()}
+              <Button type="button" size={running ? 'sm' : 'icon'} disabled={disabled || missingModel || !!preview.problem || !text.trim()}
                 className={running ? undefined : "rounded-full"} aria-label={enqueue ? '排队发送' : running ? '补充' : '发送'} onClick={() => void send()}>
                 {enqueue ? '排队发送' : running ? '补充' : <RiArrowUpLine size={18}/>}
               </Button>

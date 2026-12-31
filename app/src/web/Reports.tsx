@@ -8,6 +8,7 @@ import { isWorkbook, type TaskRow } from '../bridge.js';
 import { Deliverables, type OpenDeliverable } from '../views/Deliverables.js';
 import { ReportReading, type ReportDraftDocument } from '../views/analysis/ReportEditor.js';
 import { importedSources } from '../views/analysis/DraftEditor.js';
+import { reportIntent } from '../views/analysis/reportIntent.js';
 import { ReportReviewAction } from '../views/analysis/ReportReviewPanel.js';
 import { TaskDetail } from '../views/TaskDetail.js';
 import { targets } from './analysis.js';
@@ -19,9 +20,13 @@ export function ReadReports({w}:{w:Workspace}) {
   const internal = requested===null && !w.mobile && canEdit(w.session.user.role) && w.readOnly;
   const selected = internal ? readCopy<string>('faf.openDraft.'+w.task?.id) : undefined;
   const drafts = internal ? w.state?.drafts.filter(d=>!w.reports?.some(r=>r.id===d.id)) : [];
-  const signedId = w.reports?.some(r=>r.id===selected) ? selected! : requested;
+  const [showSigned, setShowSigned] = useState<string>();
+  const selectedDraft = selected && drafts?.some(d => d.id === selected);
+  const signedId = selectedDraft ? null : selected ?? requested;
   return <>
-    <PublishedDocuments key={JSON.stringify([w.period?.id,signedId])} w={w} requested={signedId}/>
+    {selectedDraft && showSigned !== selected
+      ? !!w.reports?.length && <Button variant="link" onClick={() => setShowSigned(selected)}>查看本版已签发文稿</Button>
+      : <PublishedDocuments key={JSON.stringify([w.task?.id,w.period?.id,signedId])} w={w} requested={signedId}/>}
     {!!drafts?.length && <section className="wa-card wa-stack"><h2>本版草稿 · 只读</h2>
       {drafts.map(d=><details key={d.id} open={selected===d.id}>
         <DisclosureSummary>{d.title}</DisclosureSummary>
@@ -70,7 +75,10 @@ export function Review({w}:{w:Workspace}) {
   return <section className="wa-card wa-stack"><h2>外部报告复核</h2>
     {!drafts.length && <p>请先在文稿中导入外部报告并保存。<Button variant="link" onClick={()=>w.go('reports/drafts')}>打开文稿</Button></p>}
     {drafts.map(d=><ReportReviewAction key={d.id} taskId={w.task!.id} spec={{draft_id:d.id}} label={d.title}
-      intro="核对文稿数字与套表、资料和计算结果，不改变原稿或审核状态。" disabled={w.readOnly}/>)}
+      intro="核对文稿数字与套表、资料和计算结果，不改变原稿或审核状态。" disabled={w.readOnly}
+      onAskSource={!w.readOnly && canEdit(w.session.user.role) && !w.session.user.organizations?.length ? (prompt, source) => w.ask(prompt, d.id, {
+        requireAck: true, context: reportIntent(d, source),
+      }) : undefined}/>)}
   </section>;
 }
 

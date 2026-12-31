@@ -2,6 +2,7 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import DataIssues from '../src/views/DataIssues.js';
+import type { Ask } from '../src/web/api.js';
 import type { Group, Observation } from '../src/views/dataIssueApi.js';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -17,7 +18,8 @@ const group:Group = {id:'group', table:issue.table, rule:issue.rule, level:issue
   issue_ids:['target'], months:[{...current,period:'2026-06', version:null,count:null,checked:false},current],
   checks:[{...current, version:'v1',count:6},current], events:[]};
 
-function renderTask({role='manager', groups=[group], issues=[issue], conflict=false} = {}) {
+type Options = {role?:string; groups?:Group[]; issues?:(typeof issue & {draft?:string})[]; conflict?:boolean; ask?:Ask};
+function renderTask({role='manager', groups=[group], issues=[issue], conflict=false, ask}:Options = {}) {
   let reads = 0;
   const fetch = vi.fn(async (path:string, options:RequestInit = {}) => {
     const ok = !conflict || options.method !== 'POST';
@@ -29,7 +31,7 @@ function renderTask({role='manager', groups=[group], issues=[issue], conflict=fa
     return {ok, status:ok ? 200 : 409, json:async () => data};
   });
   vi.stubGlobal('fetch',fetch);
-  const view = render(<DataIssues taskId="task"/>);
+  const view = render(<DataIssues taskId="task" ask={ask}/>);
   return {view, reads:() => reads, writes:() => fetch.mock.calls.filter(([,opts]) => opts?.method === 'POST').map(([path,options]) =>
     ({path, csrf:new Headers(options!.headers).get('X-CSRF-Token'), body:JSON.parse(String(options!.body))}))};
 }
@@ -47,11 +49,52 @@ async function expand() {
 }
 
 it.each(['viewer','admin'])('does not request or expose remediation for %s', async role => {
-  const {reads} = renderTask({role});
+  const {reads} = renderTask({role, ask:vi.fn()});
   await screen.findByText('数据问题清单');
+  click('无效日期');
+  expect(screen.queryByRole('button',{name:'核对这条问题'})).toBeNull();
   expect(screen.queryByText('整改跟踪')).toBeNull();
   expect(screen.queryByText('下载整改台账')).toBeNull();
   expect(reads()).toBe(0);
+});
+
+it('prefills only the selected issue or group and leaves the decision with the human', async () => {
+  const ask = vi.fn<Ask>(async () => {});
+  const {writes} = renderTask({ask, groups:[{...group, positions:{target_count:2, targets:['B3','D8'],
+    unverified_count:1, unverified:['D8']}}]});
+  await screen.findByText('数据问题清单');
+  click('无效日期');
+  click('核对这条问题');
+  click('起草整改说明');
+  for (const call of ask.mock.calls) {
+    expect(call[2]).toEqual({context:{scene:'governance',refs:[{kind:'issue',issueId:issue.id,revision:issue.revision}]}});
+  }
+  expect(ask.mock.calls[1][0]).toContain('草稿');
+  await expand();
+  expect(screen.getByText(/未检出有效日期/).textContent).toContain('D8');
+  click('核对整改组');
+  click('起草整改说明');
+  expect(ask.mock.calls).toHaveLength(4);
+  for (const call of ask.mock.calls.slice(2)) {
+    expect(call[2]).toEqual({context:{scene:'governance',refs:[{kind:'governance',groupId:group.id,revision:group.token}]}});
+  }
+  expect(JSON.stringify(ask.mock.calls)).not.toContain(group.owner);
+  expect(writes()).toEqual([]);
+});
+
+it('keeps a draft editable without copying it into a manager decision', async () => {
+  const {writes} = renderTask({ask:vi.fn(), issues:[{...issue, draft:'原说明'}]});
+  await screen.findByText('数据问题清单');
+  click('无效日期');
+  const input = () => screen.getByLabelText('处理内容') as HTMLInputElement;
+  expect(input().value).toBe('原说明');
+  fill('处理内容','补充说明');
+  expect((button('刷新草稿') as HTMLButtonElement).disabled).toBe(true);
+  fill('处理方式','accept');
+  expect(input().value).toBe('');
+  fill('处理方式','draft');
+  expect(input().value).toBe('补充说明');
+  expect(writes()).toEqual([]);
 });
 
 it('loads only on demand, filters in memory and keeps the ledger unfiltered', async () => {

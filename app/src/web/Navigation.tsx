@@ -60,7 +60,7 @@ export function Navigation({w,children,stale,assistant,onAssistant}: {
       options.push({label:'看板 › '+c.title,run:() => go(inTopic ? 'topics/:id/drafts' : 'reports')}));
     if (!w.readOnly && task) shortcuts.shortcuts.forEach(s => {
       if (pages.some(p => p.section === 'ops' && p.shortcuts.includes(s.id)) && w.basis?.status !== 'confirmed') return;
-      options.push({label:'助手 › '+s.label+' /'+s.id,run:() => void w.ask(s.prompt)});
+      options.push({label:'助手 › '+s.label+' /'+s.id,run:() => void w.ask(s.prompt,undefined,{context:{shortcutId:s.id}})});
     });
   }
   return <div className="wa-shell" data-rail={open} data-chat={assistant}>

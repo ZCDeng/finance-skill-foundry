@@ -78,6 +78,10 @@ describe('独立业务入口直接调用 FinanceStore',()=>{
     expect(screen.getByRole('button',{name:'120'})).toBeTruthy();
     expect(screen.getByText('+17')).toBeTruthy();
     expect(w.ask).not.toHaveBeenCalled();
+    const [{run_id}]=vi.mocked(w.openSource).mock.calls[0] as [{run_id:string}];
+    fireEvent.click(screen.getByRole('button',{name:'核对同比'}));
+    expect(w.ask).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('上年同期'),undefined,
+      {context:{scene:'variance',refs:[0,1].map(row=>({kind:'run',runId:run_id,row,column:'value'}))}});
   });
   it('按管理科目算毛利率',async()=>{
     const w=workspace('fin/ratios');
@@ -134,6 +138,16 @@ describe('独立业务入口直接调用 FinanceStore',()=>{
     change('目标收缴率（%）','92');
     expect(screen.getByText(/4.68 个百分点/)).toBeTruthy();
     expect(screen.getByRole('table',{name:/毛利率.*收缴率/})).toBeTruthy();
+    expect(w.ask).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button',{name:'核对所选主体的测算依据'}));
+    const [prompt,,options]=vi.mocked(w.ask).mock.calls[0];
+    expect(prompt).not.toContain('92');
+    expect(options?.context?.scene).toBe('cash');
+    const metrics=options?.context?.refs?.map(ref=>{
+      if (ref.kind!=='run' || ref.row===undefined || ref.runId!=='h' || ref.column!=='value') throw Error('测算缺少运行行列');
+      return w.state!.runs[0].result!.rows[ref.row].metric_key;
+    });
+    expect(metrics).toEqual(expect.arrayContaining(['break_even_collection','collection_gap']));
     unmount();
     render(<BusinessPage w={workspace('ops/scenarios')}/>);
     expect(screen.getByText(/这次计算的本年账单收缴率 87.32%/)).toBeTruthy();

@@ -9,7 +9,9 @@ import { BusinessResultView } from './BusinessResultView.js';
 import { CollectionHealthView, isCollectionHealthRun } from './CollectionHealthView.js';
 import { ContractToCashView, isContractToCashRun } from './ContractToCashView.js';
 import { RevisionDiff } from './RevisionDiff.js';
-import { runFiles, type FigureSourceContext } from './figureSourceInfo.js';
+import { figureSource, runFiles, type FigureSourceContext } from './figureSourceInfo.js';
+import { FigureSource } from './FigureSource.js';
+import { RunAsk, useBusinessWorkspace } from '../../web/BusinessAsk.js';
 import { Waterfall, bridgeCloses, type BridgeStep } from '../../components/charts/Waterfall.js';
 import { CopyDiagnostics, TechnicalInfo, type TechnicalRow } from './TechnicalInfo.js';
 import { useTechnical } from '../../components/Preferences.js';
@@ -49,6 +51,7 @@ export function RunPanel({ analysis, analyses, runs, drafts = [], datasets, supe
   const relevant = runs.filter((run) => run.analysis_id === analysis.id);
   const selection = selectBusinessResult(analysis, runs, drafts);
   const run = relevant.find((row) => row.id === selected) ?? selection.primary;
+  const workspace = useBusinessWorkspace();
   const latest = runs.at(-1);
   const compared = runs.find((row) => row.id === comparison && row.id !== run?.id);
   const assumptions = run?.assumptions ?? analysis.assumptions;
@@ -76,7 +79,10 @@ export function RunPanel({ analysis, analyses, runs, drafts = [], datasets, supe
     {draftReference && <p className="analysis-version-note">当前结果是最新文稿引用的那次计算{showTechnical ? '；之后的探查和重试保留在「中间步骤」里' : ''}。</p>}
   </div> : null;
   const resultActions = run ? <div className="analysis-actions">
-    {!readOnly && <Button variant={runPresentationRole(run) === 'business' ? 'default' : 'outline'} type="button" disabled={busy} onClick={() => onChat(`请把分析「${analysis.question}」的计算 ${run.id} 整理成可编辑的经营分析文稿，区分计算结果、假设与专业判断。`)}>整理成文稿</Button>}
+    {!readOnly && (workspace ? <>
+      <RunAsk run={run} disabled={busy} variant="outline"/>
+      <RunAsk run={run} topic="report" disabled={busy} variant={runPresentationRole(run) === 'business' ? 'default' : 'outline'}/>
+    </> : <Button variant={runPresentationRole(run) === 'business' ? 'default' : 'outline'} type="button" disabled={busy} onClick={() => onChat(`请把分析「${analysis.question}」的计算 ${run.id} 整理成可编辑的经营分析文稿，区分计算结果、假设与专业判断。`)}>整理成文稿</Button>)}
     <Button variant="outline" ref={evidenceButton} type="button" aria-expanded={evidence} aria-controls={`analysis-evidence-${analysis.task_id}`} onClick={() => setEvidence(!evidence)}>查看本次计算依据</Button>
     {onAdjustScope && run.engine === 'finance' && <Button variant="outline" type="button" disabled={busy} onClick={() => onAdjustScope(run)}>调整范围</Button>}
   </div> : null;
@@ -109,7 +115,7 @@ export function RunPanel({ analysis, analyses, runs, drafts = [], datasets, supe
       {Boolean(run.row_declarations?.warnings?.length) && <ContractWarnings warnings={run.row_declarations!.warnings!} />}
       {run.result && run.result.columns.length > 0 ? <RunResultTable run={run} actions={resultActions} technical={technical} source={source} />
         : <>{resultActions}<TechnicalInfo rows={technical}>{run.result?.diagnostics?.length ? <RawDiagnostics items={run.result.diagnostics} /> : null}</TechnicalInfo></>}
-      {(run.engine === 'finance' || isStructuredAggregateRun(run)) && <SourceTraceDetails run={run} busy={busy} onDrilldown={onDrilldown} />}
+      {(run.engine === 'finance' || isStructuredAggregateRun(run)) && <SourceTraceDetails key={run.id} run={run} busy={busy} onDrilldown={onDrilldown} />}
       {showTechnical && run.stdout && <details className="analysis-details"><DisclosureSummary tone="quiet">脚本输出 · {run.stdout.trimEnd().split('\n').length} 行</DisclosureSummary>
         <pre className="analysis-source-text" aria-label="脚本计算输出">{run.stdout}</pre></details>}
       {Boolean(run.outputs?.length) && <details className="analysis-details analysis-output-list"><DisclosureSummary>生成的文件 · {run.outputs!.length} 个</DisclosureSummary>
@@ -134,6 +140,8 @@ export function RunPanel({ analysis, analyses, runs, drafts = [], datasets, supe
         const mismatch = source?.data_hash != null && source.data_hash !== hash;
         return <div key={id}><strong>{source?.name ?? '资料快照'}</strong>{source?.source_name && <p className="analysis-note">{source.source_name}</p>}
           {source && <Button variant="outline" type="button" disabled={busy || mismatch} onClick={() => { if (!mismatch) onSource(source); }}>查看 {source.name}</Button>}
+          {source && !readOnly && !mismatch && !replaced.has(source.id) &&
+            <RunAsk run={run} disabled={busy} extra={[{kind:'dataset',snapshotId:source.id}]} onOpen={closeEvidence}>核对这份资料</RunAsk>}
           {mismatch && <p className="analysis-note">资料内容与这次计算用的版本不一致，暂不可预览。</p>}
           <TechnicalInfo rows={[['资料编号', datasetId], ['资料摘要', hash]]} /></div>;
       })}</div>
@@ -234,7 +242,7 @@ export function rendersBusinessView(run: AnalysisRun): boolean {
 function RunResultTable({ run, actions, technical, source }: { run: AnalysisRun; actions: ReactNode; technical: TechnicalRow[]; source?: FigureSourceContext }) {
   if (isCollectionHealthRun(run)) return <CollectionHealthView run={run} actions={actions} technical={technical} />;
   if (isContractToCashRun(run)) return <ContractToCashView run={run} actions={actions} technical={technical} />;
-  if (isFinanceVarianceRun(run)) return <FinanceVarianceTable run={run} actions={actions} technical={technical} />;
+  if (isFinanceVarianceRun(run)) return <FinanceVarianceTable run={run} actions={actions} technical={technical} source={source} />;
   if (isStructuredAggregateRun(run)) return <StructuredAggregateTable run={run} actions={actions} technical={technical} />;
   if (isScriptSummaryRun(run)) return <ScriptSummaryTable run={run} actions={actions} technical={technical} />;
   if (rendersBusinessView(run)) return <BusinessResultView run={run} actions={actions} technicalRows={technical} diagnostics={run.result?.diagnostics ?? []} source={source} />;
@@ -509,7 +517,7 @@ function financeVarianceCopy(run: AnalysisRun): { caption: string; baselineLabel
   };
 }
 
-function FinanceVarianceTable({ run, actions, technical }: { run: AnalysisRun; actions: ReactNode; technical: TechnicalRow[] }) {
+function FinanceVarianceTable({ run, actions, technical, source }: { run: AnalysisRun; actions: ReactNode; technical: TechnicalRow[]; source?: FigureSourceContext }) {
   const dimensions = financeVarianceDimensionColumns(run);
   const copy = financeVarianceCopy(run);
   const hasAmountChange = new Set(run.result?.columns.map((column) => column.name) ?? []).has('amount_change');
@@ -523,6 +531,9 @@ function FinanceVarianceTable({ run, actions, technical }: { run: AnalysisRun; a
     差异率: formatVarianceRatio(row.ratio),
   }));
   const dimensionHeaders = dimensions.map((column) => ({ name: financeScopeLabels[column.name] ?? column.name, type: column.type }));
+  const original = new Map<Record<string,unknown>,Record<string,unknown>>(rows.map((shown,index)=>[shown,run.result!.rows[index]]));
+  const fields:Record<string,string> = { [copy.actualLabel]:'actual', [copy.baselineLabel]:'baseline',
+    科目增减:'amount_change', 差异贡献:'contribution', 差异率:'ratio' };
   return <section className="analysis-finance-variance">
     {actions}
     <p className="analysis-note">范围：{financeVarianceScope(run)}</p>
@@ -530,7 +541,14 @@ function FinanceVarianceTable({ run, actions, technical }: { run: AnalysisRun; a
     <Table key={`${run.id}:finance-variance`} columns={[
       ...dimensionHeaders, { name: '科目', type: 'VARCHAR' }, { name: copy.actualLabel, type: 'DECIMAL' }, { name: copy.baselineLabel, type: 'DECIMAL' },
       ...(hasAmountChange ? [{ name: '科目增减', type: 'DECIMAL' }] : []), { name: '差异贡献', type: 'DECIMAL' }, { name: '差异率', type: 'VARCHAR' },
-    ]} rows={rows} caption={copy.caption} />
+    ]} rows={rows} caption={copy.caption} figure={source ? (shown,field,text,hang)=>{
+      const row = original.get(shown);
+      const column = fields[field.name];
+      if (!row || !column || row[column]==null) return;
+      return <FigureSource text={text} hang={hang} info={figureSource(source,row,{
+        metric:String(shown.科目),part:field.name,column,value:text,
+      })}/>;
+    } : undefined}/>
     <p className="analysis-note">{run.result!.row_count} 行{run.result!.truncated ? ' · 当前为截断预览' : ''}</p>
     <RawResultDetails run={run} rows={technical} />
   </section>;
@@ -723,6 +741,7 @@ function SourceTraceDetails({ run, busy, onDrilldown }: {
   const detailRows = (run.result?.detail_rows ?? []).map((row, index) => ({ row, index, section: 'detail_rows' as SourceDrilldownSection, value: `detail_rows:${index}`, label: sourceLabel(row, index, '明细') })).filter(({ row }) => rowHasSources(row));
   const excludedRows = (run.result?.excluded_detail_rows ?? []).map((row, index) => ({ row, index, section: 'excluded_detail_rows' as SourceDrilldownSection, value: `excluded_detail_rows:${index}`, label: sourceLabel(row, index, '剔除') })).filter(({ row }) => rowHasSources(row));
   const sourceRows = [...mainSourceRows, ...detailRows, ...excludedRows];
+  const selected = mainSourceRows.find(item=>item.value===target);
   const columns = run.result?.columns.map((item) => item.name).filter((name) => !structuredAggregateHiddenColumns.has(name)) ?? [];
   useEffect(() => {
     drilldownRequest.current += 1;
@@ -750,6 +769,7 @@ function SourceTraceDetails({ run, busy, onDrilldown }: {
       </NativeSelect></label><label>来源列（可选）<NativeSelect value={column} onChange={(event) => setColumn(event.target.value)}>
         <option value="">整行来源</option>{sourceColumnOptions(run, columns).map(({ name, label }) => <option key={name} value={name}>{label}</option>)}</NativeSelect></label></div>
       <Button variant="outline" type="button" disabled={busy || !target} onClick={() => void open()}>查看来源行</Button>
+      {selected && <RunAsk run={run} row={selected.index} column={column || undefined} disabled={busy}>核对所选来源</RunAsk>}
       {error && <p role="alert" className="analysis-message analysis-message--error">{error}</p>}
       {drilldown && <div className="analysis-drilldown-result"><p className="analysis-note">{drilldown.message} · {drilldown.total} 行来源{drilldown.has_more ? ' · 仍有更多' : ''}</p>
         {drilldown.rows.map((item, index) => <details className="analysis-details" key={index}><DisclosureSummary>来源 {index + 1} · {textValue(item.source)}</DisclosureSummary>

@@ -11,10 +11,10 @@ import duckdb
 
 from foundry import billing_quality, collection_budget, collection_effort, collection_variance
 from foundry import prepayment_health, property_stress, roll_rates
-from foundry.billing_detail import BillingDetailStore
+from foundry.billing_detail import BillingDetailStore, check_detail_period, detail_version
 from foundry.errors import FoundryError
 from foundry.compute.billing_limits import billing_job
-from foundry.finance_basis import confirmed_basis, require_operations
+from foundry.finance_basis import confirmed_basis, current_window, require_operations
 from foundry.fsutil import write_json_atomic
 from foundry.locking import exclusive
 from foundry.task import now_iso
@@ -41,13 +41,13 @@ def _read(task, tool, default=None):
 
 
 def _saved_run(task, tool, run_id):
-    if not re.fullmatch("[0-9a-f]{32}", run_id):
+    if not isinstance(run_id, str) or not re.fullmatch("[0-9a-f]{32}", run_id):
         raise FoundryError("收缴运行编号无效")
     path = _path(task, tool).with_name(f"{tool}-{run_id}.json")
     if path.is_symlink() or not path.is_file():
         raise FoundryError("该次收缴结果不存在")
     run = json.loads(path.read_text())
-    if run.get("id") != run_id or run.get("tool") != tool:
+    if run.get("id") != run_id or run.get("tool") != tool or run.get("task_id", task.id) != task.id:
         raise FoundryError("该次收缴结果与所选工具不符")
     return run
 
@@ -117,10 +117,55 @@ def _thresholds(task, spec, actor, user_id):
         return history[-1]
 
 
+def _active_thresholds(task):
+    return next((r for r in reversed(_read(task, "thresholds", [])) if r["status"] == "confirmed"), {})
+
+
+def input_stamp(task, tool, spec):
+    """Same dependencies at execution, when referencing a run and on a manager replay."""
+    from foundry.data_issues import template_version
+
+    stamp = require_operations(task) if tool in OPERATIONS else {}
+    if not stamp.get("period_result_id") and (window := current_window(task)):
+        stamp["period_result_id"] = window["id"]
+    store, metas, params, previous, key = billing_quality.inputs(task, spec)
+    check_detail_period(task, metas)
+    stamp.update(
+        task_id=task.id,
+        as_of=params["as_of"],
+        detail_ids={k: v["id"] for k, v in metas.items()},
+        detail_version=detail_version(metas),
+        data_version=key,
+        caliber_version=(store.caliber()["confirmed"] or {}).get("version"),
+    )
+    if tool == "quality" and previous:
+        stamp["comparison_version"] = detail_version({"receivable": previous})
+    if tool == "advance":
+        stamp["threshold_version"] = _active_thresholds(task).get("version")
+    if tool == "gap" and spec.get("comparison") == "budget":
+        _, stamp["budget_version"] = collection_budget.confirmed_input(task, params["as_of"])
+    if tool == "resources" and not spec.get("options"):
+        stamp["cost_version"] = template_version(task, "催收成本与回收率")
+    return stamp, metas, params
+
+
+def check_stamp(record, stamp):
+    for key, value in stamp.items():
+        if key not in record or record[key] != value:
+            source = {
+                "period_result_id": "期间版本", "finance_basis_id": "财务基数",
+                "budget_version": "收缴预算", "cost_version": "催收成本表",
+                "caliber_version": "收缴口径", "threshold_version": "预收阈值",
+            }.get(key, "收费明细或口径")
+            raise FoundryError(f"{source}已变化或缺少版本记录，请重新测算")
+
+
 @billing_job()
-def execute(task, tool, spec, *, actor, user_id=""):
+def execute(task, tool, spec, *, actor, user_id="", window_id=None):
     if tool not in TOOLS or not isinstance(spec, dict):
         raise FoundryError("收缴工具或输入不正确")
+    if window_id is not None and (current_window(task) or {}).get("id") != window_id:
+        raise FoundryError("期间版本已变化，请重新读取")
     action = spec.get("action", "run")
     if tool == "advance" and action in ("propose", "confirm"):
         return _thresholds(task, spec, actor, user_id)
@@ -142,29 +187,23 @@ def execute(task, tool, spec, *, actor, user_id=""):
         )
     if action != "run":
         raise FoundryError("不支持的工具操作")
-    stamp = require_operations(task) if tool in OPERATIONS else {}
-    if not stamp.get("period_result_id"):
-        from foundry.finance_basis import current_window
-        window = current_window(task, require_latest=False)
-        if window:
-            stamp["period_result_id"] = window["id"]
-    if tool == "stress" and actor != "manager" and not spec.get("approved_id"):
-        raise FoundryError("情景冲击幅度需由经理填写")
-    if tool == "stress" and actor != "manager":
+    existing = None
+    if tool in ("stress", "resources") and actor != "manager":
+        allowed = {"action", "approved_id"} if tool == "stress" else {"action", "as_of"}
+        if set(spec) - allowed:
+            raise FoundryError("情景参数、催收预算、成本与回收率须由经理填写")
         existing = _read(task, tool, {})
-        if existing.get("id") != spec.get("approved_id") or existing.get("actor") != "manager":
-            raise FoundryError("只能复核经理保存的情景")
+        if (existing.get("actor") != "manager"
+                or (tool == "stress" and existing.get("id") != spec.get("approved_id"))
+                or spec.get("as_of", existing.get("as_of")) != existing.get("as_of")):
+            raise FoundryError("只能复核经理已保存的同一统计日情景")
         spec = existing["inputs"]
-    if tool == "resources" and actor != "manager":
-        existing = _read(task, tool, {})
-        if existing.get("actor") != "manager":
-            raise FoundryError("催收成本与预计回收率须由经理填写")
-        spec = existing["inputs"]
+    stamp, metas, params = input_stamp(task, tool, spec)
+    if existing:
+        check_stamp(existing, stamp)
     try:
         if tool == "advance":
-            active = next(
-                (r for r in reversed(_read(task, "thresholds", [])) if r["status"] == "confirmed"), {}
-            )
+            active = _active_thresholds(task)
             result = prepayment_health.run(task, spec, active.get("values", {}))
             result["threshold_version"] = active.get("version")
         else:
@@ -178,11 +217,17 @@ def execute(task, tool, spec, *, actor, user_id=""):
             result = runner(task, spec)
     except duckdb.Error as exc:
         raise FoundryError("收缴计算失败，请检查账期、金额或调整记录") from exc
-    _, metas, params, _, key = billing_quality.inputs(task, spec)
+    if result.pop("_facts_version", stamp["data_version"]) != stamp["data_version"]:
+        raise FoundryError("计算期间收费数据或口径已变化，请重新运行")
+    if tool == "gap" and (result.get("budget_source") or {}).get("version") != stamp.get("budget_version"):
+        raise FoundryError("计算期间收缴预算已变化，请重新运行")
+    if existing and tool == "stress" and any(
+        existing["result"].get(k) != result.get(k)
+        for k in ("aging_id", "policy_id", "collection_run_id", "cash_run_id")
+    ):
+        raise FoundryError("压力测算来源已变化，请经理重新保存情景")
     source = {}
     if tool in ("advance", "gap", "quality"):
-        if result.pop("_facts_version") != key:
-            raise FoundryError("计算期间收费数据或口径已变化，请重新运行")
         source = dict(
             drill_available=True,
             year_start_month=result.get("year_start_month", params["year_start_month"]),
@@ -198,10 +243,8 @@ def execute(task, tool, spec, *, actor, user_id=""):
         actor=actor,
         user_id=user_id,
         inputs=spec,
-        as_of=params["as_of"],
-        detail_ids={k: v["id"] for k, v in metas.items()},
         files={k: [f["name"] for f in v["files"]] for k, v in metas.items()},
-        data_version=key,
+        **({"approved_id": existing["id"]} if existing else {}),
         estimate="bill_id" not in metas["receipt"]["confirmation"]["mapping"] or result.get("estimate", False),
         result=result,
         **source,
@@ -209,6 +252,9 @@ def execute(task, tool, spec, *, actor, user_id=""):
     )
     record = json.loads(json.dumps(record, default=str, ensure_ascii=False, allow_nan=False))
     with exclusive(task.lock_path, timeout=10):
+        check_stamp(record, input_stamp(task, tool, spec)[0])
+        if existing and _read(task, tool, {}).get("id") != existing["id"]:
+            raise FoundryError("经理已更新情景，请重新读取")
         path = _path(task, tool)
         write_json_atomic(path.with_name(f"{tool}-{version}.json"), record)
         if tool not in ("stress", "resources") or actor == "manager":
@@ -243,6 +289,9 @@ def drill(task, tool, run_id, index, *, part="", page=1, page_size=50):
     if tool == "quality" and part == "changes" and index == 0:
         from foundry.billing_recheck import change_page
         return change_page(task, record, page, page_size)
+    if ((tool == "quality" and part not in ("", "count", "amount"))
+            or (tool == "gap" and part not in ("", "due", "paid", "volume", "rate", "difference"))):
+        raise FoundryError("该分项不在所选收缴结果内")
     scopes = {
         "quality": result.get("exclusions", []),
         "advance": [{"level": "合计"}, *result.get("groups", [])],
@@ -286,6 +335,7 @@ def drill(task, tool, run_id, index, *, part="", page=1, page_size=50):
             )
             for row in selected:
                 row.pop("total")
+                row["file_index"] = row["file"]
                 row["file"] = record["files"][kind][row["file"]]
             return json.loads(
                 json.dumps(

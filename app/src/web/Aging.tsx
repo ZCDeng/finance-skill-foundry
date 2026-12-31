@@ -7,6 +7,8 @@ import { useState } from 'react';
 import { periodPath, request, useAction, useRead, type Workspace } from './api.js';
 import { openJournal } from './ProvisionJournals.js';
 import { canEdit } from './menu.js';
+import { BusinessAsk, canAskBusiness } from './BusinessAsk.js';
+import type { FinanceRef } from '../types/financeContext.js';
 
 const groups = { owner:'小业主',related:'关联方',institution:'机构客户' };
 type Group = keyof typeof groups;
@@ -17,8 +19,9 @@ type Policy = {id:string;status:string;version:number;effective_period:string;pr
   developer_share?:string;backtest?:Row[];estimate?:boolean};
 type Base = {id:string;as_of:string;count:number;buckets:Record<Group,string[]>};
 type Row = Record<string,unknown>;
-type Provision = {id:string;rows:Row[];total:string;book_value?:string;difference?:string;reason?:string};
-type Aging = {scheme?:string;caliber_version?:number;summary:Row;rows:Row[];buckets:Record<string,string>;top:Row[];reconciliation:{ar_gross:Row;ar_over_1y:Row};as_of:string};
+type Provision = {id:string;rows:Row[];total:string|null;book_value?:string;difference?:string;reason?:string;
+  window_id?:string;aging_id?:string;policy_id?:string;book_ref?:{basis_id?:string}};
+type Aging = {id?:string;window_id?:string;finance_basis_id?:string;scheme?:string;caliber_version?:number;summary:Row;rows:Row[];buckets:Record<string,string>;top:Row[];reconciliation:{ar_gross:Row;ar_over_1y:Row};as_of:string};
 const words: Record<string,string> = {
   city:'城市公司',project:'项目',property_id:'房产',bill_id:'账单',period:'账期',due_date:'到期日',fee_item:'收费项目',property_type:'房产类型',space_status:'空间状态',
   bucket:'账龄档',balance:'未收余额',households:'欠费户数',average:'户均欠费',over_3y_ratio:'三年以上占比',opening:'期初余额',
@@ -39,13 +42,13 @@ function display(key:string,value:unknown) {
   return String(value);
 }
 
-export function Rows({rows,drill}:{rows:Row[]; drill?:(row:Row)=>void}) {
+export function Rows({rows,drill,ask}:{rows:Row[]; drill?:(row:Row)=>void; ask?:(index:number)=>React.ReactNode}) {
   const [limit,setLimit] = useState(100);
   if (!rows.length) return <p>当前范围没有记录。</p>;
   const keys = Object.keys(rows[0]).filter(k=>typeof rows[0][k] !== 'object' || rows[0][k] === null);
-  return <div className="wa-table"><table><thead><tr>{keys.map(k=><th key={k}>{words[k] ?? k}</th>)}{drill && <th>明细</th>}</tr></thead>
+  return <div className="wa-table"><table><thead><tr>{keys.map(k=><th key={k}>{words[k] ?? k}</th>)}{drill && <th>明细</th>}{ask && <th>核对</th>}</tr></thead>
     <tbody>{rows.slice(0,limit).map((r,i)=><tr key={i}>{keys.map(k=><td key={k} title={String(r[k] ?? '')}>{display(k,r[k])}</td>)}
-      {drill && <td><Button variant="link" onClick={()=>drill(r)}>下钻</Button></td>}</tr>)}</tbody></table>
+      {drill && <td><Button variant="link" onClick={()=>drill(r)}>下钻</Button></td>}{ask && <td>{ask(i)}</td>}</tr>)}</tbody></table>
     {rows.length>limit && <BoardButton variant="secondary" onClick={()=>setLimit(limit+100)}>显示更多（共 {rows.length} 行）</BoardButton>}</div>;
 }
 
@@ -57,6 +60,18 @@ export function AgingPage({w,engine}:{w:Workspace;engine:React.ReactNode}) {
   const params = new URLSearchParams({group:group === 'reconcile' ? 'owner' : group,level:levels[depth],...where});
   const url = periodPath(w.period!,'aging?'+params);
   const {data,error} = useRead(url,()=>request<Aging>(url));
+  // Only the applied filters identify this result. Property and bill details stay in the drill-down.
+  const scope:FinanceRef|undefined = data?.id && depth<2 && data.window_id===w.period?.id &&
+    w.basis?.status==='confirmed' && data.finance_basis_id===w.basis.id && canAskBusiness(w)
+      ? {kind:'aging',agingId:data.id,group:params.get('group')!,level:levels[depth],
+        filters:Object.fromEntries(Object.entries(where).filter(([,value])=>value))} : undefined;
+  const reconciliationRefs:FinanceRef[] = group==='reconcile' && scope ? [
+    ...Object.keys(groups).map(group=>({...scope,group})),
+    ...['ar_gross','ar_over_1y'].flatMap(key=>{
+      const item=w.basis?.items[key];
+      return item?.run_id ? [{kind:'run' as const,runId:item.run_id,row:item.row,column:item.column}] : [];
+    }),
+  ] : [];
   return <div className="wa-stack">
     <div className="wa-split">
       <span>{w.period!.period} · v{w.period!.version}{w.readOnly?' · 只读':''}
@@ -73,15 +88,19 @@ export function AgingPage({w,engine}:{w:Workspace;engine:React.ReactNode}) {
       <BoardButton type="submit" variant="secondary">筛选</BoardButton></form>}
     {error ? <div className="wa-card">{error} {detail && !w.readOnly && <Button variant="link" onClick={()=>w.go('data/details')}>导入明细并生成底表</Button>}</div> :
       !data ? <p role="status">正在读取账龄…</p> : group === 'reconcile' ?
-        <Rows rows={[{label:'三类合计',...data.reconciliation.ar_gross},{label:'一年以上',...data.reconciliation.ar_over_1y}]}/> :
+        <><Rows rows={[{label:'三类合计',...data.reconciliation.ar_gross},{label:'一年以上',...data.reconciliation.ar_over_1y}]}/>
+          {scope && <BusinessAsk w={w} topic="aging" refs={reconciliationRefs}
+            question="请核对三类应收合计和一年以上余额与账面基数的差额，分别标出统计日、口径与证据缺口。缺少账面来源或分档不可比时，不给出差额结论。">核对账面差额</BusinessAsk>}</> :
         <>
-          <section className="wa-card"><h2>截至 {data.as_of} · 元</h2><Rows rows={[data.summary]}/>
+          <section className="wa-card"><div className="wa-split"><h2>截至 {data.as_of} · 元</h2>
+            {scope && <BusinessAsk w={w} topic="aging" refs={[scope]}/>}</div><Rows rows={[data.summary]}/>
             <Rows rows={Object.entries(data.buckets).map(([bucket,balance])=>({bucket,balance}))}/></section>
           <div className="wa-actions">{levels.slice(0,detail ? depth+1 : 2).map((l,i)=>
             <BoardButton variant="secondary" disabled={i===depth} key={l} onClick={()=>{
               setDepth(i);setWhere(Object.fromEntries(Object.entries(where).filter(([key])=>!dimensions.includes(key)|| dimensions.indexOf(key)<i)));
             }}>{words[dimensions[i]]}</BoardButton>)}</div>
-          <Rows rows={data.rows} drill={depth<(detail?3:1) ? row=>{
+          <Rows rows={data.rows} ask={scope ? index=><BusinessAsk w={w} topic="aging" refs={[{...scope,row:index}]}>核对本行</BusinessAsk> : undefined}
+            drill={depth<(detail?3:1) ? row=>{
             const filters = Object.fromEntries(dimensions.slice(0,depth+1).map(k=>[k,String(row[k])]));
             setWhere({...where,...filters});setDepth(depth+1);
           } : undefined}/>
@@ -223,6 +242,9 @@ function PolicyWorkspace({w}:{w:Workspace}) {
   const editing = w.page.id==='fin/policy';
   const confirmed = policies.data?.policies.filter(policy=>policy.status==='confirmed' && policy.effective_period<=p.period)
     .sort((a,b)=>b.effective_period.localeCompare(a.effective_period) || b.version-a.version)[0];
+  const askResult = result?.id && result.window_id===p.id && base.data && result.aging_id===base.data.id &&
+    w.basis?.status==='confirmed' && w.basis.id && result.book_ref?.basis_id===w.basis.id &&
+    confirmed && result.policy_id===confirmed.id && !pending && canAskBusiness(w);
   const submit = (action:string,body:unknown) => void perform(async ()=>{
     await request(periodPath(p,'provision-policy/'+action),session,body);
     setSourceId('');
@@ -259,6 +281,9 @@ function PolicyWorkspace({w}:{w:Workspace}) {
           {policy.migration_id && <p>来源迁徙率运行 {policy.migration_id}
             {policy.source_version && ' · 原提案 v'+policy.source_version}
             {raw && ' · '+(policy.window==='recent'?'近两年':'全部年份')+(policy.estimate?' · 估算':'')}</p>}
+          {raw && policy.migration_id && policy.source_window_id===p.id && w.basis?.status==='confirmed' &&
+            <BusinessAsk w={w} topic="aging" refs={[{kind:'collection_toolkit',tool:'migration',runId:policy.migration_id,part:policy.window}]}>
+              核对迁徙样本</BusinessAsk>}
           {raw && <p>开发商占比 {policy.developer_share==null?'—':percent.format(Number(policy.developer_share))}　{policy.backtest?.length?'已完成回测':'暂无回测结果'}</p>}
           {raw && policy.observations?.length ? <Rows rows={policy.observations}/> :
             <Rows rows={Object.entries(policy.rates).flatMap(([group,rates])=>Object.entries(rates).map(([bucket,rate])=>({group,bucket,rate})))}/>}
@@ -278,7 +303,9 @@ function PolicyWorkspace({w}:{w:Workspace}) {
       {result && <section className="wa-card wa-stack">
         {result.reason && <p>{result.reason}</p>}
         <p>估算合计　{result.total ?? '计提政策待确认'}　 账面准备　{result.book_value??'—'}　 差额　{result.difference??'—'}</p>
-        <Rows rows={result.rows}/>
+        {askResult && <BusinessAsk w={w} topic="provision" refs={[{kind:'run',runId:result.id}]}/>}
+        <Rows rows={result.rows} ask={askResult ? row=><BusinessAsk w={w} topic="provision"
+          refs={[{kind:'run',runId:result.id,row,column:result.rows[row].provision==null?'balance':'provision'}]}>核对分档</BusinessAsk> : undefined}/>
         {!w.readOnly && result.difference != null && Number(result.difference)!==0 && <div className="wa-actions">
           <BoardButton variant="secondary" disabled={pending} onClick={()=>propose('adjustment')}>提议管理调整</BoardButton>
           <BoardButton variant="secondary" disabled={pending} onClick={()=>propose('journal')}>起草补提分录</BoardButton>

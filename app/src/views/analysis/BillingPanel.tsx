@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
-import { request } from '../../web/api.js';
+import { request, type Ask } from '../../web/api.js';
 import { RiBillLine, RiCalculatorLine, RiFileAddLine, RiSparklingLine } from '@remixicon/react';
 import {
   bridge, timeWait, when,
@@ -92,8 +92,9 @@ const lastDay = (period: string | null | undefined) => {
   return `${match[1]}-${match[2]}-${String(day).padStart(2, '0')}`;
 };
 
-export function BillingPanel({ preparation, taskId, period, windowId, practice, readOnly, refreshKey, show, onShown }: {
+export function BillingPanel({ ask, preparation, taskId, period, windowId, practice, readOnly, refreshKey, show, onShown }: {
   taskId: string;
+  ask?: Ask;
   windowId?: string;
   /** The task's 期间 (YYYY-MM): its last day is the first 统计截止日 offered. */
   period?: string | null;
@@ -233,7 +234,7 @@ export function BillingPanel({ preparation, taskId, period, windowId, practice, 
     {error && <p role="alert" className="analysis-message analysis-message--error">{error}</p>}
     {!preparation && !readOnly && <GroupCollection key={taskId+':'+runs.map(r=>r.id).join(',')} runs={runs}
       calculate={ids=>call('collection-group',{run_ids:ids})}/>}
-    {!preparation && run && <RunView key={run.id} taskId={taskId} run={run} runs={runs} onPick={(id) => void act('read', async () => {
+    {!preparation && run && <RunView ask={readOnly || working ? undefined : ask} key={run.id} taskId={taskId} run={run} runs={runs} onPick={(id) => void act('read', async () => {
       shown.current = id;
       setRun(await call<CollectionRun>('collection-run-read', { run: id }));
     })} />}
@@ -425,7 +426,7 @@ function RunForm({ details, confirmed, caliber, last, period, disabled, running,
 
 const CALIBER_STATUS: Record<CollectionRun['caliber']['status'], string> = { confirmed: '已确认口径', default: '默认口径（未确认）', trial: '试算' };
 
-function RunView({ taskId, run, runs, onPick }: { taskId: string; run: CollectionRun; runs: CollectionRunSummary[]; onPick(id: string): void }) {
+function RunView({ taskId, run, runs, onPick, ask }: { taskId: string; ask?: Ask; run: CollectionRun; runs: CollectionRunSummary[]; onPick(id: string): void }) {
   const { figures } = run.result;
   const [drill, setDrill] = useState<DrillFigure | null>(null);
   // 综合收缴率 counted over every receipt holds prepayments that name no bill: it does not come apart by bill.
@@ -438,6 +439,10 @@ function RunView({ taskId, run, runs, onPick }: { taskId: string; run: Collectio
     <div className="analysis-billing-caliber__head">
       <h4>结果 · 截至 {run.result.window.as_of}</h4>
       <Badge variant={run.caliber.status === 'trial' ? 'destructive' : run.caliber.status === 'confirmed' ? 'secondary' : 'outline'}>{caliberText}</Badge>
+      {ask && <Button type="button" variant="link" onClick={() => void ask(
+        '请核对这次收缴率运行的统计日和口径，分开解释当期收缴、历史清欠与预收余额。列出分子、分母、来源及尚未核实的部分。',
+        undefined, { context: { scene: 'collection', refs: [{ kind: 'collection', runId: run.id }] } },
+      )}>核对这次收缴率</Button>}
       {history.length > 1 ? <NativeSelect aria-label="计算记录" value={run.id} onChange={(event) => onPick(event.target.value)}>
         {history.map((row, index) => <option key={row.id} value={row.id}>
           第 {history.length - index} 次 · {when(row.created_at)} · {CALIBER_STATUS[row.caliber.status]}</option>)}

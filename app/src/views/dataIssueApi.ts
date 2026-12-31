@@ -26,6 +26,7 @@ export type Group = Measure & {
   department: string; owner: string; due: string; overdue: boolean; recurring: boolean; reopened: boolean;
   occurrences: number; accepted: number; count: number | null; baseline_count: number | null;
   version: string | null; token: string; can_close: boolean; blocker: string; issue_ids: string[];
+  positions?: {target_count:number; targets:string[]; unverified_count:number|null; unverified:string[]}|null;
   months: Observation[]; checks: Observation[]; events: GovernanceEvent[];
 };
 export type Governance = {as_of: string; period: string | null; periods: string[]; groups: Group[]; review?: Review; coverage?: Coverage[]};

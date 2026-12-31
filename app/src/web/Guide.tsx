@@ -1,3 +1,4 @@
+import registry from '../../../foundry/resources/tool_contracts/scenes.json';
 import { Button } from '@/components/ui/button.js';
 import { FollowPractice } from '../views/guide/FollowPractice.js';
 import { TEMPLATES } from '../views/analysis/dashboardTemplates.js';
@@ -20,15 +21,15 @@ export const lessons: {title:string;appliesTo:PageId;body:string}[] = [
   {title:'银行对账与分录',appliesTo:'close/reconcile',body:'选择银行对账，在右侧助手核对资料和指令后发送。到「分录与交易复核」起草计提或折旧分录，交给经理复核。'},
   {title:'滚动到下月',appliesTo:'close/roll',body:'选 8 月套表，指定 9 月，逐项核对期末到期初的映射。预览后生成并下载新副本，原套表保留。'},
 ];
-const methods = ['任务立项与口径','月结组织','分录、计提、预付与摊销','总账、子账与银行对账','科目滚动','预算与经营驱动差异','应收、账龄与收缴','13 周资金与压力测试','驱动预测与附表','三表联动','检查流程与记录','财务解释与交付'];
 export function Guide({w}:{w:Workspace}) {
   const template = w.page.id==='library/projects'?'master-map-template-list':'report-template-list';
   const data = useRead(w.task && ['library/reports','library/projects'].includes(w.page.id) ? template+w.task.id : undefined, async()=>{
     const result = unwrap(await w.api.financeCall!(w.task!.id,template,{}));
     return (result.templates ?? []) as {label?:string;name?:string;template_id:string}[];
   });
-  if (w.page.id==='library/skills') return <div className="wa-card">{methods.map((name,i)=>
-    <button className="wa-row" key={name} disabled={!w.task || w.readOnly} onClick={()=>void w.ask('请按财务方法 '+name+' 说明适用范围、所需资料和核对步骤。')}>F{String(i+1).padStart(2,'0')}　{name}</button>)}</div>;
+  if (w.page.id==='library/skills') return <div className="wa-card">{registry.methods.map(([name,scene,shortcutId],i)=>
+    <button className="wa-row" key={name} disabled={!w.task || w.readOnly} onClick={()=>void w.ask('请按财务方法 '+name+' 说明适用范围、所需资料和核对步骤。',undefined,
+        {context:{scene,...(shortcutId && {shortcutId})}})}>F{String(i+1).padStart(2,'0')}　{name}</button>)}</div>;
   if (w.page.id==='library/boards') return <div className="wa-stack">{TEMPLATES.map(t=>
     <section key={t.id} className="wa-card"><h2>{t.title}</h2><p>{t.summary}</p><p>{t.needs}</p><Button variant="link" onClick={()=>w.go('reports')}>打开看板</Button></section>)}</div>;
   if (w.page.section==='library') return <section className="wa-card">

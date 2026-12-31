@@ -5,6 +5,7 @@ import { Figure } from '../../components/Figure.js';
 import { DisclosureSummary } from '../../components/Disclosure.js';
 import { decimalToFixed } from '../../lib/figures.js';
 import { TechnicalInfo, type TechnicalRow } from './TechnicalInfo.js';
+import { canAskBusiness, RunAsk, useBusinessWorkspace } from '../../web/BusinessAsk.js';
 
 /**
  * 回款与现金: a collection_health finance run (foundry/collection_metrics.py) as a manager reads it.
@@ -213,16 +214,20 @@ function SensitivityTable({ grid }: { grid: SensitivityGrid }) {
   </div>;
 }
 
-function DetailTable({ rows }: { rows: HealthRow[] }) {
+type IndexedMetric = {row:HealthRow; index:number};
+function DetailTable({ rows, run }: { rows: IndexedMetric[]; run: AnalysisRun }) {
+  const w = useBusinessWorkspace();
+  const ask = w && canAskBusiness(w,run);
   return <div className="fnd-tablewrap">
     <table className="analysis-table analysis-health-detail">
-      <thead><tr><th scope="col">指标</th><th scope="col">口径</th><th scope="col" className="fnd-num">数值</th><th scope="col">筛查</th><th scope="col">说明</th></tr></thead>
-      <tbody>{rows.map((row, index) => <tr key={`${row.metric_key}:${row.scenario}:${index}`}>
+      <thead><tr><th scope="col">指标</th><th scope="col">口径</th><th scope="col" className="fnd-num">数值</th><th scope="col">筛查</th><th scope="col">说明</th>{ask && <th scope="col">核对</th>}</tr></thead>
+      <tbody>{rows.map(({row,index}) => <tr key={`${row.metric_key}:${row.scenario}:${index}`}>
         <th scope="row"><span title={row.formula}>{row.metric_label}</span></th>
         <td>{row.scenario}</td>
         <td className="fnd-num"><Figure text={row.display_value} /></td>
         <td>{row.level ? <LevelMark level={row.level} label={row.level_label} /> : null}</td>
         <td className="analysis-health-note">{row.note}</td>
+        {ask && <td><RunAsk run={run} row={index} column="value" topic="health">核对指标</RunAsk></td>}
       </tr>)}</tbody>
     </table>
   </div>;
@@ -233,7 +238,12 @@ export function CollectionHealthView({ run, actions, technical }: { run: Analysi
   const rows = result.rows;
   const byEntity = periodRows(rows);
   const headline = healthHeadline(rows);
-  const entities = [...new Set(rows.map((row) => row.entity))];
+  const entities = new Map<string,IndexedMetric[]>();
+  rows.forEach((row,index)=>{
+    const items = entities.get(row.entity) ?? [];
+    items.push({row,index});
+    entities.set(row.entity,items);
+  });
   const diagnostics = result.diagnostics ?? [];
   const skipped = diagnostics.filter((item): item is { message: string } =>
     typeof item === 'object' && item !== null && (item as { code?: string }).code === 'collection_metric_skipped');
@@ -243,9 +253,9 @@ export function CollectionHealthView({ run, actions, technical }: { run: Analysi
     <PositionTable byEntity={byEntity} />
     <PositionChart byEntity={byEntity} />
     {(result.sensitivity ?? []).map((grid) => <SensitivityTable key={grid.entity} grid={grid} />)}
-    {entities.map((entity, index) => <details key={entity} className="analysis-details" open={entities.length === 1 || index === 0}>
+    {[...entities].map(([entity,items], index) => <details key={entity} className="analysis-details" open={index === 0}>
       <DisclosureSummary>{`${entity}的全部指标`}</DisclosureSummary>
-      <DetailTable rows={rows.filter((row) => row.entity === entity)} />
+      <DetailTable rows={items} run={run} />
     </details>)}
     {skipped.length ? <p className="analysis-note">{skipped.length === 1 ? skipped[0].message : `${skipped.length} 个主体各有指标缺取数，没有计算`}；缺哪些取数见技术信息，补上后重算即可。</p> : null}
     {actions}

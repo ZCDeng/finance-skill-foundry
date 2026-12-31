@@ -420,8 +420,14 @@ export interface HarnessStatus {
 
 import type { Catalogue, Capabilities } from './types/credentials';
 import type { AgentEvent, ChatRequest, History } from './types/agent';
+import type { ContextReceipt, TurnContext } from './types/financeContext';
+export type OpenConversation = {
+  sessionId: string; preset: string; taskId?: string; periodResultId?: string;
+  submitted?: boolean; blockedReason?: string; draft?: string;
+};
 export interface ConversationThread {
   sessionId: string;
+  periodResultId?: string;
   taskId: string;
   preset: string;
   owner: string;
@@ -430,17 +436,18 @@ export interface ConversationThread {
 }
 
 export interface Bridge {
-  agentThreads?(task: string): Promise<Answer<ConversationThread[]>>;
-  agentThreadCreate?(task: string, options: { title: string; shared: boolean }): Promise<Answer<ConversationThread>>;
-  agentResume?(task: string): Promise<Answer<{sessionId: string; preset: string; submitted?: boolean; blockedReason?: string}>>;
+  agentContext?(task: string, context: TurnContext): Promise<Answer<ContextReceipt>>;
+  agentThreads?(task: string, periodResultId?: string): Promise<Answer<ConversationThread[]>>;
+  agentThreadCreate?(task: string, options: { title: string; shared: boolean; periodResultId?: string }): Promise<Answer<ConversationThread>>;
+  agentResume?(task: string, context?: TurnContext): Promise<Answer<OpenConversation>>;
   agentHistory?(id: string): Promise<Answer<History & {
     draft?: string; draftReference?: {draftId: string; revision: number};
     shortcuts: Array<{id:string; label:string; prompt:string; section:string; keywords:string[]}>;
   }>>;
-  agentSend?(id: string, input: ChatRequest): Promise<Answer<{submitted: boolean}>>;
+  agentSend?(id: string, input: ChatRequest): Promise<Answer<{submitted: boolean; blockedReason?: string}>>;
   agentControl?(id: string, action: 'steer' | 'stop', text?: string): Promise<Answer<{ok: boolean}>>;
   onAgentEvent?(cb: (id: string, event: AgentEvent) => void, sessionId?: string): () => void;
-  agentAttach?(task: string, files: File[]): Promise<Answer<unknown>>;
+  agentAttach?(task: string, files: File[], sessionId?: string): Promise<Answer<unknown>>;
   providersList?(): Promise<Answer<Catalogue>>;
   providerDiscoverModels?(id: string, model: string): Promise<Answer<string[]>>;
   providerPreflight?(id: string, model: string): Promise<Answer<Capabilities>>;
@@ -549,8 +556,9 @@ export interface Bridge {
   harnessOpen?(
     intent: Intent,
     task: string,
-    seed?: { purpose?: import('./types/agent.js').ModelPurpose; windowId?: string; briefSha?: string | null; verbatim?: string; draftId?: string; submit?: boolean; requestId?: string },
-  ): Promise<Answer<{ sessionId: string; preset: string; submitted?: boolean; blockedReason?: string }>>;
+    seed?: { purpose?: import('./types/agent.js').ModelPurpose; windowId?: string; briefSha?: string | null; verbatim?: string; draftId?: string; submit?: boolean; requestId?: string; context?: TurnContext },
+    signal?: AbortSignal,
+  ): Promise<Answer<OpenConversation>>;
   /** Manager read, limited to one archived task version or one of a run's source workbooks. */
   previewOpen?(task: string, sha: string, ext: string, source?: { run_id: string; sheet: string; focus_range?: string }): Promise<Answer<PreviewSpec>>;
   previewPage?(task: string, sha: string, request: { sheet: string; focus_range?: string; start_row?: number; start_col?: number }): Promise<Answer<WorkbookPage>>;

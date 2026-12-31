@@ -98,6 +98,14 @@ def attach(window_id: str, data: Attach, user: Principal = Depends(principal)):
     return PeriodResultStore(user.var).attach(window_id, data.task_id)
 
 
+@router.get("/{window_id}/basis/compare/{previous_id}")
+def compare_basis(window_id: str, previous_id: str, user: Principal = Depends(principal)):
+    from foundry.basis_comparison import resolve
+    user.require("manager", "analyst")
+    _, service = _target(user, window_id)
+    return resolve(service.task, {"beforePeriodId": previous_id}, period_result_id=window_id)
+
+
 @router.get("/{window_id}/basis")
 def basis(window_id: str, user: Principal = Depends(principal)):
     user.require("manager", "analyst", "admin", "viewer")

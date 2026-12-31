@@ -206,6 +206,7 @@ def _budget_rows(actual, targets, end):
                     baseline_paid=t.get("预算已收"),
                     target=t.get("收缴率目标"),
                     budget_rows=t["rows"],
+                    budget_cells=t["cells"],
                     annual=t["annual"],
                 )
             if not t:

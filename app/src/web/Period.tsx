@@ -13,7 +13,8 @@ import { closeStatus, periodPath, periodTitle, request, unwrap, useAction, useRe
 import { RankBars } from '../components/charts/RankBars.js';
 import { canEdit } from './menu.js';
 import { succeeded,themeOf } from './analysis.js';
-import { when, type TaskRow } from '../bridge.js';
+import { when, type AnalysisRun, type TaskRow } from '../bridge.js';
+import { BusinessAsk, RunAsk } from './BusinessAsk.js';
 
 export function PeriodLibrary({w}:{w:Workspace}) {
   const {perform,pending,error} = useAction();
@@ -59,8 +60,11 @@ export function PeriodLibrary({w}:{w:Workspace}) {
       </div>)}
     </section>
     {task && w.state?.datasets.some(d=>d.kind==='workbook' || d.source_name?.toLowerCase().endsWith('.xlsx')) && <section className="wa-card"><h2>查看原始套表</h2>
-      {w.state.datasets.filter(d=>d.kind==='workbook' || d.source_name?.toLowerCase().endsWith('.xlsx')).map(d=><button key={d.id} className="wa-row" disabled={pending}
-        onClick={()=>void perform(async()=>w.preview(unwrap(await w.api.previewOpen!(task.id,d.source_hash,'.xlsx'))))}>{d.display_name ?? d.name} · 只读打开</button>)}</section>}
+      {w.state.datasets.filter(d=>d.kind==='workbook' || d.source_name?.toLowerCase().endsWith('.xlsx')).map(d=><div key={d.id} className="wa-actions">
+        <button className="wa-row" disabled={pending}
+          onClick={()=>void perform(async()=>w.preview(unwrap(await w.api.previewOpen!(task.id,d.source_hash,'.xlsx'))))}>{d.display_name ?? d.name} · 只读打开</button>
+        {!w.state?.superseded_datasets?.includes(d.id) && <BusinessAsk w={w} topic="intake" refs={[{kind:'dataset',snapshotId:d.id}]}/>}
+      </div>)}</section>}
     {task && !w.readOnly && <SourceRefreshPanel taskId={task.id} busy={pending} onRefresh={async()=>w.refresh()}/>}
   </div>;
 }
@@ -131,8 +135,8 @@ export function Topics({w}:{w:Workspace}) {
 
 type Selection = { row?: number; column?: string; label?: string };
 
-function PublishSelection({ rows, kind, disabled, reason, publish }: {
-  rows: Record<string,unknown>[]; kind: string; disabled: boolean; reason: string;
+function PublishSelection({ w, run, kind, disabled, reason, publish }: {
+  w:Workspace; run?:AnalysisRun; kind: string; disabled: boolean; reason: string;
   publish: (selection: Selection) => void;
 }) {
   const [index, setIndex] = useState(0);
@@ -140,6 +144,7 @@ function PublishSelection({ rows, kind, disabled, reason, publish }: {
   const [label, setLabel] = useState('');
   if (disabled) return <BoardButton variant="secondary" disabled>{reason}</BoardButton>;
   if (kind==='card') return <BoardButton variant="secondary" onClick={()=>publish({})}>认可并发布到期间</BoardButton>;
+  const rows=run?.result?.rows ?? [];
   const row = rows[index] ?? {};
   const choices = Object.keys(row).filter(k=>typeof row[k]==='number' ||
     (typeof row[k]==='string' && /^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(String(row[k]).trim())));
@@ -163,6 +168,7 @@ function PublishSelection({ rows, kind, disabled, reason, publish }: {
     {!column ? <p>{choices.length ? '请选择一列作为期间看板的数字。' : '没有可发布的数值，请选择含数值的结果行。'}</p> :
       showRank ? <p>按所选数值列降序生成排名，最多展示前 50 项。</p> :
         <p>第 {index+1} 行　{String(row.organization ?? row.entity ?? row.city ?? '')}　{column}　{String(row[column])} {String(row.unit ?? '')}</p>}
+    {run && column && !showRank && <RunAsk w={w} run={run} row={index} column={column}>核对所选数字</RunAsk>}
     <BoardButton variant="secondary" disabled={!column || (showRank && !dimension)}
       onClick={()=>publish({row:index,column,...(showRank?{label:dimension}:{})})}>认可并发布到期间</BoardButton>
   </div>;
@@ -195,7 +201,7 @@ export function TopicSummary({w}:{w:Workspace}) {
       const published = w.publications?.find(p=>p.source_id===item.id && p.task_id===task?.id && p.kind===item.kind);
       return <div className="wa-split" key={item.kind+item.id}><span>{item.kind==='run'?'运行':item.kind==='chart'?'图表':'看板卡片'} · {item.title}</span>
         {published?.projection ? <span>已纳入期间看板 · {published.published_by} · {when(published.published_at)}</span> :
-          <PublishSelection rows={run?.result?.rows ?? []} kind={item.kind}
+          <PublishSelection w={w} run={run} kind={item.kind}
             disabled={pending || waiting || !period || !!period.sample || attached!==period.id || w.readOnly || session.user.role!=='manager'}
             reason={!period || period.sample?'请选择正式期间':attached!==period.id?'请先引用本期版本':waiting?'等待财务基数':session.user.role!=='manager'?'需要财务经理发布':w.readOnly?'当前版本只读':'正在发布…'}
             publish={selection=>void perform(async()=>{

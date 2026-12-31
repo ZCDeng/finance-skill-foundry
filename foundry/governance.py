@@ -1,6 +1,7 @@
 """Review remediation against observed source checks, never against a user's assertion."""
 from __future__ import annotations
 
+from bisect import bisect_right
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
@@ -21,9 +22,10 @@ def _group(source, item):
     return issues._id(source, item["table"], item["rule"])
 
 
-def _index(task, definitions, *, recent=False):
+def _index(task, definitions, *, recent=False, history=None):
     """Index once by source and rule. A missing source has no successful observation."""
-    history = issues._history(task, "manager", None)
+    if history is None:
+        history = issues._history(task, "manager", None)
     for source, versions in history.items():
         if recent:
             versions[:] = versions[-1:]
@@ -134,6 +136,49 @@ def assignment_gap(task, versions, rule, events):
     return ""
 
 
+def _date_scope(versions, events):
+    """Count the union of assigned intervals without expanding every cell into the prompt."""
+    latest = versions[-1] if versions else {}
+    valid = latest.get("valid_positions")
+    targets = []
+    for event in reversed(events):
+        if event["action"] == "close":
+            break
+        if event["action"] == "assign":
+            original = next((r for r in versions if r["version"] == event["version"]), {})
+            targets.append(event.get("invalid_positions") or original.get("invalid_positions"))
+    if not targets:
+        targets = [r["invalid_positions"] for r in versions[-2:] if r.get("invalid_positions")][-1:]
+    if not targets or not all(targets):
+        return None
+    intervals = defaultdict(list)
+    for target in targets:
+        for column, bounds in target.items():
+            intervals[column].extend(zip(bounds[::2], bounds[1::2]))
+    sample, missing = [], []
+    total = unresolved = 0
+    for column, spans in sorted(intervals.items()):
+        good = (valid or {}).get(column, [])
+        end = 0
+        for start, stop in sorted(spans):
+            start = max(start, end)
+            if start >= stop:
+                continue
+            end = stop
+            total += stop - start
+            sample.extend(f"{column}{i}" for i in range(start, min(stop, start + 12 - len(sample))))
+            j = bisect_right(good, start)
+            while start < stop:
+                boundary = min(stop, good[j]) if j < len(good) else stop
+                if j % 2 == 0:
+                    unresolved += boundary - start
+                    missing.extend(f"{column}{i}" for i in range(start, min(boundary, start + 12 - len(missing))))
+                start = boundary
+                j += 1
+    return {"target_count": total, "targets": sample,
+            "unverified_count": unresolved if valid is not None else None, "unverified": missing}
+
+
 def _review(task, key, definition, history, events, decisions, meta, today):
     period = meta.get("period")
     source = definition["source"]
@@ -156,8 +201,11 @@ def _review(task, key, definition, history, events, decisions, meta, today):
         if reopened:
             assignment = {}
     active = bool(assignment) and last.get("action") != "close"
-    if active and count == 0:
-        missing = assignment_gap(task, versions, definition["rule"], events)
+    calendar = source.startswith("套表日期:")
+    if count == 0:
+        missing = assignment_gap(task, versions, definition["rule"], events) if active else ""
+        if not active and calendar and len(versions) > 1 and versions[-2].get("invalid_positions"):
+            missing = date_repair_gap(versions[-2]["invalid_positions"], latest.get("valid_positions"))
         if missing:
             now.update(blocker=missing, count=None, checked=False)
             count = None
@@ -190,6 +238,7 @@ def _review(task, key, definition, history, events, decisions, meta, today):
             "due": due, "overdue": bool(active and status != "本版已接受" and due and due < today),
             "reopened": reopened, "accepted": accepted, "baseline_count": assignment.get("count"),
             "can_close": status == "待复核" and not reason, "blocker": reason,
+            **({"positions": _date_scope(versions, events)} if calendar else {}),
             "issue_ids": list(choices), "checks": checks[-6:],
             "events": [{k: v for k, v in e.items() if k not in ("invalid_positions", "recheck")} for e in events]}
 

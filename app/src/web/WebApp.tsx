@@ -1,7 +1,7 @@
 import { RiCloseLine, RiExpandDiagonalLine, RiCollapseDiagonalLine, RiSparkling2Fill } from '@remixicon/react';
 import { Button as BoardButton } from '@/components/boardui/base/buttons/button.js';
 import { Button } from '@/components/ui/button.js';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { bridge, type Bridge, type PreviewSpec, type SourceLocatorResult } from '../bridge.js';
 import { watchTask } from './taskEvents.js';
 import { webSession } from '../lib/webBridge.js';
@@ -9,6 +9,9 @@ import { OpenWorkbookSource, PreviewBar } from '../views/Preview.js';
 import { WorkbookPreviewPane } from '../views/WorkbookPreviewPane.js';
 import { AssistantWelcome } from '../components/affectui/layer-stack.js';
 import { ThinkingLoader } from '../components/affectui/thinking-loader-clean.js';
+import { bindReceipt, hasIntent, previewTurn, scopedIntent, turnPurpose } from '../views/conversation/financeContext.js';
+import type { ContextReceipt, TurnContext } from '../types/financeContext.js';
+import { BusinessAskProvider } from './BusinessAsk.js';
 import { ConversationPane } from '../views/conversation/ConversationPane.js';
 import { ASK_EVENT } from '../views/guide/ask.js';
 import { GUIDE_EVENT } from '../views/guide/GuideHub.js';
@@ -18,6 +21,14 @@ import { message, periodPath, request, unwrap, useRead, type Ask, type Basis, ty
 import { Navigation } from './Navigation.js';
 import { PageContent } from './Pages.js';
 import './web.css';
+
+type Chat = {
+  task:string; sessionId:string; boundPeriod?:string; attempt:number;
+  draft?:string; draftContext?:TurnContext; draftReceipt?:ContextReceipt;
+  onReady?:(error?:string) => void;
+};
+type FailedAsk = {problem:string; question?:string; draftId?:string; options?:Parameters<Ask>[2]};
+const interrupted = '对话已关闭，或任务、版本已切换。未收到助手回执。';
 
 type Snapshot = {name:string;row:Record<string,unknown>};
 
@@ -87,8 +98,12 @@ function Connected({api,session}: {api: Bridge; session: Session}) {
   },[route?.page.id,route?.ws,navigate,ws]);
   const denied = !route || !!(route.ws && route.ws !== ws) || !route.page.roles.includes(role)
     || !!topic && index.data?.tasks.some(t => t.id === topic && t.kind === 'monthly');
-  const stale = !!period && !period.sample && windows.some(p => p.period === period.period && p.version > period.version);
-  const readOnly = mobile || stale || !canEdit(role) || !!(task?.lifecycle_status && task.lifecycle_status !== 'active');
+  const periodResultId = topic ? undefined : period?.id;
+  const topicPeriod = topic ? index.data?.tasks.find(t => t.id === topic)?.period_result_id : undefined;
+  const version = topic ? windows.find(p => p.id === topicPeriod) : period;
+  const stale = !!version && !version.sample && windows.some(p => p.period === version.period && p.version > version.version);
+  const limited = !!session.user.organizations?.length;
+  const readOnly = mobile || stale || limited || !canEdit(role) || !!(task?.lifecycle_status && task.lifecycle_status !== 'active');
   const readingPublished = readOnly && route?.page.section === 'reports' && route.page.id !== 'reports';
   const basis = useRead(readingPublished ? undefined : period?.id, () => request<Basis>(periodPath(period!,'basis')),revision);
   const publications = useRead(period?.id, () => request<{publications:Publication[]}>(periodPath(period!,'publications')),revision);
@@ -120,30 +135,40 @@ function Connected({api,session}: {api: Bridge; session: Session}) {
   const [snapshot,showSnapshot]=useState<{data:Snapshot;row:number;column?:string}>();
   const [problem,setProblem] = useState('');
   const [assistant,setAssistant] = useState(false);
-  const [chat,setChat] = useState<{task:string; sessionId:string}>();
+  const [chat,setChat] = useState<Chat>();
+  const [chatError, setChatError] = useState<FailedAsk>();
+  const [connecting,setConnecting] = useState(false);
+  const pending = useRef<{controller:AbortController; source?:FailedAsk} | undefined>(undefined);
+  const nextAttempt = useRef(0);
+  const identity = useMemo(() => ({}), [scope,ws,session.user.id,role,readOnly,topicPeriod,stale,mobile,limited]);
+  const current = useRef(identity);
   const activeThread = useRef<string | undefined>(undefined);
   const rememberThread = useCallback((id:string) => { activeThread.current = id; }, []);
   const [expanded,setExpanded] = useState(false);
   const wide = expanded && !mobile;
   useEffect(() => setExpanded(false), [scope, route?.page.id, mobile]);
   function closeAssistant() {
-    if (chat && activeThread.current && chat.sessionId !== activeThread.current) {
+    pending.current?.controller.abort();
+    setConnecting(false);
+    if (pending.current?.source) {
+      setChatError(pending.current.source);
+      setChat(undefined);
+    } else if (chat && activeThread.current && chat.sessionId !== activeThread.current) {
       setChat({...chat, sessionId:activeThread.current});
     }
     setExpanded(false);
     setAssistant(false);
     document.getElementById('assistant-trigger')?.focus();
   }
-  const [chatError, setChatError] = useState('');
-  const [connecting,setConnecting] = useState(false);
-  const ticket = useRef(0);
   const sourceTicket = useRef(0);
-  useEffect(() => {
-    ticket.current++; sourceTicket.current++;
+  useLayoutEffect(() => {
+    current.current = identity;
+    sourceTicket.current++;
     activeThread.current = undefined;
     showSnapshot(undefined);
-    setChat(undefined); setAssistant(false); setConnecting(false); setProblem(''); setChatError(''); showPreview(undefined);
-  },[scope]);
+    setChat(undefined); setAssistant(false); setConnecting(false); setProblem(''); setChatError(undefined); showPreview(undefined);
+    return () => { pending.current?.controller.abort(); pending.current = undefined; current.current = {}; };
+  },[identity]);
   useEffect(() => {
     let timer = 0;
     const changed = () => { clearTimeout(timer); timer = window.setTimeout(refresh,400); };
@@ -164,27 +189,83 @@ function Connected({api,session}: {api: Bridge; session: Session}) {
       ? watchTask(basisTask, () => {}, reconcile) : undefined;
     return () => { stop(); stopBasis?.(); };
   }, [role,watchedTask,basisTask]);
-  const viewerQuery = role==='viewer' && !mobile && !stale;
+  const viewerQuery = role==='viewer' && !mobile && !stale && !limited;
   const pageId = route?.page.id;
   const purpose = pageId === 'reports/drafts' || pageId === 'topics/:id/drafts' || pageId === 'reports/review'
     ? 'draft' : ['fin','ops','topics','reports'].includes(route?.page.section ?? '') ? 'analysis' : 'default';
   const ask: Ask = useCallback(async (question,draftId,options) => {
+    const prefill = !!(question || draftId || hasIntent(options?.context));
+    if (current.current !== identity || (options?.targetTaskId && options.targetTaskId !== taskId)) {
+      if (options?.requireAck) throw new Error(interrupted);
+      return;
+    }
     setAssistant(true);
-    if (!scope || !taskId || (readOnly && !viewerQuery)) return;
-    if (options?.targetTaskId && options.targetTaskId !== taskId) return;
-    if (!question && !draftId && chat?.task === taskId && !chatError) return;
-    const seq = ++ticket.current;
-    setConnecting(true); setChatError('');
+    if (!scope || !taskId || (readOnly && !viewerQuery) || (viewerQuery && prefill)) {
+      if (options?.requireAck) throw new Error('当前无法向助手转交问题，请检查任务、版本和权限。');
+      return;
+    }
+    if (!prefill && chat?.task === taskId && !chatError) return;
+    pending.current?.controller.abort();
+    const controller = new AbortController();
+    pending.current = {controller,source:prefill ? {problem:interrupted,question,draftId,options} : undefined};
+    const {signal} = controller;
+    const wait = <T,>(operation:Promise<T>) => Promise.race([operation,new Promise<never>((_,reject) => {
+      signal.addEventListener('abort',() => reject(new Error(interrupted)),{once:true});
+    })]);
+    const check = () => { if (signal.aborted || identity !== current.current) throw new Error(interrupted); };
+    setConnecting(true); setChatError(undefined);
     try {
-      const result = !question && !draftId && api.agentResume ? unwrap(await api.agentResume(taskId))
-        : unwrap(await api.harnessOpen!('analysis',taskId,{verbatim:question,draftId,purpose:draftId ? 'draft' : purpose,submit:options?.submit,requestId:options?.requestId}));
-      if (seq !== ticket.current) return;
-      activeThread.current = result.sessionId;
-      setChat({task:taskId,sessionId:result.sessionId});
+      const intent = {...options?.context};
+      if (draftId && !intent.refs?.some(ref => ref.kind === 'draft' && ref.draftId === draftId)) {
+        intent.refs = [...intent.refs ?? [], {kind:'draft',draftId}];
+        intent.scene ??= 'report';
+      }
+      const context = scopedIntent(intent,periodResultId);
+      const receipt = prefill ? await wait(previewTurn(api,taskId,context)) : undefined;
+      check();
+      const bound = receipt ? bindReceipt(context,receipt) : context;
+      const opening = !prefill && api.agentResume
+        ? (periodResultId ? api.agentResume(taskId,bound) : api.agentResume(taskId))
+        : api.harnessOpen?.('analysis',taskId,{verbatim:question,draftId,purpose:turnPurpose(bound,receipt?.scene) ?? purpose,
+            submit:options?.submit,requestId:options?.requestId,context:bound},signal);
+      if (!opening) throw new Error('对话服务暂不可用。');
+      const result = unwrap(await wait(opening));
+      check();
+      const expected = periodResultId ?? topicPeriod ?? receipt?.periodResultId;
+      if (!result.sessionId || (result.taskId && result.taskId !== taskId)
+          || (expected && result.periodResultId !== expected)) {
+        throw new Error('助手返回了其他任务或版本的对话，请重新选择。');
+      }
       if (options?.submit && !result.submitted) throw new Error(result.blockedReason || '尚未发送，请检查对话设置。');
-    } catch (error) { if (seq === ticket.current) setChatError(message(error)); }
-    finally { if (seq === ticket.current) setConnecting(false); }
-  },[api,scope,taskId,readOnly,viewerQuery,chat,chatError,purpose]);
+      const next: Chat = {task:taskId,sessionId:result.sessionId,boundPeriod:result.periodResultId,attempt:++nextAttempt.current};
+      activeThread.current = result.sessionId;
+      setConnecting(false);
+      if (!prefill || result.submitted) { setChat(next); return; }
+      // A successful open alone does not mean that the recipient loaded the draft.
+      const received = new Promise<void>((resolve,reject) => {
+        const onReady = (problem?:string) => {
+          if (signal.aborted) return;
+          if (problem) reject(new Error(problem));
+          else { setChat(next); resolve(); }
+        };
+        setChat({...next,draft:question,draftContext:bound,draftReceipt:receipt,onReady});
+      });
+      await wait(received);
+      check();
+    } catch (error) {
+      if (!signal.aborted && identity === current.current) {
+        setChat(undefined);
+        setChatError({problem:message(error),question,draftId,options});
+        controller.abort();
+      }
+      if (options?.requireAck) throw error;
+    } finally {
+      if (pending.current?.controller === controller) {
+        pending.current = undefined;
+        setConnecting(false);
+      }
+    }
+  },[api,identity,scope,taskId,periodResultId,topicPeriod,readOnly,viewerQuery,chat,chatError,purpose]);
   useEffect(() => {
     const assistant = (e:Event) => void ask(String((e as CustomEvent).detail || ''));
     const guide = () => navigate(menuPath('guide',{ws,period:period?.period,version: period && String(period.version)}));
@@ -231,7 +312,8 @@ function Connected({api,session}: {api: Bridge; session: Session}) {
   const loadingHome = page.id==='home' && task && (!state || board===undefined || !basis.data);
   const error = problem || index.error || list.error || monthlyView.error || topicState.error || topicBoard.error || publications.error;
   return <OpenWorkbookSource.Provider value={showPreview}>
-    <Navigation w={w} stale={stale} assistant={assistant} onAssistant={() => assistant ? closeAssistant() : void ask()}>
+    <BusinessAskProvider w={w}>
+    <Navigation w={w} stale={stale} assistant={assistant} onAssistant={() => assistant ? closeAssistant() : chatError ? setAssistant(true) : void ask()}>
       <main className="wa-main" key={(modelTab(page.id) ? 'admin/models' : page.id) + ':' + scope + ':' + period?.id}>
         {error && <div className="wa-error" role="alert">{error} <Button variant="link" onClick={() => {setProblem('');refresh();}}>重试</Button></div>}
         {index.data && list.data ? (!certified && route.period && !period ? <p>找不到指定的期间或版本，请在上方重新选择。</p> :
@@ -246,7 +328,7 @@ function Connected({api,session}: {api: Bridge; session: Session}) {
         <header className="wa-assistant-heading">
           <span className="wa-assistant-emblem"><RiSparkling2Fill size={17} aria-hidden/></span>
           <h2>财务助手</h2>
-          <span className="wa-assistant-context" title={task?.title}>{task?.title ?? '未选择资料'}</span>
+          <span className="wa-assistant-context" title={task?.title}>{task?.title ?? '未选择资料'}{version && ' · v' + version.version}</span>
           {!mobile && <Button size="icon" variant="ghost" aria-label={wide ? '收起专注视图' : '展开专注视图'} aria-pressed={wide}
             title={wide ? '收起专注视图（Esc）' : '展开专注视图'} onClick={()=>setExpanded(!wide)}>
             {wide ? <RiCollapseDiagonalLine size={17}/> : <RiExpandDiagonalLine size={17}/>}
@@ -267,13 +349,19 @@ function Connected({api,session}: {api: Bridge; session: Session}) {
             </div>}
           </AssistantWelcome>
           : connecting ? <div className="wa-assistant-load"><ThinkingLoader label="正在连接"/></div>
-          : chat?.task === task.id && <ConversationPane expanded={wide} onThreadChange={rememberThread} viewer={viewerQuery} key={chat.sessionId} taskId={task.id} sessionId={chat.sessionId}
+          : chat?.task === task.id && <ConversationPane expanded={wide} onThreadChange={rememberThread} viewer={viewerQuery} key={chat.attempt} taskId={task.id} sessionId={chat.sessionId}
+            revisions={state?.drafts} periodResultId={periodResultId} boundPeriod={chat.boundPeriod} initial={chat.onReady ? chat : undefined}
             purpose={purpose}
             onSettings={() => {closeAssistant(); go('me/models');}} onPreview={showPreview} onSource={locator => {
               if (typeof locator.fact_id === 'string') void openSource({fact_id:locator.fact_id});
               else if (typeof locator.run_id === 'string' && typeof locator.row === 'number') void openSource({run_id:locator.run_id,row:locator.row,column: typeof locator.column === 'string' ? locator.column : undefined});
             }} />}
-        {chatError && <div className="fa-chat-error" role="alert">{chatError}<Button variant="link" onClick={() => void ask()}>重新连接</Button></div>}
+        {chatError && <div className="fa-chat-error fa-handoff-error" role="alert">
+          {chatError.problem}
+          {chatError.question && <textarea aria-label="未转交的问题" readOnly value={chatError.question}/>}
+          <BoardButton variant="secondary" size="small" onClick={() => void ask(chatError.question,chatError.draftId,
+            {...chatError.options,submit:false,requireAck:false})}>{chatError.question ? '重新接收为草稿' : '重新连接'}</BoardButton>
+        </div>}
       </aside>}
       {snapshot && !preview && <aside className="wa-source wa-card" aria-label="数字来源">
         <div className="wa-split"><h2>{snapshot.data.name} · 第 {snapshot.row} 行</h2>
@@ -286,5 +374,6 @@ function Connected({api,session}: {api: Bridge; session: Session}) {
       {preview && <aside className="wa-source" aria-label="数字来源"><PreviewBar task={tasks.find(t => t.id === preview.task) ?? null} preview={preview}
         onClose={() => {showPreview(undefined);void api.previewClose?.();}} /><WorkbookPreviewPane key={preview.sha256} preview={preview} /></aside>}
     </Navigation>
+    </BusinessAskProvider>
   </OpenWorkbookSource.Provider>;
 }

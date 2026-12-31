@@ -37,6 +37,10 @@ export type FigureSourceInfo = {
   /** A file the run read has since been replaced: the figure stands until it is calculated again. */
   stale: boolean;
   runId: string;
+  /** Pivoted and computed display rows may have no single result cell. */
+  row?: number;
+  column?: string;
+  comparison?: boolean;
   references?: WorkbookReference[];
 };
 
@@ -140,9 +144,12 @@ function workbookReferences(context: FigureSourceContext, row: Record<string, un
 
 /** One figure's source card, from the row it sits in. `facts` are what the page already shows beside the figure. */
 export function figureSource(context: FigureSourceContext, row: Record<string, unknown>, {
-  metric, part, value, facts = [],
-}: { metric: string; part: string; value: string; facts?: [string, string][] }): FigureSourceInfo {
+  metric, part, value, column, facts = [],
+}: { metric: string; part: string; value: string; column?: string; facts?: [string, string][] }): FigureSourceInfo {
   const { run } = context;
+  const index = run.result?.rows.indexOf(row) ?? -1;
+  const matches = Object.keys(row).filter(key=>key===part || businessColumnLabel(key)===part);
+  const field = column ?? (matches.length===1 ? matches[0] : row.scenario===part ? 'value' : undefined);
   const seen = new Set<string>();
   const sources: [string, string][] = [];
   for (const [field, label] of sourceFields) {
@@ -166,7 +173,8 @@ export function figureSource(context: FigureSourceContext, row: Record<string, u
     method: methodOf(context),
     stale: runIsStale(context),
     runId: run.id,
-    references: workbookReferences(context, row, part, sources),
+    ...(index>=0 ? {row:index, column:field && row[field]!=null ? field : undefined} : {}),
+    references: workbookReferences(context, row, column ?? part, sources),
   };
 }
 

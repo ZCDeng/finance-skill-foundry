@@ -18,6 +18,7 @@ import { RollforwardPanel } from '../views/analysis/RollforwardPanel.js';
 import { FormulaHealthDetails, useFormulaHealth } from '../views/analysis/FormulaHealthPanel.js';
 import type { AnalysisSection } from '../views/analysis/steps.js';
 import { BusinessPage, ViewerResults, businessPages, pageRuns } from './BusinessResults.js';
+import { BasisComparison } from './BasisComparison.js';
 import { BasisChanges, FinanceBasis, FinanceOverview, Scale, WaitForBasis } from './Finance.js';
 import { ProvisionJournals } from './ProvisionJournals.js';
 import { BuildAging, AgingPage, ProvisionPage } from './Aging.js';
@@ -55,18 +56,33 @@ function DraftAnalysis({w}:{w:Workspace}) {
   const [theme,setTheme] = useState(w.page.section==='ops' ? 'operations':'finance');
   const [language,setLanguage] = useState('sql');
   const {perform,pending,error} = useAction();
+  function selection(form: FormData) {
+    const bindings: Record<string, string> = {};
+    w.state?.datasets.forEach((dataset,i)=>{
+      const alias='data'+(i+1);
+      if (form.get(alias)===dataset.id) bindings[alias]=dataset.id;
+    });
+    return {bindings, question:String(form.get('question') ?? ''), code:String(form.get('source') ?? '')};
+  }
+  function handoff(form:FormData, execute=false) {
+    const {bindings,question,code}=selection(form);
+    const refs=Object.entries(bindings).map(([alias,snapshotId])=>({kind:'dataset' as const,snapshotId,alias}));
+    const prompt=[
+      execute ? '请先核对所选资料和代码，再在受限环境中执行此分析。' : '请起草可核对的分析，暂不执行。',
+      '语言为 '+(language==='python'?'Python':'SQL')+'，保存主题为 '+theme+'。',
+      question.trim() && '分析问题：'+question,
+      refs.length ? '只使用本轮引用的资料别名 '+Object.keys(bindings).join('、')+'。' : '尚未选择资料，请先列出需要的输入。',
+      code.trim() && '以下是待复核的代码草稿。\n'+code,
+    ].filter(Boolean).join('\n');
+    return w.ask(prompt,undefined,{requireAck:true,context:{scene:'custom',refs}});
+  }
   return <details className="wa-card"><DisclosureSummary>新建自定义分析</DisclosureSummary>
     <form className="wa-stack" onSubmit={e=>{
       e.preventDefault();
       const form=new FormData(e.currentTarget);
-      const bindings = Object.fromEntries(w.state?.datasets.map((_,i)=>['data'+(i+1),form.get('data'+(i+1))]).filter(([,v])=>!!v) ?? []);
       void perform(async()=>{
-        const question=String(form.get('question'));
-        const code=String(form.get('source'));
-        if (language==='python') {
-          await w.ask('请用 Python 执行以下分析，保存主题为 '+theme+'。问题为 '+question+'。使用已勾选的资料 '+JSON.stringify(bindings)+'。\n'+code);
-          return;
-        }
+        if (language==='python') return handoff(form,true);
+        const {bindings,question,code}=selection(form);
         const spec={theme,question,bindings,parameters:[],assumptions:[],sql:code};
         const saved=unwrap(await w.api.analysisSave!(w.task!.id,spec));
         unwrap(await w.api.analysisRun!(w.task!.id,saved.id));
@@ -79,8 +95,11 @@ function DraftAnalysis({w}:{w:Workspace}) {
         <label>分析问题<Input name="question" required/></label></div>
       {w.state?.datasets.map((d,i)=><Checkbox key={d.id} value={d.id} name={'data'+(i+1)}>data{i+1} · {d.name}</Checkbox>)}
       <Textarea name="source" required rows={6} aria-label="分析代码" placeholder="使用勾选的资料别名编写分析"/>
-      <div className="wa-actions"><BoardButton type="submit" variant="primary" disabled={pending}>{language==='python'?'交给助手核对并运行':'保存并运行'}</BoardButton>
-        <BoardButton type="button" variant="secondary" onClick={()=>void w.ask('请根据我的问题起草'+language+'分析，保存时指定 theme='+theme+'。')}>请助手起草</BoardButton></div>
+      <div className="wa-actions"><BoardButton type="submit" variant="primary" disabled={pending}>{language==='python'?'交给助手核对执行草稿':'保存并运行'}</BoardButton>
+        <BoardButton type="button" variant="secondary" disabled={pending} onClick={event=>{
+          const form=event.currentTarget.closest('form');
+          if (form) void perform(()=>handoff(new FormData(form)));
+        }}>请助手起草</BoardButton></div>
       {error && <p role="alert">{error}</p>}
     </form>
   </details>;
@@ -92,7 +111,7 @@ function Commands({w}:{w:Workspace}) {
   return <>
     {page.section==='ops' && <BasisChanges w={w} run={pageRuns(w).at(-1)}/>}
     {!w.readOnly && <div className="wa-actions">
-      {prompts.map(s=><BoardButton variant="secondary" key={s.id} onClick={()=>void w.ask(s.prompt)}>{s.label}</BoardButton>)}
+      {prompts.map(s=><BoardButton variant="secondary" key={s.id} onClick={()=>void w.ask(s.prompt,undefined,{context:{shortcutId:s.id}})}>{s.label}</BoardButton>)}
       {!prompts.length && ['ops','fin'].includes(page.section) && <BoardButton variant="secondary" onClick={()=>void w.ask('请在当前资料范围内做'+page.title+'，逐项列出依据、口径及缺少的输入。')}>让助手分析{page.title}</BoardButton>}
     </div>}
   </>;
@@ -181,22 +200,22 @@ export function PageContent({w}:{w:Workspace}) {
   if (id==='ops/aging') return <><BasisChanges w={w} run={pageRuns(w).at(-1)}/><AgingPage w={w} engine={canEdit(role)?<Engine w={w} section="results"/>:null}/></>;
   if ((viewer || role==='admin') && ['fin','ops'].includes(page.section)) return <ViewerResults w={w}/>;
   if (businessPages.has(id)) return <BusinessPage key={w.period.id+':'+id} w={w}/>;
-  if (id==='fin/basis') return <FinanceBasis w={w}/>;
+  if (id==='fin/basis') return <><BasisComparison w={w}/><FinanceBasis w={w}/></>;
   if (id==='fin') return <><FinanceOverview w={w}/><Published w={w}/></>;
   if (id==='fin/policy' || id==='fin/provision') return <ProvisionPage w={w}/>;
   if (id==='fin/scope') return <Engine w={w} section="scope"/>;
   if (id==='ops/scale') return <><BasisChanges w={w} run={pageRuns(w).at(-1)}/><Scale w={w}/></>;
-  if (id==='data/prepare' || id==='data/issues') return <Suspense fallback={<p>正在读取模板和数据问题…</p>}><DataIssues taskId={task.id}/></Suspense>;
+  if (id==='data/prepare' || id==='data/issues') return <Suspense fallback={<p>正在读取模板和数据问题…</p>}><DataIssues ask={w.readOnly?undefined:w.ask} taskId={task.id}/></Suspense>;
   const tool=toolNames[id];
-  if (tool) return <Suspense fallback={<p>正在打开收缴工具…</p>}><CollectionToolkit taskId={task.id} tool={tool} windowId={w.period.id} readOnly={w.readOnly}/></Suspense>;
+  if (tool) return <Suspense fallback={<p>正在打开收缴工具…</p>}><CollectionToolkit ask={w.readOnly?undefined:w.ask} taskId={task.id} tool={tool} windowId={w.period.id} readOnly={w.readOnly}/></Suspense>;
   if (id==='data/background') return <Background w={w}/>;
   if (id==='data/structure' || id==='data/details') return <>
     {!w.readOnly && <div className="wa-actions"><BoardButton variant="secondary" onClick={()=>go('data/prepare')}>下载模板</BoardButton>
       <BoardButton variant="secondary" onClick={()=>go('data/issues')}>导入已有台账</BoardButton></div>}
-    {id==='data/details' && <><BillingPanel key={w.period.id} windowId={w.period.id} taskId={task.id} period={task.period} practice={!!task.sample} readOnly={w.readOnly} preparation/>
+    {id==='data/details' && <><BillingPanel ask={w.readOnly?undefined:w.ask} key={w.period.id} windowId={w.period.id} taskId={task.id} period={task.period} practice={!!task.sample} readOnly={w.readOnly} preparation/>
       {!w.readOnly && <BuildAging w={w}/>}</>}
     {w.readOnly ? <PeriodLibrary w={w}/> : <Engine w={w} section="materials"/>}</>;
-  if (['ops/collection','ops/caliber','ops/bills'].includes(id)) return <BillingPanel key={w.period.id} windowId={w.period.id} taskId={task.id} period={task.period} practice={!!task.sample} readOnly={w.readOnly}/>;
+  if (['ops/collection','ops/caliber','ops/bills'].includes(id)) return <BillingPanel ask={w.readOnly?undefined:w.ask} key={w.period.id} windowId={w.period.id} taskId={task.id} period={task.period} practice={!!task.sample} readOnly={w.readOnly}/>;
   if (id==='library') return <Engine w={w} section="methods"/>;
   if (id==='close/health') return <Health w={w}/>;
   // RollforwardPanel already emits fnd:task-changed. Let WebApp coalesce it with the server event.

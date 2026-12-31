@@ -690,16 +690,14 @@ class FinanceStore:
         return self._collection("resources", spec)
 
     def data_issues_read(self, spec):
-        from foundry.data_issues import list_issues
+        from foundry.governance_evidence import read
 
-        return {"issues": list_issues(self.task, allowed=self.allowed, table=spec.get("table"),
-                                      level=spec.get("level"), department=spec.get("department"))}
+        return read(self, spec)
 
     def data_issue_draft_note(self, spec):
-        from foundry.data_issues import decide
+        from foundry.governance_evidence import draft
 
-        return decide(self.task, spec.get("issue_id"), "draft", spec.get("note"),
-                      actor=self.actor, allowed=self.allowed)
+        return draft(self, spec)
 
     def data_issue_accept(self, spec):
         from foundry.data_issues import decide

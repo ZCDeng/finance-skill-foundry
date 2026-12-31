@@ -7,6 +7,7 @@ import time
 import uuid
 
 from foundry.analysis import AnalysisStore, _assert_id
+from foundry.analysis_visibility import PrivateAnalysis
 from foundry.errors import FoundryError, WindowBusy
 from foundry.fsutil import write_json_atomic
 from foundry.period_result import read_json
@@ -40,7 +41,13 @@ def publication(store: AnalysisStore, draft: dict) -> dict | None:
 def publications(task) -> list[dict]:
     store = AnalysisStore(task)
     folder = store._inside(store.root / "report_publications")
-    rows = [publication(store, store.get_draft(p.stem)) for p in store._paths(folder)]
+    rows = []
+    for path in store._paths(folder):
+        try:
+            draft = store.get_draft(path.stem)
+        except PrivateAnalysis:
+            continue
+        rows.append(publication(store, draft))
     return sorted(rows, key=lambda r: r["seq"], reverse=True)
 
 
@@ -54,8 +61,9 @@ def projection_identity(store, draft):
 
 def assert_current(store, draft_id):
     """Called under the same task lock as the immutable write at commit time."""
-    for path in store._paths(store._inside(store.root / "drafts")):
-        if path.stem != draft_id and store._read(path).get("parent_id") == draft_id:
+    # Use the same private-thread filtering as the revision picker.
+    for draft in store._list("drafts"):
+        if draft.get("parent_id") == draft_id:
             raise WindowBusy("此修订已有新版，请切换到最新修订。")
 
 
@@ -242,12 +250,17 @@ class WorkingCopy:
     def publish(self, digest):
         with self._state(digest) as state, exclusive(self.store.task.lock_path, timeout=10):
             self._ready(state)
-            draft = self.draft
+            # The editor may have been open across a period change. Read the saved
+            # revision under the task lock, with the publishing principal's access.
+            draft = self.store.get_draft(self.draft["id"])
+            _matching(draft, digest)
             if publication(self.store, draft):
                 raise WindowBusy("此修订已签发。")
             review = state["reviews"][-1] if state["reviews"] else {}
             if not review.get("accepted") or review["content_hash"] != digest:
                 raise FoundryError("请先复核并通过此修订。")
+            from foundry.report_evidence import check_publication
+            check_publication(self.store, draft)
             record = {k: draft[k] for k in ("id", "task_id", "title", "claims", "fact_ids", "run_ids", "content_hash")}
             now = now_iso()
             record.update(draft_id=draft["id"], created_at=now, published_at=now, published_by=self.owner,

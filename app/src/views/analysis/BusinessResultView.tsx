@@ -28,6 +28,8 @@ const devBuild = (import.meta as ImportMeta & { env?: { DEV?: boolean } }).env?.
 export type Kpi = { row: Record<string, unknown>; title: string; period: string; periodLabel: string; unit: string; basis: string; estimated: boolean; estimatedBudget: string; actualLabel: string; budgetLabel: string; actual: string; budget: string; difference: string; rate: string; rateLabel: string; notes: string[] };
 
 /** Attainment fields in the order a card reads them; the first with a value fills the card's last line. */
+const budgetFields = ['budget', 'baseline', 'same_period_budget'];
+const differenceFields = ['variance', 'difference', 'amount_change', 'profit_impact', 'contribution'];
 const rateFields = ['attainment_rate', 'attainment_pct', 'achievement_pct', 'completion_pct', 'attainment', 'attainment_ratio', 'budget_attainment', 'budget_attainment_rate', 'budget_completion', 'budget_completion_rate', 'completion_rate', 'completion', 'achievement_rate', 'achievement', 'actual_budget_rate', 'actual_budget_ratio', 'actual_to_budget', 'ratio'];
 
 /**
@@ -115,8 +117,8 @@ export function kpiFor(row: Record<string, unknown>, columns: DisplayColumn[]): 
     actualLabel: typeof row.actual_label === 'string' ? row.actual_label : '',
     budgetLabel: typeof row.budget_label === 'string' ? row.budget_label : '',
     actual: valueFor(row, columns, ['actual']),
-    budget: valueFor(row, columns, ['budget', 'baseline', 'same_period_budget']),
-    difference: valueFor(row, columns, ['variance', 'difference', 'amount_change', 'profit_impact', 'contribution']),
+    budget: valueFor(row, columns, budgetFields),
+    difference: valueFor(row, columns, differenceFields),
     rate: valueFor(row, columns, rateFields),
     rateLabel: rateLabel(rateField(row)),
     notes: cardNotes(row),
@@ -227,13 +229,14 @@ export function BusinessResultView({ run, onSources, actions, technicalRows, dia
   };
   // 钉到看板 on a KPI card pins the card: its 实际 with the 预算, 差异 and rate beside it.
   const pins = useMemo(() => kpis.map((kpi) => (source ? figureDraft(run, kpi.row, 'actual', kpi.title) : null)), [kpis, run, source]);
-  const kpiSource = (kpi: Kpi, part: string, value: string): FigureSourceInfo | undefined => source
-    ? figureSource(source, kpi.row, { metric: kpi.title, part, value, facts: [['期间', kpi.periodLabel], ['单位', kpi.unit], ['依据', kpi.basis]] })
+  const kpiSource = (kpi: Kpi, part: string, value: string, fields:string[]): FigureSourceInfo | undefined => source
+    ? figureSource(source, kpi.row, { metric: kpi.title, part, value,
+      column:fields.find(field=>kpi.row[field]!=null && kpi.row[field]!==''), facts: [['期间', kpi.periodLabel], ['单位', kpi.unit], ['依据', kpi.basis]] })
     : undefined;
-  const tableFigure = source ? (shown: Record<string, unknown>, column: { name: string }, text: string, hang: boolean) => {
+  const tableFigure = (display: DisplayColumn[])=>source ? (shown: Record<string, unknown>, column: { name: string }, text: string, hang: boolean) => {
     const row = rowSources.get(shown);
     if (!row) return undefined;
-    return <FigureSource text={text} hang={hang} info={figureSource(source, row, { metric: metricTitle(row), part: column.name, value: text, facts: rowFacts(row) })} />;
+    return <FigureSource text={text} hang={hang} info={figureSource(source, row, { metric: metricTitle(row), part: column.name, column:display.find(field=>field.label===column.name)?.name, value: text, facts: rowFacts(row) })} />;
   } : undefined;
   const tableColumn = (column: DisplayColumn, sources = false) => {
     const metricLabel = column.name.toLowerCase() === 'metric_label';
@@ -261,7 +264,7 @@ export function BusinessResultView({ run, onSources, actions, technicalRows, dia
     {kpis.length ? <div className="analysis-kpi-grid" aria-label="关键指标">
       {kpis.map((kpi, index) => <article key={`${kpi.title}:${kpi.period}:${index}`} className="analysis-kpi-card">
         <span className="analysis-kpi-title" title={kpi.title}>{kpi.title}</span>
-        <strong aria-label={`${kpi.title}实际`}><FigureSource text={kpi.actual} info={kpiSource(kpi, '实际', kpi.actual)} pin={pins[index]} /></strong>
+        <strong aria-label={`${kpi.title}实际`}><FigureSource text={kpi.actual} info={kpiSource(kpi, '实际', kpi.actual, ['actual'])} pin={pins[index]} /></strong>
         {kpi.actualLabel ? <small className="analysis-kpi-source">{kpi.actualLabel}</small> : null}
         {/* Each part stays whole; the line breaks only at a separator. */}
         <small className="analysis-kpi-meta">{[kpi.periodLabel, kpi.unit, `依据：${kpi.basis}`].map((part, partIndex) => <Fragment key={partIndex}>{partIndex ? ' · ' : ''}<span>{part}</span></Fragment>)}
@@ -271,10 +274,10 @@ export function BusinessResultView({ run, onSources, actions, technicalRows, dia
             // One right-aligned column: beside a parenthesized negative, bare figures hang one place in.
             const hang = hasParenthesizedNegative([kpi.budget, kpi.estimatedBudget ?? '', kpi.difference, kpi.rate]);
             return <>
-              <div><dt>{kpi.estimated ? '预算（估算）' : '预算'}</dt><dd><FigureSource text={kpi.budget} info={kpiSource(kpi, kpi.estimated ? '预算（估算）' : '预算', kpi.budget)} hang={hang} pin={pins[index]} /></dd></div>
-              {kpi.estimatedBudget ? <div><dt>预算（估算）</dt><dd><FigureSource text={kpi.estimatedBudget} info={kpiSource(kpi, '预算（估算）', kpi.estimatedBudget)} hang={hang} pin={pins[index]} /></dd></div> : null}
-              <div><dt>差异</dt><dd><FigureSource text={kpi.difference} info={kpiSource(kpi, '差异', kpi.difference)} hang={hang} pin={pins[index]} /></dd></div>
-              <div><dt>{kpi.rateLabel}</dt><dd><FigureSource text={kpi.rate} info={kpiSource(kpi, kpi.rateLabel, kpi.rate)} hang={hang} pin={pins[index]} /></dd></div>
+              <div><dt>{kpi.estimated ? '预算（估算）' : '预算'}</dt><dd><FigureSource text={kpi.budget} info={kpiSource(kpi, kpi.estimated ? '预算（估算）' : '预算', kpi.budget, budgetFields)} hang={hang} pin={pins[index]} /></dd></div>
+              {kpi.estimatedBudget ? <div><dt>预算（估算）</dt><dd><FigureSource text={kpi.estimatedBudget} info={kpiSource(kpi, '预算（估算）', kpi.estimatedBudget, ['estimated_same_period_budget'])} hang={hang} pin={pins[index]} /></dd></div> : null}
+              <div><dt>差异</dt><dd><FigureSource text={kpi.difference} info={kpiSource(kpi, '差异', kpi.difference, differenceFields)} hang={hang} pin={pins[index]} /></dd></div>
+              <div><dt>{kpi.rateLabel}</dt><dd><FigureSource text={kpi.rate} info={kpiSource(kpi, kpi.rateLabel, kpi.rate, rateFields)} hang={hang} pin={pins[index]} /></dd></div>
             </>;
           })()}
         </dl>
@@ -286,9 +289,9 @@ export function BusinessResultView({ run, onSources, actions, technicalRows, dia
     {kpis.length > 0 && Boolean(run.assumptions?.length) && <p className="analysis-note" aria-label="本次计算的假设">本次计算的假设：{assumptionSummary(run.assumptions)}</p>}
     <div className="analysis-business-table">
       {rows.length > 0 || !others.length ? <Table key={`${run.id}:${period || 'all'}`} columns={columns.map((column) => tableColumn(column))}
-        rows={rows} caption="业务结果" scrollHint figure={tableFigure} /> : null}
+        rows={rows} caption="业务结果" scrollHint figure={tableFigure(columns)} /> : null}
       {others.length > 0 && <Table key={`${run.id}:${period || 'all'}:others`} columns={otherColumns.filter((column) => column !== otherGroup).map((column) => tableColumn(column, true))}
-        rows={others} caption="其他结果" groupBy={otherGroup ? '__group' : undefined} groupFallback="未声明组织" scrollHint figure={tableFigure} />}
+        rows={others} caption="其他结果" groupBy={otherGroup ? '__group' : undefined} groupFallback="未声明组织" scrollHint figure={tableFigure(otherColumns)} />}
     </div>
     {kpis.length === 0 && actions}
     {onSources ? <div className="analysis-actions"><Button variant="outline" type="button" onClick={onSources}>查看来源与范围</Button></div> : null}
