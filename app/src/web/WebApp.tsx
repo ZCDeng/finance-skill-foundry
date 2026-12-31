@@ -11,7 +11,7 @@ import { ConversationPane } from '../views/conversation/ConversationPane.js';
 import { ASK_EVENT } from '../views/guide/ask.js';
 import { GUIDE_EVENT } from '../views/guide/GuideHub.js';
 import type { Dashboard } from '../views/analysis/dashboardModel.js';
-import { canEdit, menuPath, parsePath, roleName, type Go, type Location, type Role } from './menu.js';
+import { canEdit, menuPath, parsePath, roleName, type Go, type Location } from './menu.js';
 import { message, periodPath, request, unwrap, useRead, type Ask, type Basis, type Periods, type PeriodView, type Publication, type Session, type Source, type Workspace } from './api.js';
 import { Navigation } from './Navigation.js';
 import { PageContent } from './Pages.js';
@@ -51,17 +51,15 @@ function useRoute() {
   return {route,navigate,certified:!!url.searchParams.get('certified_source')};
 }
 
-export function WebApp() {
+export function WebApp({ session }: { session?: Session }) {
   const [attempt,retry] = useState(0);
-  const {data,error} = useRead('session', async () => {
-    const session = await webSession();
-    if (!Object.hasOwn(roleName, session.user.role)) throw new Error('无法识别当前账号的角色，请联系工作空间管理员。');
-    return { ...session, user: { ...session.user, role: session.user.role as Role } };
-  },attempt);
+  const {data,error} = useRead(session ? undefined : 'session', () => webSession(), attempt);
   const api = bridge();
-  if (!api || !data) return <main className="wa-start" role="status">{error || (!api ? '连接服务失败' : '正在打开工作空间…')}
+  const active = session ?? data;
+  if (active && !Object.hasOwn(roleName, active.user.role)) return <main className="wa-start" role="alert">无法识别当前账号的角色，请联系工作空间管理员。</main>;
+  if (!api || !active) return <main className="wa-start" role="status">{error || (!api ? '连接服务失败' : '正在打开工作空间…')}
     {error && <BoardButton onClick={() => retry(attempt + 1)}>重新连接</BoardButton>}</main>;
-  return <Connected api={api} session={data} />;
+  return <Connected api={api} session={active} />;
 }
 
 function Connected({api,session}: {api: Bridge; session: Session}) {

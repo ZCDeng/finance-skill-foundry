@@ -42,12 +42,16 @@ class Sessions:
         raw = self.backend.get(self._key(sid))
         if not raw:
             return None
+        return self._decode(raw)
+
+    @staticmethod
+    def _decode(raw):
         from .deps import Principal, Session
         obj = json.loads(raw)
-        account = obj["user"]
+        account = obj.pop("user")
         account["var"] = Path(account["var"])
         account["organizations"] = tuple(account["organizations"])
-        return Session(Principal(**account), obj["csrf"], obj["expires"])
+        return Session(Principal(**account), **obj)
 
     def pop(self, sid, default=None):
         if self.backend is None:
@@ -55,15 +59,27 @@ class Sessions:
         if sid:
             self.backend.delete(self._key(sid))
 
-    def revoke(self, root, member):
+    def devices(self, root, member):
         if self.backend is None:
-            for key, item in list(self.local.items()):
-                if item.user.var == root and item.user.id == member:
-                    self.local.pop(key, None)
-            return
-        for key in self.backend.scan_iter(match=self.prefix + "*", count=100):
-            raw = self.backend.get(key)
-            if raw:
-                user = json.loads(raw)["user"]
-                if user["var"] == str(root) and user["id"] == member:
-                    self.backend.delete(key)
+            entries = list(self.local.items())
+        else:
+            entries = ((key, self._decode(raw)) for key in self.backend.scan_iter(match=self.prefix + "*", count=100)
+                       if (raw := self.backend.get(key)))
+        for key, item in entries:
+            if item.user.var == root and item.user.id == member and item.expires > time.time():
+                yield key, item
+
+    def device_id(self, key):
+        return (key if self.backend is not None else self._key(key))[-64:]
+
+    def revoke(self, root, member, *, keep=None, device=None):
+        removed = 0
+        for key, item in self.devices(root, member):
+            if item.csrf == keep or (device and device != self.device_id(key)):
+                continue
+            if self.backend is None:
+                self.local.pop(key, None)
+            else:
+                self.backend.delete(key)
+            removed += 1
+        return removed

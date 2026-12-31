@@ -1,40 +1,16 @@
 import { Checkbox } from '@/components/boardui/base/checkbox/checkbox.js';
 import { Input } from '@/components/ui/input.js';
-import { NativeSelect } from '@/components/ui/native-select.js';
+import { Members, type Member } from './Members.js';
 import { Button as BoardButton } from '@/components/boardui/base/buttons/button.js';
 import { useEffect, useState } from 'react';
 import { webSession } from '../lib/webBridge.js';
 import { roleName, type Role } from '../web/menu.js';
 import { request, useAction, useRead, type Session } from '../web/api.js';
 
-type Member = {id:string; role:Role; organizations:string[]};
 type Settings = {approval:{version:number;require_second_review:boolean};
   retention:{version:number;trash_retention_days:number}; selection:{provider:string;model:string}|null; members:Member[]; storage:string; oidc:boolean; organization:string;
   models:{id:string;label:string;models:{modelId:string}[];hasKey:boolean}[]};
 type Entry = {actor:string;role:Role;seq:number;user_id:string;action:string;at:string;target:string};
-
-function MemberRow({member,session,refresh}:{member:Member;session:Session;refresh:()=>void}) {
-  const [role,setRole] = useState(member.role);
-  const [scope,setScope] = useState(member.organizations.join('、'));
-  const {perform,error,pending,notice}=useAction();
-  const edit = session.user.role==='admin' && session.user.id!==member.id;
-  return <section className="wa-card wa-stack">
-    <h3>{member.id}</h3>
-    <div className="wa-form">
-      <label>工作空间角色<NativeSelect disabled={!edit} value={role} onChange={e=>setRole(e.target.value as Role)}>
-        {Object.entries(roleName).map(([key,name])=><option key={key} value={key}>{name}</option>)}
-      </NativeSelect></label>
-      <label>可见组织（留空可查看全部）<Input disabled={!edit} value={scope}
-        onChange={e=>setScope(e.target.value)} placeholder="用顿号分隔组织编号"/></label>
-    </div>
-    {edit && <BoardButton variant="secondary" disabled={pending} onClick={()=>perform(async()=>{
-      await request('/api/admin/members/'+encodeURIComponent(member.id),session,{
-        role,organizations:scope.split(/[,，、]/).map(x=>x.trim()).filter(Boolean)});
-      refresh();
-    },'已保存，成员需重新登录')}>保存权限</BoardButton>}
-    {(notice||error) && <p role={error?'alert':'status'}>{error||notice}</p>}
-  </section>;
-}
 
 function Policy({page,config,session,refresh}:{page:string; config:Settings; session:Session; refresh:()=>void}) {
   const [review,setReview] = useState(config.approval.require_second_review);
@@ -102,5 +78,5 @@ export default function Administration({page}:{page:string}) {
   if (['approval','models','storage'].includes(page)) return <Policy key={page}
     page={page} config={config} session={session} refresh={()=>refresh(x=>x+1)}/>;
   if (session.user.role!=='admin') return <p role="alert">需要组织管理员权限。</p>;
-  return <div className="wa-stack">{config.members.map(m=><MemberRow key={m.id} member={m} session={session} refresh={()=>refresh(rev+1)}/>)}</div>;
+  return <Members members={config.members} session={session} refresh={() => refresh(value => value + 1)} />;
 }

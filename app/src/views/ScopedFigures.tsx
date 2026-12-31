@@ -1,3 +1,4 @@
+import { AccountSecurity } from './AccountSecurity.js';
 import { SignOut } from '../components/SignOut.js';
 import { useState } from 'react';
 import { Button } from '../components/ui/button.js';
@@ -41,6 +42,7 @@ type Analysis = {
 };
 
 export function ScopedFigures({ session }: { session: WebSession }) {
+  const [settings, showSettings] = useState(false);
   const allowed = session.user.organizations ?? [];
   const [revision, refresh] = useState(0);
   const [view, setView] = useState('可信数字');
@@ -80,8 +82,13 @@ export function ScopedFigures({ session }: { session: WebSession }) {
   return <main className="scoped-figures wa-stack">
     <header>
       <strong>FA Foundry</strong>
-      <span>{session.workspaceId} · {session.user.id}</span><SignOut />
+      <span>{session.workspaceId} · {session.user.id}</span>
+      <div className="flex flex-wrap gap-2">
+        <Button variant="outline" aria-expanded={settings} onClick={() => showSettings(value => !value)}>个人设置</Button>
+        <SignOut />
+      </div>
     </header>
+    {settings && <AccountSecurity session={session} />}
     <h1>可信数字</h1>
     <p>仅含你可见的组织　{allowed.join('、')}</p>
     {!source && <nav className="scoped-figures__filters" aria-label="授权范围分析">

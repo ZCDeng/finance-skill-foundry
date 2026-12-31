@@ -45,3 +45,12 @@
   .fnd-settings__row { flex-direction: column; align-items: flex-start; gap: 12px; }
 }
 }
+
+@layer components {
+.fnd-account__row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; padding: 16px 20px; }
+.fnd-settings__rows > * + .fnd-account__row { border-top: 1px solid var(--fnd-line); }
+.fnd-account__row h3 { display: flex; align-items: center; gap: 8px; font-size: var(--fnd-size-body); font-weight: 500; }
+.fnd-account__agent { overflow-wrap: anywhere; }
+.fnd-account__row .fnd-settings__note { max-width: none; }
+.fnd-settings__rows .fnd-password-form { padding: 0 20px 20px; max-width: 440px; }
+}

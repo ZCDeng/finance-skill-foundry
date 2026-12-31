@@ -113,6 +113,8 @@ def notify(var, kind, event_id, *, period, owner=None, figure=None, link=None, s
         members = read_json(var / "members.json", {})
         for uid in sorted(recipients):
             sub = {**state["subscriptions"].get(uid, {}), **members.get(uid, {})}
+            if sub.get("disabled"):
+                continue
             if uid != owner and kind not in sub.get("events", []):
                 continue
             if sub.get("organizations") and org not in sub["organizations"]:

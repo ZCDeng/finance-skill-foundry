@@ -1,78 +1,116 @@
 import './styles/base.css';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
+import { RiArrowDownSLine } from '@remixicon/react';
 import { PreferencesProvider } from './components/Preferences.js';
+import { SignOut } from './components/SignOut.js';
 import { Button } from './components/ui/button.js';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './components/ui/collapsible.js';
 import { Input } from './components/ui/input.js';
-import { SESSION_EXPIRED, SignInRequired, webSession, type WebSession } from './lib/webBridge.js';
+import { SESSION_EXPIRED, SignInRequired, passwordLogin, webSession, type WebSession } from './lib/webBridge.js';
+import { PasswordForm, SessionUpdate } from './views/AccountSecurity.js';
 import { ScopedFigures } from './views/ScopedFigures.js';
+import { request, useAction, useRead } from './web/api.js';
 import { WebApp } from './web/WebApp.js';
 import './styles/sign-in.css';
 
+type Options = { password: boolean; credential: boolean; oidc: boolean };
+
+function SignInPanel({ title, children }: { title: string; children: ReactNode }) {
+  return <main className="fnd-sign-in">
+    <section className="fnd-sign-in__panel">
+      <div className="fnd-sign-in__brand">
+        <img src={new URL('./assets/logo.png', import.meta.url).href} alt="" width={28} height={28} />
+        FA Foundry
+      </div>
+      <h1>{title}</h1>
+      {children}
+    </section>
+  </main>;
+}
+
+function Login({ expired, onSession }: { expired: boolean; onSession(session: WebSession): void }) {
+  const [revision, retry] = useState(0);
+  const { data, error } = useRead('login', () => request<Options>('/api/auth/options'), revision);
+  const { perform, pending, error: failure } = useAction();
+  const [attempted, setAttempted] = useState(false);
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const values = new FormData(form);
+    const credential = values.get('credential');
+    const login = String(credential ?? values.get('login')).trim();
+    const password = String(values.get('password') ?? '');
+    const secret = form.elements.namedItem(credential === null ? 'password' : 'credential') as HTMLInputElement;
+    secret.value = '';
+    setAttempted(true);
+    void perform(async () => {
+      if (!login) throw new Error(credential === null ? '请输入用户名或邮箱。' : '请输入成员凭证。');
+      onSession(await (credential === null ? passwordLogin(login, password) : webSession(login)));
+    });
+  }
+  return <SignInPanel title="登录工作空间">
+    {expired && !attempted && <p role="alert">会话已过期，请重新登录。</p>}
+    {error ? <>
+      <p role="alert">暂时无法获取登录方式，请检查连接后重试。</p>
+      <Button variant="outline" onClick={() => retry(value => value + 1)}>重试</Button>
+    </> : !data ? <p role="status">正在获取登录方式…</p> : <>
+      {data.password && <form onSubmit={submit}>
+        <label>用户名或邮箱<Input name="login" autoComplete="username" autoCapitalize="none" spellCheck={false} required disabled={pending} /></label>
+        <label>密码<Input name="password" type="password" autoComplete="current-password" required disabled={pending} /></label>
+        <Button type="submit" size="lg" disabled={pending}>{pending ? '正在登录…' : '登录'}</Button>
+      </form>}
+      {data.oidc && <Button asChild variant="outline" size="lg"><a href="/api/auth/login">使用组织账号登录</a></Button>}
+      {data.credential && <Collapsible className="fnd-sign-in__alternative">
+        <CollapsibleTrigger asChild><Button type="button" variant="ghost" disabled={pending}>
+          使用成员凭证登录<RiArrowDownSLine size={16} aria-hidden />
+        </Button></CollapsibleTrigger>
+        <CollapsibleContent>
+          <form onSubmit={submit}>
+            <label>成员凭证<Input name="credential" type="password" autoComplete="off" required disabled={pending} /></label>
+            <Button type="submit" disabled={pending}>凭证登录</Button>
+          </form>
+        </CollapsibleContent>
+      </Collapsible>}
+      {!data.password && !data.credential && !data.oidc && <p role="alert">暂无可用的登录方式，请联系管理员。</p>}
+      {failure && <p role="alert">{failure}</p>}
+    </>}
+  </SignInPanel>;
+}
+
 export function App() {
   const [session, setSession] = useState<WebSession>();
-  const [status, setStatus] = useState<'loading' | 'login' | 'ready' | 'error'>('loading');
-  const [message, setMessage] = useState('');
+  const [status, setStatus] = useState<'loading' | 'login' | 'expired' | 'error'>('loading');
   const [attempt, retry] = useState(0);
-  const [busy, setBusy] = useState(false);
-
   useEffect(() => {
     let live = true;
     const expired = () => {
       setSession(undefined);
-      setMessage('会话已过期，请重新登录。');
-      setStatus('login');
+      setStatus('expired');
     };
     window.addEventListener(SESSION_EXPIRED, expired);
     void webSession().then(value => {
-      if (!live) return;
-      setSession(value);
-      setStatus('ready');
+      if (live) setSession(value);
     }).catch(error => {
-      if (!live) return;
-      if (error instanceof SignInRequired) setStatus('login');
-      else setStatus('error');
+      if (live) setStatus(error instanceof SignInRequired ? 'login' : 'error');
     });
     return () => { live = false; window.removeEventListener(SESSION_EXPIRED, expired); };
   }, [attempt]);
 
-  async function signIn(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const input = event.currentTarget.elements.namedItem('credential') as HTMLInputElement;
-    const credential = input.value.trim();
-    input.value = '';
-    if (!credential || busy) return;
-    setBusy(true);
-    setMessage('');
-    try {
-      setSession(await webSession(credential));
-      setStatus('ready');
-    } catch (error) {
-      setMessage(error instanceof SignInRequired ? error.message : '登录失败，请检查连接后重试。');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  if (status === 'ready' && session) {
-    // Restricted members must not mount the general workspace or its data-loading effects.
-    if (session.user.organizations?.length) return <ScopedFigures session={session}/>;
-    return <PreferencesProvider><WebApp /></PreferencesProvider>;
+  if (session) {
+    // Never start preferences or workspace effects until the account is cleared for access.
+    return <SessionUpdate.Provider value={setSession}>
+      {session.mustChangePassword ? <SignInPanel title="设置新密码">
+        <p>请为 {session.user.id} 设置新密码后再进入工作空间。</p>
+        <PasswordForm firstLogin />
+        <SignOut />
+      </SignInPanel> : session.user.organizations?.length ? <ScopedFigures session={session} />
+        : <PreferencesProvider><WebApp session={session} /></PreferencesProvider>}
+    </SessionUpdate.Provider>;
   }
   if (status === 'loading') return <main className="wa-start" role="status">正在打开工作空间…</main>;
   if (status === 'error') return <main className="wa-start" role="alert">
     无法连接服务。
     <Button onClick={() => { setStatus('loading'); retry(attempt + 1); }}>重新连接</Button>
   </main>;
-
-  return <main className="fnd-sign-in">
-    <form onSubmit={signIn}>
-      <span>FA Foundry</span>
-      <h1>登录工作空间</h1>
-      <label htmlFor="credential">成员凭证</label>
-      <Input id="credential" name="credential" type="password" autoComplete="off" required disabled={busy}/>
-      {message && <p role="alert">{message}</p>}
-      <Button type="submit" disabled={busy}>{busy ? '正在登录…' : '登录'}</Button>
-      <a href="/api/auth/login">使用组织账号登录</a>
-    </form>
-  </main>;
+  return <Login expired={status === 'expired'} onSession={setSession} />;
 }

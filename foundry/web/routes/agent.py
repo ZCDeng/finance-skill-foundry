@@ -53,7 +53,7 @@ def _turn_allowed(root, item):
     try:
         overrides = json.loads(path.read_text())
         account = overrides.get(item["author"])
-        return account is None or (account["role"] == item["role"] and not account.get("organizations"))
+        return account is None or (not account.get("disabled") and account["role"] == item["role"] and not account.get("organizations"))
     except FileNotFoundError:
         return True
     except (OSError, ValueError, AttributeError, TypeError, KeyError):

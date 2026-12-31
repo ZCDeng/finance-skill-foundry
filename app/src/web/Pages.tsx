@@ -126,7 +126,7 @@ export function PageContent({w}:{w:Workspace}) {
   const id = page.id;
   const viewer = role==='viewer';
   if (id==='guide' || (page.section==='library' && page.slug)) return <Guide w={w}/>;
-  if (id==='me') return <Settings onWorkspace={()=>go('home')}/>;
+  if (id==='me') return <Settings session={w.session} onWorkspace={()=>go('home')}/>;
   if (id==='me/subscriptions' || id==='admin/integrations') return <Suspense fallback={<p>正在读取订阅…</p>}><Integrations/></Suspense>;
   if (page.section==='admin') return <Suspense fallback={<p>正在打开管理页面…</p>}>
     <Administration page={page.slug || 'members'}/>
