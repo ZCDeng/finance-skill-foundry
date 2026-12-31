@@ -20,7 +20,7 @@ from foundry.analysis import AnalysisStore
 from foundry.analysis_data import MAX_SOURCE_BYTES, _open_xlsx_archive
 from foundry.errors import FoundryError
 from foundry.fsutil import write_json_atomic
-from foundry.import_checks import check_workbook
+from foundry.import_checks import DEPENDENCIES, check_workbook, template_coverage
 from foundry.import_schema import BUDGETS, IMPACTS, KIND_LABELS, MONTHS, check_sensitive_headers
 from foundry.locking import exclusive
 from foundry.task import Task, now_iso
@@ -72,15 +72,29 @@ def _issue(source, item):
     }
 
 
-def _write(task, source, version, issues, *, details=None, dataset_id=None, reconciliation=None):
+def _observations(source, issues):
+    # A duplicated business key can itself be a data error. Keep every affected line.
+    seen = Counter()
+    for raw in issues:
+        item = _issue(source, raw)
+        key = item["id"]
+        seen[key] += 1
+        if seen[key] > 1:
+            item["id"] = _id(key, seen[key])
+        yield item
+
+
+def _write(task, source, version, issues, *, details=None, dataset_id=None, reconciliation=None, coverage=None):
     root = _root(task)
     record = {
         "source": source,
         "version": version,
         "dataset_id": dataset_id,
         "created_at": now_iso(),
-        "issues": [_issue(source, item) for item in issues],
+        "issues": list(_observations(source, issues)),
     }
+    if coverage is not None:
+        record["coverage"] = coverage
     if reconciliation is not None:
         record["reconciliation"] = reconciliation
     with exclusive(task.lock_path, timeout=10):
@@ -98,11 +112,11 @@ def _write(task, source, version, issues, *, details=None, dataset_id=None, reco
     return record
 
 
-def record_issues(task: Task, source: str, version: str, issues: list[dict]) -> dict:
+def record_issues(task: Task, source: str, version: str, issues: list[dict], *, coverage=None) -> dict:
     """Record a complete quality run, including an empty run that resolves older issues."""
     if not source or not version or not isinstance(issues, list):
         raise FoundryError("需要来源、运行版本和完整问题列表")
-    return _write(task, source, version, issues)
+    return _write(task, source, version, issues, coverage=coverage)
 
 
 def _records(task, source=None):
@@ -245,7 +259,7 @@ def import_workbook(task: Task, path: Path, *, actor="manager", mapping=None) ->
             reconciliation = _reconcile(task, details, current_window(task, require_latest=False))
         issues = details.pop("issues")
         record = _write(task, name, version, issues, details=details, dataset_id=dataset["id"],
-                        reconciliation=reconciliation)
+                        reconciliation=reconciliation, coverage=template_coverage(details))
         response["issues"].extend(record["issues"])
         if reconciliation:
             response["issues"].extend(reconciliation["issues"])
@@ -269,7 +283,8 @@ def _billing(task):
     for meta in store.list():
         kind = meta["kind"]
         source = KIND_LABELS[kind]
-        latest[kind] = meta["id"]
+        latest[kind] = meta
+        mapping = store._mapping(meta)
         issues = []
 
         def add(rule, level, key, message, rows, count=1):
@@ -294,7 +309,7 @@ def _billing(task):
             add("缺少必填列", "不能计算", column, f"缺少{column}，请确认列名或补充原表", [1])
         for field in meta["fields"]:
             label = field["label"]
-            if label in IMPACTS and not field["required"] and field["field"] not in store._mapping(meta):
+            if label in IMPACTS and not field["required"] and field["field"] not in mapping:
                 add("缺少建议列", "提醒", label, label + "：" + IMPACTS[label], [1])
         for index, file in enumerate(meta["files"], 1):
             if file.get("sample_count"):
@@ -306,20 +321,29 @@ def _billing(task):
                     file["sample_rows"],
                     file["sample_count"],
                 )
-        yield {"source": source, "version": meta["id"], "issues": issues}
+        # Proposals/confirmations may change in place. Freeze just the column positions.
+        yield {"source": source, "version": meta["id"], "issues": issues, "blocked": bool(meta["missing"]),
+               "coverage": {"rows": meta["row_count"]},
+               "recheck": {"detail": meta["id"], "columns": {k: meta["columns"].index(v) for k, v in mapping.items()}}}
 
     window = current_window(task, require_latest=False)
     for brief in store.runs():
         run = store.read_run(brief["id"])
-        if not all(latest.get(k) == value["id"] for k, value in run["inputs"].items()):
+        if not all(k in latest and latest[k]["id"] == value["id"] for k, value in run["inputs"].items()):
             continue
+        stale = bool(window and run.get("period_result_id") != window["id"]) or any(
+            store._mapping(latest[k]) != value.get("mapping") for k, value in run["inputs"].items()
+        )
         reference = run["result"]["figures"].get("reported", {}).get("collection_rate_current")
-        if reference and (not window or run.get("period_result_id") == window["id"]):
-            yield _rate_check(run, reference)
-        quality = run["result"].get("quality", [])
+        if not window or run.get("period_result_id") == window["id"]:
+            yield {**_rate_check(run, reference), "stale": stale}
+        quality = run["result"].get("quality")
         yield {
             "source": "收缴核对",
             "version": run["id"],
+            "recheck": {"run": run["id"]},
+            "stale": stale,
+            "blocked": quality is None,
             "issues": [
                 _issue(
                     "收缴核对",
@@ -344,16 +368,16 @@ def _billing(task):
                         "count": q["rows"],
                     },
                 )
-                for q in quality
+                for q in quality or []
             ],
         }
 
 
 def _rate_check(run, reference):
     source = "本年收缴率核对"
-    delta = reference.get("difference_points")
+    delta = (reference or {}).get("difference_points")
     issues = []
-    if delta is None or Decimal(delta) != 0:
+    if reference and (delta is None or Decimal(delta) != 0):
         origin = " · ".join(filter(None, (reference.get("city"), reference.get("source")))) or "手动填报"
         actual = reference.get("computed")
         reported = Decimal(reference["reported"]) * 100
@@ -368,7 +392,8 @@ def _rate_check(run, reference):
             "level": "影响结果", "impact": "收缴率与回款分析", "amount": delta, "unit": "个百分点",
             "message": f'截至 {run["params"]["as_of"]}，{text}请核对城市范围、纳入费项、减免、预收跨期及关联方口径。',
         }))
-    return {"source": source, "version": run["id"], "issues": issues}
+    return {"source": source, "version": run["id"], "issues": issues, "blocked": delta is None,
+            "recheck": {"run": run["id"]}}
 
 
 def _calendar_checks(task):
@@ -402,7 +427,11 @@ def _calendar_checks(task):
                     "rows": check["cells"], "count": check["count"], "private": True,
                     "impact": "期间归属、账龄和跨月表结构复用",
                 }))
-            records.setdefault(source, []).append({"source": source, "version": window["id"], "issues": issues})
+            records.setdefault(source, []).append({
+                "source": source, "version": window["id"], "issues": issues,
+                "dated_cells": check.get("dated_cells"), "blocked": check.get("dated_cells") == 0,
+                "valid_positions": check.get("valid_positions"), "invalid_positions": check.get("invalid_positions"),
+            })
     for versions in records.values():
         if versions[-1]["version"] == current["id"]:
             yield from versions
@@ -411,12 +440,19 @@ def _calendar_checks(task):
 def _reconcile(task, details, window):
     from foundry.template_finance import actual_checks
 
-    checks = actual_checks(task, details, window)
+    passed = {}
+    checks = actual_checks(task, details, window, passed=passed)
     if checks is None:
         return None
+    recheck = {}
+    for item in checks:
+        identifier = _id(window["period"], item["key"])
+        recheck.setdefault(item["rule"], {})[identifier] = len(item["rows"])
     return {
+        "recheck": recheck,
+        "passed": {_id(window["period"], key): count for key, count in passed.items()},
         "source": "实际执行核对", "version": _id(details["version"], window["id"]),
-        "window_id": window["id"], "issues": [_issue("实际执行", item) for item in checks],
+        "window_id": window["id"], "issues": list(_observations("实际执行", checks)),
     }
 
 
@@ -468,14 +504,18 @@ def _map_checks(task):
                     "level": "影响结果", "count": row["pending_count"], "impact": "合同到收款",
                     "amount": row.get("unmatched_amount"), "link": "master-map",
                 }))
-            yield {"source": "项目对照表:" + row["source"], "version": record["id"], "issues": issues}
+            yield {"source": "项目对照表:" + row["source"], "version": record["id"], "issues": issues,
+                   "recheck": {"map": record["content_hash"]}}
 
 
-def _control_identity(control):
-    """The same check has new dataset and control IDs next month."""
+def _control_identity(control, *, workbooks=None):
+    """Group by period pattern, but recheck exact workbooks and sheets within a task."""
     from foundry.structure_templates import sheet_pattern
 
     def side(value):
+        if workbooks is not None:
+            dataset = value["dataset_id"]
+            return (workbooks.get(dataset) or dataset, value["sheet"], value["range"], value["scale"], value.get("sign"))
         return (sheet_pattern(value["sheet"]), value["range"], value["scale"], value.get("sign"))
 
     left = (sorted((name, side(value)) for name, value in control["inputs"].items())
@@ -485,6 +525,7 @@ def _control_identity(control):
 
 
 def _control_checks(task):
+    from foundry.control_recheck import assigned_sources
     from foundry.finance_controls import PASS
     from foundry.finance_service import FinanceStore
 
@@ -497,15 +538,27 @@ def _control_checks(task):
         for row in run["results"]:
             if row.get("state") == "confirmed":
                 by_control[row["control_id"]].append((run["id"], row))
+    # Same-name reuploads replace a workbook in finance_controls.superseded_snapshots.
+    datasets = service.analysis.published_datasets()
+    workbooks = {d["id"]: (d.get("name") or "").strip() for d in datasets}
+    assigned = assigned_sources(task)
+    reserved = {source for sources in assigned.values() for source in sources}
     seen = defaultdict(int)
-    for head in service.finance_controls_list({})["controls"]:
+    for head in service.finance_controls_list({}, datasets=datasets)["controls"]:
         result = head.get("result")
         if not result or head["state"] != "confirmed":
             continue
         control = head["control"]
         identity = _control_identity(control)
-        seen[identity] += 1
-        source = f"勾稽控制:{identity}:{seen[identity]}"
+        scope = _control_identity(control, workbooks=workbooks)
+        if assigned.get(scope):
+            source = assigned[scope].popleft()
+        else:
+            while True:
+                seen[identity] += 1
+                source = f"勾稽控制:{identity}:{seen[identity]}"
+                if source not in reserved:
+                    break
 
         def record(version, value, blocking):
             # Retain the local decision key; cross-period matching uses the rule above.
@@ -514,7 +567,8 @@ def _control_checks(task):
                 "level": "影响结果", "impact": "月结", "amount": value.get("difference"),
                 "unit": control.get("unit") or "", "message": value.get("reason", ""), "link": "controls",
             })] if blocking else []
-            return {"source": source, "version": version, "issues": issues}
+            return {"source": source, "version": version, "issues": issues, "blocked": value["status"] != PASS,
+                    "recheck": {"control": head["id"], "scope": scope}}
 
         history = by_control[head["id"]]
         blocking = (head.get("issue") or {}).get("blocking")
@@ -551,6 +605,44 @@ def comparison_tasks(task, *, role="manager", allowed=None):
     return previous
 
 
+def remediation_cases(task):
+    path = _root(task) / "remediation.json"
+    return _read(path) if path.exists() else {}
+
+
+def assignments_for(task):
+    assigned = {}
+    for case in remediation_cases(task).values():
+        if case["events"] and case["events"][-1]["action"] != "close":
+            d = case["definition"]
+            assigned[d["source"], d["table"], d["rule"]] = case["events"]
+    return assigned
+
+
+def evidence_gap(record, rule):
+    if not record:
+        return "本期没有该来源的检查记录，请补齐资料并重新检查。"
+    if record.get("stale"):
+        return "收费明细或计算口径已更新，请重新运行收费数据质量检查。"
+    coverage = record.get("coverage", {})
+    if record["source"] == "W23":
+        if rule == "总账核对差异" and not coverage.get("ledger"):
+            return "本次未提供总账核对数据。"
+        if rule == "账单被改动" and not coverage.get("previous"):
+            return "本次缺少上版应收明细，无法复核账龄改动。"
+    if record.get("dated_cells") == 0:
+        return "本版已无可核对日期，请核实是否删掉了日期列。"
+    if record.get("blocked") or coverage.get("blocked"):
+        return "本次检查缺少可比结果，请先补齐资料或完成原核对。"
+    if coverage.get("rows") == 0:
+        return "本次没有可检查的业务行，空表不能证明已修正。"
+    if rule in DEPENDENCIES and "eligible" in coverage and not coverage["eligible"].get(rule):
+        return "缺少复算所需的有效字段，请补齐后重新导入。"
+    if rule == "实际执行与月结不符" and any(i["rule"] == "实际执行无法核对" for i in record["issues"]):
+        return "本版仍有实际执行无法核对，请先核实科目和范围。"
+    return ""
+
+
 def _history(task, role, allowed):
     history = defaultdict(list)
     for record in _records(task):
@@ -561,7 +653,25 @@ def _history(task, role, allowed):
                        _execution_checks(task, history.get("实际执行"))):
             for record in stream:
                 history[record["source"]].append(record)
+    if "W23" in history:
+        from foundry.billing_quality import inputs
+        latest = history["W23"][-1]
+        proof = latest.get("coverage", {})
+        if proof.get("facts"):
+            try:
+                actual = inputs(task, {"as_of": proof["as_of"]})[-1]
+            except FoundryError:
+                actual = None
+            if actual != proof["facts"]:
+                latest["stale"] = True
     return history
+
+
+def current_decision(decision, version):
+    # Responsibility persists, but an explanation only covers the reviewed observation.
+    return {k: v for k, v in decision.items()
+            if not any(k.startswith(field) and decision.get(field + "_version", version) != version
+                       for field in ("reason", "draft"))}
 
 
 def list_issues(
@@ -577,6 +687,9 @@ def list_issues(
         previous_decisions = _decisions(previous)
     history = _history(task, role, allowed)
     decisions = _decisions(task)
+    assignments = {}
+    if allowed is None and role in ("manager", "analyst"):
+        assignments = assignments_for(task)
     period = task.meta().get("period")
     result = []
     # No observation for a source this month is not evidence that its issues were resolved.
@@ -590,17 +703,35 @@ def list_issues(
 
         old = keyed(baseline) if baseline else {}
         current = keyed(latest)
+        present = {(i["table"], i["rule"]) for i in current.values()}
+        gaps = {}
         for key, issue in (old | current).items():
             if issue["private"] and role not in ("manager", "analyst"):
                 continue
             state = "已消失" if key not in current else "仍存在" if key in old else "新出现"
+            gap = evidence_gap(latest, issue["rule"]) if state == "已消失" or latest.get("stale") else ""
+            if (state == "已消失" and not compare_period and not gap and source.startswith("套表日期:")
+                    and baseline.get("invalid_positions")):
+                from foundry.period_quality import date_repair_gap
+                gap = date_repair_gap(baseline["invalid_positions"], latest.get("valid_positions"))
+            events = assignments.get((source, issue["table"], issue["rule"]))
+            pair = issue["table"], issue["rule"]
+            if state == "已消失" and events and not gap and pair not in present:
+                from foundry.governance import assignment_gap
+
+                if pair not in gaps:
+                    gaps[pair] = assignment_gap(task, versions, issue["rule"], events)
+                gap = gaps[pair]
+            if gap:
+                state = "需重查"
             prior_row = old.get(key, {})
             previous_department = previous_decisions.get(prior_row.get("id"), {}).get("department")
             decision = decisions.get(issue["id"], {})
-            # An acceptance belongs to the observation reviewed by the manager.
-            # A different upload or calculation still needs its own review.
-            if decision.get("reason_version", latest["version"]) != latest["version"]:
-                decision = {k: v for k, v in decision.items() if not k.startswith("reason")}
+            assignment = events[-1]["department"] if events else None
+            revision = _id(issue["id"], decision, assignment)
+            decision = current_decision(decision, latest["version"])
+            if assignment and not decision.get("department"):
+                decision["department"] = assignment
             if compare_period and key not in current:
                 decision = {"department": previous_department}
             if table and table != issue["table"] or level and level != issue["level"]:
@@ -613,6 +744,12 @@ def list_issues(
                     "previous_count": prior_row.get("count"), "previous_amount": prior_row.get("amount"),
                     "previous_unit": prior_row.get("unit"), "previous_department": previous_department,
                     **decision}
+            if role in ("manager", "analyst") and allowed is None:
+                item["revision"] = revision
+                if assignment:
+                    item["assigned_department"] = assignment
+            if gap:
+                item.update(message=gap, amount=None, rows=[], reason="", draft="")
             if not item.get("message"):
                 item["message"] = {
                     "超期预收": "对应账期超过收款月份 12 个月，请核查实际收款日期、对应账期和预收约定。",
@@ -620,35 +757,51 @@ def list_issues(
                     "账单无对应房产": "请对照应收明细和房产主数据的房产编号，核查缺失、改号和重复编号。",
                 }.get(item["rule"], "")
             if role not in ("manager", "analyst"):
+                item = {k: v for k, v in item.items() if not k.startswith(("reason_", "draft_", "department_"))}
                 item.update(message="", rows=[], reason="", draft="")
             result.append(item)
     return result
 
 
-def decide(task, issue_id, action, value, *, actor, user_id="", allowed=None):
+class ReviewConflict(FoundryError):
+    """The issue or its review changed since the caller read it."""
+
+
+def decide(task, issue_id, action, value, *, actor, user_id="", allowed=None,
+           expected_version=None, expected_revision=None, from_web=False):
     if action not in ("accept", "department", "draft"):
         raise FoundryError("不支持的问题操作")
     if action != "draft" and actor != "manager":
         raise FoundryError("仅经理可接受问题或指定负责部门")
     if not isinstance(value, str) or not value.strip() or len(value) > (80 if action == "department" else 1000):
         raise FoundryError("请填写接受原因、负责部门或说明，且不要超出长度限制")
-    allowed_rows = list_issues(task, allowed=allowed)
-    issue = next((r for r in allowed_rows if r["id"] == issue_id and r["change"] != "已消失"), None)
-    if issue is None:
-        raise FoundryError("未找到当前问题")
-    if action == "accept" and issue.get("link"):
-        raise FoundryError("请在对应的勾稽控制或项目对照表里处理")
     field = {"accept": "reason", "department": "department", "draft": "draft"}[action]
     with exclusive(task.lock_path, timeout=10):
+        if task.lifecycle_status() != "active":
+            raise ReviewConflict("任务已归档或移入回收站")
+        allowed_rows = list_issues(task, allowed=allowed)
+        issue = next((r for r in allowed_rows if r["id"] == issue_id and r["change"] not in ("已消失", "需重查")), None)
+        if ((expected_version is not None and (not issue or expected_version != issue["version"]))
+                or (expected_revision is not None and (not issue or expected_revision != issue.get("revision")))):
+            raise ReviewConflict("资料或处理记录已更新，请刷新后复核")
+        if issue is None:
+            raise FoundryError("未找到当前问题")
+        # Old clients can still make a first observation. They must refresh before replacing a decision.
+        if from_web and (not expected_version or not expected_revision) and (
+                issue["previous_version"] or issue.get("revision") != _id(issue_id, {}, None)):
+            raise ReviewConflict("请刷新后核对最新资料和处理记录")
+        if action == "accept" and issue.get("link"):
+            raise FoundryError("请在对应的勾稽控制或项目对照表里处理")
         root = _root(task)
         root.mkdir(parents=True, exist_ok=True)
         decisions = _decisions(task)
         decision = decisions.setdefault(issue_id, {})
-        if action == "accept":
-            decision["reason_version"] = issue["version"]
+        if action in ("accept", "draft"):
+            decision[field + "_version"] = issue["version"]
         decision.update({field: value.strip(), field + "_by": user_id or actor, field + "_at": now_iso()})
         write_json_atomic(root / "decisions.json", decisions)
-    return {**issue, **decision}
+    return {**issue, **current_decision(decision, issue["version"]),
+            **({"revision": _id(issue_id, decision, issue.get("assigned_department"))} if allowed is None else {})}
 
 
 def export_issues(issues):
@@ -661,7 +814,8 @@ def export_issues(issues):
          "当前期间", "对比期间", "上次处数", "上次金额", "上次单位", "上次负责部门"]
     )
     for issue in issues:
-        resolved = issue["change"] == "已消失" and issue.get("previous_period") != issue.get("period")
+        resolved = issue["change"] == "已消失"
+        unchecked = issue["change"] == "需重查"
         numbers = []
         for row in issue["rows"]:
             if issue["rule"] == "无效日期" and re.fullmatch(r"[A-Z]{1,3}[0-9]+", str(row)):
@@ -675,14 +829,14 @@ def export_issues(issues):
                 issue["table"],
                 issue["rule"],
                 issue["level"],
-                0 if resolved else issue["count"],
-                None if resolved else issue["amount"],
+                None if unchecked else 0 if resolved else issue["count"],
+                None if resolved or unchecked else issue["amount"],
                 issue["unit"],
                 "、".join(numbers),
                 issue["impact"],
                 issue.get("department"),
                 issue["change"],
-                "已消失" if issue["change"] == "已消失" else "已接受" if issue.get("reason") else "待处理",
+                issue["change"] if resolved or unchecked else "已接受" if issue.get("reason") else "待处理",
                 issue.get("period"), issue.get("previous_period"), issue.get("previous_count"),
                 issue.get("previous_amount"), issue.get("previous_unit"), issue.get("previous_department"),
             ]

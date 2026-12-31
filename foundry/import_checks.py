@@ -70,6 +70,33 @@ def number(value):
     return result if result.is_finite() and result.adjusted() < 30 else None
 
 
+MONEY = {"合同台账": "年化合同额", "旧欠费余额": "未收余额", "调整明细": "金额"}
+DEPENDENCIES = {
+    "年化合同额不符": ("计费面积", "单价", "年化合同额"),
+    "应收余额偏低": ("本年账单（含税）", "本年实收", "应收账款余额"),
+    "月度合计与全年不符": (*MONTHS, "全年"),
+}
+
+
+def template_coverage(details):
+    """One observation per source row, even if it failed multiple business rules."""
+    rows = details["rows"]
+    field = MONEY.get(details["name"])
+    valid_unit = details["unit"] in ("元", "万元") and not details["blocked"]
+    excluded = [r for r in rows if r["_excluded"]]
+    amounts = [number(r.get(field)) for r in excluded] if field and valid_unit else []
+    known = [a for a in amounts if a is not None]
+    eligible = {rule: sum(all(number(r.get(col)) is not None for col in fields) for r in rows)
+                for rule, fields in DEPENDENCIES.items() if set(fields).intersection(details["columns"])}
+    amount = str(sum(known, Decimal(0))) if known else None
+    if not excluded and valid_unit and field in details["columns"]:
+        amount = "0"
+    return {"rows": len(rows), "excluded": len(excluded), "blocked": details["blocked"],
+            "field": field, "unit": details["unit"] if valid_unit else None,
+            "excluded_amount": amount,
+            "unpriced": len(excluded) - len(known) if field else None, "eligible": eligible}
+
+
 def _plain(value):
     if isinstance(value, datetime):
         return value.date().isoformat()

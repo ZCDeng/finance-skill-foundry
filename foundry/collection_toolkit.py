@@ -240,6 +240,9 @@ def drill(task, tool, run_id, index, *, part="", page=1, page_size=50):
     ):
         raise FoundryError("此版本没有完整的来源明细，请重新测算")
     result = record["result"]
+    if tool == "quality" and part == "changes" and index == 0:
+        from foundry.billing_recheck import change_page
+        return change_page(task, record, page, page_size)
     scopes = {
         "quality": result.get("exclusions", []),
         "advance": [{"level": "合计"}, *result.get("groups", [])],

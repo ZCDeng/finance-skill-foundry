@@ -68,3 +68,13 @@ it('sends the original workbook id and entered column letters for a manager chec
   expect(save).toHaveBeenCalledWith(expect.objectContaining({action:'map',dataset_id:'new',sheet:'公司计划',
     header:1,mapping:{区域:'B',收缴率目标:'G'}}),expect.any(String));
 });
+
+it('keeps the entire set of changed bills reachable after the initial preview', async () => {
+  const calls = setup('quality', {changes_count: 101, changes: Array.from({length:100}, (_,i)=>({bill_id:'B'+i})), checks:[], fees:[]});
+  expect(await screen.findByText('B0')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button',{name:'下一页'}));
+  expect(await screen.findByText('N2')).toBeTruthy();
+  expect(Object.fromEntries(calls[0])).toEqual({run_id:'version',index:'0',part:'changes',page:'2',page_size:'100'});
+  fireEvent.click(screen.getByRole('button',{name:'上一页'}));
+  expect(await screen.findByText('B0')).toBeTruthy();
+});

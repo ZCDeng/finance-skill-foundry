@@ -19,6 +19,7 @@ from foundry.locking import exclusive
 EXCLUSIONS = ("争议", "核销", "转出", "免收期")
 MISSING = "未提供，未剔除"
 ZERO = Decimal(0)
+CHANGE_PREVIEW = 100
 
 
 def rows(db, sql, args=()):
@@ -365,9 +366,8 @@ def coverage(db):
     return history, missing, unpaid
 
 
-def _changes(task, db, previous):
-    if not previous:
-        return []
+def changes_sql(task, db, previous):
+    """Compare bills with one specified prior export, including its original mapping."""
     path = bd.BillingDetailStore(task).database_path(previous["id"])
     db.execute("ATTACH '" + str(path).replace("'", "''") + "' AS prior (READ_ONLY)")
 
@@ -377,15 +377,47 @@ def _changes(task, db, previous):
     net = bd._amount(col("amount_net")) if col("amount_net") else bd._amount(col("amount_gross"))
     if not col("amount_net") and col("waiver"):
         net += " - coalesce(" + bd._amount(col("waiver")) + ", 0)"
-    return rows(
-        db,
-        f"""WITH old AS (SELECT {bd._text(col("bill_id"))} AS bill_id,
+    return f"""WITH old AS (SELECT {bd._text(col("bill_id"))} AS bill_id,
         min({bd._month(col("period"))}) AS old_period, min({bd._date(col("due_date")) if col("due_date") else "NULL::DATE"}) AS old_due,
         sum({net}) AS old_net FROM prior.raw p GROUP BY 1)
         SELECT bill_id, old_period, period, old_due, due_date, old_net, net, file, line
         FROM old JOIN bills USING(bill_id) WHERE old_period IS DISTINCT FROM period OR old_due IS DISTINCT FROM due_date
-        OR old_net IS DISTINCT FROM net ORDER BY bill_id""",
-    )
+        OR old_net IS DISTINCT FROM net"""
+
+
+# Use identical predicates to locate the assigned population at review time.
+CHECKS = {
+    "到期日缺失": ("bills", "due_date IS NULL", "net"),
+    "重复收款单号": (
+        "payments", "receipt_id IN (SELECT receipt_id FROM payments GROUP BY 1 HAVING count(*)>1)", "amount",
+    ),
+    "收款无对应账单": ("payments", "place='unmatched'", "amount"),
+    "收款超过账单": ("bills", "paid_before+paid_within>net", "paid_before+paid_within-net"),
+    "超期预收": ("payments", "period>date_trunc('month',date)+INTERVAL 12 MONTH", "amount"),
+    "未归类费项": ("bills", "NOT classified", "net"),
+}
+
+
+def _changes(task, db, previous, metas, checks, records):
+    if not previous:
+        return [], 0
+    db.execute("CREATE TEMP TABLE changed_bills AS " + changes_sql(task, db, previous))
+    count, total = db.execute("""SELECT count(*), CASE WHEN count(old_net)=count(*)
+        THEN sum(net-old_net) END FROM changed_bills""").fetchone()
+    preview = rows(db, f"SELECT * FROM changed_bills ORDER BY bill_id LIMIT {CHANGE_PREVIEW}")
+    issue = dict(rule="账单被改动", level="影响结果", impact="账龄", table="应收明细")
+    if count > CHANGE_PREVIEW:
+        # Keep mass corrections bounded like the other W23 findings. The review
+        # always checks the full set against the assigned export, never this sample.
+        locations = bd._lines(db, metas, "receivable", "SELECT file,line FROM changed_bills")
+        summary = dict(count=count, amount=total, rows=locations)
+        checks.append(dict(rule="账单被改动（明细可翻页）", **summary))
+        records.append(dict(**issue, key="批量改动", **summary))
+    else:
+        for r in preview:
+            delta = r["net"] - r["old_net"] if r["old_net"] is not None else None
+            records.append(dict(**issue, key=r["bill_id"], amount=delta, rows=[r["line"]]))
+    return preview, count
 
 
 def quality(task, spec):
@@ -394,7 +426,7 @@ def quality(task, spec):
         checks = []
         records = []
 
-        def check(label, table, condition, amount):
+        for label, (table, condition, amount) in CHECKS.items():
             sql = f"SELECT count(*), sum({amount}) FROM {table} WHERE {condition}"
             count, total = db.execute(sql).fetchone()
             locators = []
@@ -420,40 +452,7 @@ def quality(task, spec):
                     }
                 )
 
-        check("到期日缺失", "bills", "due_date IS NULL", "net")
-        check(
-            "重复收款单号",
-            "payments",
-            "receipt_id IN (SELECT receipt_id FROM payments GROUP BY 1 HAVING count(*)>1)",
-            "amount",
-        )
-        check("收款无对应账单", "payments", "place='unmatched'", "amount")
-        check(
-            "收款超过账单",
-            "bills",
-            "paid_before+paid_within>net",
-            "paid_before+paid_within-net",
-        )
-        check(
-            "超期预收",
-            "payments",
-            "period>date_trunc('month',date)+INTERVAL 12 MONTH",
-            "amount",
-        )
-        check("未归类费项", "bills", "NOT classified", "net")
-        changed = _changes(task, db, previous)
-        for r in changed:
-            records.append(
-                {
-                    "rule": "账单被改动",
-                    "level": "影响结果",
-                    "key": r["bill_id"],
-                    "impact": "账龄",
-                    "table": "应收明细",
-                    "amount": r["net"] - r["old_net"],
-                    "rows": [r["line"]],
-                }
-            )
+        changed, changes_count = _changes(task, db, previous, metas, checks, records)
         for label, values in (("账期缺失", missing), ("仅有未结账单", unpaid)):
             for val in values:
                 records.append(
@@ -493,7 +492,17 @@ def quality(task, spec):
                 }
             )
         version = uuid.uuid4().hex
-        issues.record_issues(task, "W23", version, records)
+        receipt = metas["receipt"]
+        proof = {
+            "ledger": reconciliation is not None, "previous": previous is not None,
+            "facts": params["_facts_version"], "as_of": params["as_of"],
+            "receipt_basis": issues._id([f["sha256"] for f in receipt["files"]], receipt["confirmation"]["mapping"]),
+        }
+        if changed:
+            proof.update(previous_id=previous["id"], previous_mapping=issues._id(previous["confirmation"]["mapping"]))
+        if reconciliation:
+            proof.update(ledger_tolerance=params["ledger_tolerance"], ledger_difference=str(reconciliation["difference"]))
+        issues.record_issues(task, "W23", version, records, coverage=proof)
         return dict(
             id=version,
             _facts_version=params["_facts_version"],
@@ -502,6 +511,7 @@ def quality(task, spec):
             missing=missing,
             unpaid_years=unpaid,
             changes=changed,
+            changes_count=changes_count,
             fees=fees,
             exclusions=summary,
             reconciliation=reconciliation,
