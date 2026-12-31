@@ -199,10 +199,14 @@ it('opens on the run a card in the conversation asked for, not the newest, and l
   const scroll = vi.fn();
   const before = HTMLElement.prototype.scrollIntoView;
   HTMLElement.prototype.scrollIntoView = scroll;
-  render(<BillingPanel taskId="t" show={{ id: older.id, count: 1 }} onShown={onShown} />);
+  const ask=vi.fn();
+  render(<BillingPanel taskId="t" show={{ id: older.id, count: 1 }} onShown={onShown} ask={ask} />);
   await waitFor(() => expect(onShown).toHaveBeenCalledOnce());
   const reads = billingCall.mock.calls.filter(([, command]) => command === 'collection-run-read').map(([, , spec]) => spec?.run);
   expect(new Set(reads)).toEqual(new Set([older.id]));
+  fireEvent.click(await screen.findByRole('button',{name:'核对这次收缴率'}));
+  expect(ask).toHaveBeenCalledWith(expect.stringContaining('清欠'),undefined,
+    {context:{scene:'collection',refs:[{kind:'collection',runId:older.id}]}});
   expect(scroll).toHaveBeenCalledWith({ block: 'start' });
   HTMLElement.prototype.scrollIntoView = before;
 });

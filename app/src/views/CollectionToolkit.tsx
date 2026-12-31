@@ -4,9 +4,11 @@ import { Input } from '@/components/ui/input.js';
 import { Button as BoardButton } from '@/components/boardui/base/buttons/button.js';
 import { Button } from '@/components/ui/button.js';
 import { useEffect, useState } from 'react';
-import { CollectionSources, type SourceSelection } from './CollectionSources.js';
+import type { Ask } from '../web/api.js';
+import { CollectionAsk, CollectionSources, type SourceSelection } from './CollectionSources.js';
 import { DisclosureSummary } from '../components/Disclosure.js';
 import { menuPath, parsePath } from '../web/menu.js';
+import './collection-toolkit.css';
 
 type Row = Record<string, string | number | boolean | null | undefined>;
 type Result = {
@@ -14,7 +16,7 @@ type Result = {
   due_coverage?:number; receipt_id_available?:boolean; missing?:string[]; unpaid_years?:string[];
   adjustment_status?:string; reconciliation?:Row;
   current?:Row; previous_year?:Row; groups?:Row[]; trend?:Row[]; deposit_status?:string;
-  budget_source?:{sheet:string;year:string;dataset_id:string}; totals?:Row[]; details?:(Row & {components?:Row})[];
+  budget_source?:{sheet:string;year:string;dataset_id:string}; totals?:Row[]; details?:(Row & {components?:Row;budget_cells?:Record<string,string[]>})[];
   weekly?:Row[];first_shortfall?:string; warnings?:string[]; provision_change?:string; book_provision?:string;
   window_id?:string; window_version?:number; aging_id?:string; collection_run_id?:string; cash_run_id?:string;
   caliber_version?:number; policy_version?:number; policy_id?:string; finance_basis_id?:string;
@@ -23,7 +25,7 @@ type Result = {
   backtest?:Row[]; long_debt?:Row[]; developer_share?:string; ignored_years?:string[];
   budget?:string; net?:string; spend?:string; allocation?:Row[]; evidence_label?:string;
 };
-type Run = {id:string;drill_available?:boolean;as_of:string;estimate:boolean;basis_outdated?:boolean;result:Result;inputs:Row;files:Record<string,string[]>};
+type Run = {id:string;tool?:string;drill_available?:boolean;as_of:string;estimate:boolean;basis_outdated?:boolean;result:Result;inputs:Row;files:Record<string,string[]>};
 type State = {
   last?:Run; caliber:{fee_classes:Record<string,string>;ledger_tolerance:string};
   caliber_version?:number; thresholds:{version:number;status:string;values:Record<string,Row>}[];
@@ -33,7 +35,7 @@ type State = {
 type Session = {csrfToken:string; workspaceId:string; user:{role:string}};
 const titles: Record<string,string> = {quality:'收费数据质量',advance:'预收健康',gap:'收缴偏差',stress:'行业压力情景',migration:'迁徙率',resources:'催收资源测算'};
 const names:Record<string,string> = {
-  city:'城市公司',baseline_due:'对照应收',baseline_paid:'对照已收',budget_rows:'预算来源行',
+  city:'城市公司',baseline_due:'对照应收',baseline_paid:'对照已收',budget_rows:'预算来源行',budget_cells:'预算单元格',
   rule:'检查项',count:'处数',amount:'金额',rows:'来源行',month:'月份',due:'应收',paid:'已收',bills:'账单数',settled:'已结清',
   bill_id:'应收单号',period:'账期',old_period:'原账期',due_date:'到期日',old_due:'原到期日',net:'净额',old_net:'原净额',
   file:'源文件',line:'行号',exclusion:'剔除原因',cash:'收到现金',advance:'新增预收',arrears:'收以前账期',unmatched:'未匹配',
@@ -67,11 +69,14 @@ const display = (k:string,v:unknown) => {
 };
 
 type SourceLink=(row:Row,index:number,key:string,value:string)=>React.ReactNode;
-function Table({rows,cols,labels={},link}:{rows?:Row[];cols:string[];labels?:Record<string,string>;link?:SourceLink}) {
+type RowAction = (row:Row,index:number)=>React.ReactNode;
+function Table({rows,cols,labels={},link,action}:{
+  rows?:Row[];cols:string[];labels?:Record<string,string>;link?:SourceLink;action?:RowAction;
+}) {
   const [max,more] = useState(30);
   if (!rows?.length) return <p>暂无记录</p>;
-  return <div className="wa-table"><table><thead><tr>{cols.map(k=><th key={k}>{labels[k] ?? names[k] ?? k}</th>)}</tr></thead>
-    <tbody>{rows.slice(0,max).map((r,i)=><tr key={i}>{cols.map(k=><td key={k}>{Array.isArray(r[k]) ? !r[k].length ? '—' : <details><DisclosureSummary>查看 {r[k].length} 行</DisclosureSummary>
+  return <div className="wa-table"><table><thead><tr>{action && <th>核对</th>}{cols.map(k=><th key={k}>{labels[k] ?? names[k] ?? k}</th>)}</tr></thead>
+    <tbody>{rows.slice(0,max).map((r,i)=><tr key={i}>{action && <td>{action(r,i)}</td>}{cols.map(k=><td key={k}>{Array.isArray(r[k]) ? !r[k].length ? '—' : <details><DisclosureSummary>查看 {r[k].length} 行</DisclosureSummary>
         {r[k].map((line:unknown,index:number)=><div key={index}>{String(line)}</div>)}</details> : link?.(r,i,k,display(labels[k]==='率差（元）'?'amount':k,r[k])) ?? display(labels[k]==='率差（元）'?'amount':k,r[k])}</td>)}</tr>)}</tbody></table>
     {rows.length>max && <BoardButton variant="secondary" onClick={()=>more(max+100)}>显示更多（共 {rows.length} 行）</BoardButton>}
   </div>;
@@ -119,7 +124,13 @@ function BillChanges({path,run}:{path:string;run:Run}) {
   </>;
 }
 
-export default function CollectionToolkit({taskId,tool,windowId,readOnly}:{taskId:string;tool:string;windowId?:string;readOnly?:boolean}) {
+type ToolkitProps = {taskId:string;tool:string;windowId?:string;readOnly?:boolean;ask?:Ask};
+export default function CollectionToolkit(props:ToolkitProps) {
+  const requested=props.tool==='advance' ? new URLSearchParams(location.search).get('advance') : null;
+  return <ToolkitView key={JSON.stringify([props.taskId,props.tool,props.windowId,requested])} {...props} requested={requested}/>;
+}
+
+function ToolkitView({taskId,tool,windowId,readOnly,ask,requested}:ToolkitProps & {requested:string|null}) {
   const [source,setSource]=useState<SourceSelection>();
   const [auth,setAuth]=useState<Session>();
   const [state,setState]=useState<State>();
@@ -134,7 +145,6 @@ export default function CollectionToolkit({taskId,tool,windowId,readOnly}:{taskI
   const [manual,setManual]=useState(false);
   const [ledgerOpen,setLedgerOpen]=useState(false);
   const path='/api/tasks/'+encodeURIComponent(taskId)+'/collection/'+tool;
-  const requested=tool==='advance' ? new URLSearchParams(location.search).get('advance') : null;
   const query=new URLSearchParams();
   if (windowId) query.set('window_id',windowId);
   if (requested) query.set('run_id',requested);
@@ -146,9 +156,21 @@ export default function CollectionToolkit({taskId,tool,windowId,readOnly}:{taskI
   const differentVersion=(tool==='migration' || tool==='stress') && !!state?.last && !!context.version &&
     state.last.result.window_version!==Number(context.version);
   const result=differentVersion?undefined:state?.last?.result;
+  const savedComparison=result?.budget_source ? 'budget' : state?.last?.inputs.comparison==='previous' ? 'previous' : 'year';
+  const askResult = !locked && !pending && !state?.last?.basis_outdated && result && !baselineOnly &&
+    ['manager','analyst'].includes(auth?.user.role ?? '') ? ask : undefined;
+  const reference = (index?:number,part?:string,label?:string) => askResult && state?.last &&
+    <CollectionAsk ask={askResult} tool={tool} run={state.last.id} index={index} part={part} label={label}/>;
+  const rowAction = (part:string,label:string):RowAction|undefined => askResult && ((_,index)=>reference(index,part,label));
   const linkSource:SourceLink=(row,index,part,value)=>{
     const run=state?.last;
     if (!run?.drill_available || row[part]==null) return;
+    if (tool==='gap' && part==='budget_cells') {
+      const cells=result?.details?.[index].budget_cells;
+      if (cells) return <details><DisclosureSummary>查看单元格</DisclosureSummary>
+        {Object.entries(cells).map(([metric,addresses])=><div key={metric}>{metric}　{addresses.join('、')}</div>)}
+      </details>;
+    }
     let title='';
     if (tool==='quality' && ['count','amount'].includes(part)) title=String(row.exclusion)+' · 已剔除账单';
     if (tool==='advance' && bridge.includes(part)) {
@@ -157,7 +179,7 @@ export default function CollectionToolkit({taskId,tool,windowId,readOnly}:{taskI
     }
     if (tool==='gap' && ['due','paid','volume','rate','difference'].includes(part))
       title=[row.city,row.project,row.segment,row.stage,part==='rate'?'率差':names[part],'实际账单'].filter(Boolean).join(' · ');
-    if (title) return <Button variant="link" aria-label={title+' '+value} onClick={()=>setSource({run:run.id,index,part,title})}>{value}</Button>;
+    if (title) return <Button variant="link" className="whitespace-nowrap" aria-label={title+' '+value} onClick={()=>setSource({run:run.id,index,part,title})}>{value}</Button>;
   };
   const hidden=!manager && ['stress','resources'].includes(tool);
   useEffect(()=>{
@@ -173,9 +195,11 @@ export default function CollectionToolkit({taskId,tool,windowId,readOnly}:{taskI
     if (locked || !auth || pending) return;
     setPending(true);setError('');setNotice('');
     try {
-      await api(path,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':auth.csrfToken},body:JSON.stringify(spec)});
+      const saved=await api<Run>(readPath,{method:'POST',headers:{'Content-Type':'application/json','X-CSRF-Token':auth.csrfToken},body:JSON.stringify(spec)});
       if (tool==='stress') {setPrior(!baselineOnly && !state?.last?.basis_outdated ? result : undefined); setBaselineOnly(false);}
-      setState(await api<State>(readPath));
+      const after=new URLSearchParams(query);
+      if (saved.tool===tool && saved.id) after.set('run_id',saved.id);
+      setState(await api<State>(path+(after.size?'?'+after.toString():'')));
       setNotice(message);
     } catch (e) {setError(e instanceof Error?e.message:'计算失败');}
     finally {setPending(false);}
@@ -188,12 +212,16 @@ export default function CollectionToolkit({taskId,tool,windowId,readOnly}:{taskI
         step={['days','months'].includes(field)?1:'any'} min={0} max={field==='rate'?1:undefined}
         placeholder={field==='rate'?'0 到 1':field==='counterparty'?'可填全部关联方':undefined}/></label>;
   };
-  return <div className="wa-stack">
+  return <div className="wa-stack collection-toolkit">
     <section className="wa-card">
       <div className="wa-split"><h2>{titles[tool]}</h2>
         {differentVersion && <span>当前选择的版本没有匹配的已保存结果。</span>}
         {!differentVersion && state?.last && <span>截至 {state.last.as_of} · 元 {state.last.estimate && ' · 估算'} {state.last.basis_outdated && ' · 基于旧财务基数'}</span>}
       </div>
+      {askResult && <div className="wa-actions">
+        {tool==='advance' ? reference(0,'cash') : tool==='migration' ? reference(undefined,recent?'recent':'all')
+          : tool==='stress' ? reference(undefined,'first_shortfall') : reference()}
+      </div>}
       {error && <p role="alert" className="wa-error">{error}</p>}
       {notice && <p role="status">{notice}</p>}
       {!state && !error && <p>正在读取…</p>}
@@ -216,7 +244,8 @@ export default function CollectionToolkit({taskId,tool,windowId,readOnly}:{taskI
           {ledgerOpen && <div className="wa-form">{ledger.map(k=><label key={k}>{names[k]}<Input name={k} required type="number" step="any"/></label>)}</div>}
         </>}
         {tool==='advance' && <p>按账单账期识别新增预收，押金和保证金不计入。预警需要经理先确认阈值。</p>}
-        {tool==='gap' && <div className="wa-actions"><label>对照　<NativeSelect name="comparison">
+        {tool==='gap' && <div className="wa-actions"><label>下次测算对照<NativeSelect name="comparison" key={state.last?.id}
+          defaultValue={savedComparison==='budget' && !state.budget.confirmed ? 'year' : savedComparison}>
           <option value="year">上年同期</option><option value="previous">上期</option><option value="budget" disabled={!state.budget.confirmed}>收缴预算</option>
         </NativeSelect></label>{state.budget.message}<a className="wa-link" href={menuPath('data/issues',context)}>确认收缴预算</a></div>}
         {tool==='migration' && <p>按收款日期还原最多 60 个月末的欠费。有效样本满 12 期的档位才可提议。经理可在计提政策中选择原提案，核对分档并补齐缺项。</p>}
@@ -255,7 +284,7 @@ export default function CollectionToolkit({taskId,tool,windowId,readOnly}:{taskI
       <section className="wa-card"><div className="wa-split"><h2>检查结果</h2>
         <a className="wa-link" href={menuPath('data/issues',context)}>处理数据问题</a></div>
         <p>到期日完整率 {display('rate',result.due_coverage)} · 调整清单{result.adjustment_status} {!result.receipt_id_available && ' · 未提供收款单号，无法核对重复收款'}</p>
-        <Table rows={result.checks} cols={['rule','count','amount','rows']}/>
+        <Table action={rowAction('checks','核对检查项')} rows={result.checks} cols={['rule','count','amount','rows']}/>
         {result.reconciliation && <Table rows={[result.reconciliation]} cols={['expected','closing','difference','ok']}/>}
       </section>
       <section className="wa-card"><h2>费项分类和总账允许差额</h2>
@@ -277,7 +306,7 @@ export default function CollectionToolkit({taskId,tool,windowId,readOnly}:{taskI
         <p>缺少月份　{result.missing?.join('、')||'无'}　仅有未结账单的年份　{result.unpaid_years?.join('、')||'无'}</p>
         {state?.last && <BillChanges key={state.last.id} path={path} run={state.last}/>}
         <details><DisclosureSummary>逐月账单</DisclosureSummary><Table rows={result.history} cols={['month','due','paid','bills','settled']}/></details>
-        <details><DisclosureSummary>已剔除账单</DisclosureSummary><Table link={linkSource} rows={result.exclusions} cols={['exclusion','count','amount']}/></details>
+        <details><DisclosureSummary>已剔除账单</DisclosureSummary><Table link={linkSource} action={rowAction('amount','核对剔除')} rows={result.exclusions} cols={['exclusion','count','amount']}/></details>
       </section>
     </>}
     {tool==='advance' && state && <>
@@ -288,7 +317,7 @@ export default function CollectionToolkit({taskId,tool,windowId,readOnly}:{taskI
         <h2>本期与上年同期</h2><Table rows={[result.current,...(result.previous_year?[result.previous_year]:[])]} cols={['month',...health]}/>
         <h2>按城市公司、项目和业态查看</h2>
         <p>选择各段金额可查看对应的收款原始行。</p>
-        <Table link={linkSource} rows={result.groups} cols={['level','segment',...bridge,'pdr','pcm','rate','signal','warning']}/>
+        <Table link={linkSource} action={askResult && ((_,i)=>reference(i+1,'cash','核对到账'))} rows={result.groups} cols={['level','segment',...bridge,'pdr','pcm','rate','signal','warning']}/>
         {result.groups?.some(r=>r.warning) && <p role="alert">预收可能在掩盖收缴下滑，请核对连续两期的回款变化。</p>}
         <details><DisclosureSummary>逐月收缴趋势</DisclosureSummary><Table rows={result.trend} cols={['month',...health]}/></details>
       </section>}
@@ -311,10 +340,10 @@ export default function CollectionToolkit({taskId,tool,windowId,readOnly}:{taskI
       <h2>量差和率差</h2><Table rows={result.totals} cols={['stage','volume','rate','difference','rate_only','uncompared']} labels={{rate:'率差（元）'}}/>
       {result.totals?.some(r=>Number(r.rate_only)>0) && <p>率差含仅提供收缴率目标的项。量差和总差异只汇总对照金额完整的项。</p>}
       <h2>逐项对照</h2>
-      <p>{result.budget_source ? result.budget_source.year+' 年预算 · '+result.budget_source.sheet :
-        state?.last?.inputs.comparison==='previous' ? '与上期对照' : '与上年同期对照'}。选择实际金额、量差、率差或差异可查看本项账单。</p>
-      <Table link={linkSource} rows={result.details} cols={['level','project','city','segment','stage','due','paid','baseline_due','baseline_paid',
-        ...(result.budget_source?['target','budget_rows']:[]),'volume','rate','difference','reason']}
+      <p>已保存结果对照　{result.budget_source ? result.budget_source.year+' 年预算 · '+result.budget_source.sheet :
+        savedComparison==='previous' ? '上期' : '上年同期'}。选择实际金额、量差、率差或差异可查看本项账单。</p>
+      <Table link={linkSource} action={askResult && ((r,i)=>reference(i,r.difference!=null?'difference':r.rate!=null?'rate':undefined,'解释偏差'))} rows={result.details} cols={['level','project','city','segment','stage','due','paid','baseline_due','baseline_paid',
+        ...(result.budget_source?['target',result.details?.some(r=>r.budget_cells)?'budget_cells':'budget_rows']:[]),'volume','rate','difference','reason']}
         labels={{project:'组织',segment:'业态',rate:'率差（元）'}}/>
       <details><DisclosureSummary>量差拆分</DisclosureSummary>
         <Table rows={result.details?.map(r=>({project:r.project,segment:r.segment,stage:r.stage,...r.components}))} labels={{project:'组织',segment:'业态'}} cols={['project','segment','stage','减免','空置','单价','面积','其他']}/></details>
@@ -336,13 +365,13 @@ export default function CollectionToolkit({taskId,tool,windowId,readOnly}:{taskI
       </details>
       {result.weekly && !baselineOnly && <>
         <h3>{result.first_shortfall ? '首次周末现金不足 · '+result.first_shortfall : '13 周内各周末现金均不为负'}</h3>
-        <Table rows={result.weekly} cols={['week_end','planned','adjusted','baseline_cash','ending_cash']}
+        <Table action={rowAction('weekly','核对本周')} rows={result.weekly} cols={['week_end','planned','adjusted','baseline_cash','ending_cash']}
           labels={{week_end:'周末日期',planned:'预计回款',adjusted:'情景回款',baseline_cash:'基准现金',ending_cash:'情景现金'}}/>
       </>}
     </section>}
     {tool==='resources' && result && <section className="wa-card"><h2>资源分配 · {result.evidence_label}</h2>
       <p>合计投入 {display('spend',result.spend)} 元　预计净回收 {display('net',result.net)} 元</p>
-      <Table rows={result.allocation} cols={['band','stage','principal','spend','net','per_10000']} labels={{net:'预计净回收'}}/>
+      <Table action={rowAction('allocation','复核分配')} rows={result.allocation} cols={['band','stage','principal','spend','net','per_10000']} labels={{net:'预计净回收'}}/>
     </section>}
     {tool==='migration' && result && <section className="wa-card"><h2>同批欠费的一年后余额</h2>
       <p>一年前 {display('amount',result.cohort?.start)} 元　仍未收回 {display('amount',result.cohort?.remaining)} 元　占比 {display('rate',result.cohort?.rate)}</p>
@@ -352,7 +381,7 @@ export default function CollectionToolkit({taskId,tool,windowId,readOnly}:{taskI
         {(recent?result.recent:result.all)?.some(row=>row.proposal!=null) &&
           <BoardButton variant="secondary" disabled={locked || pending} onClick={()=>void submit({action:'propose',id:state?.last?.id,period:recent?'recent':'all'},'历史比例提案已送至计提政策页。请经理带入原提案、补齐分档并填写调整理由后确认。')}>提议计提比例</BoardButton>}
         <a className="wa-link" href={menuPath('fin/policy',context)}>查看计提政策</a></div>
-      <Table rows={recent?result.recent:result.all} cols={['party','band','periods','amount','remained','rate','proposal']} labels={{rate:'迁徙率'}}/>
+      <Table action={rowAction(recent?'recent':'all','核对本档')} rows={recent?result.recent:result.all} cols={['party','band','periods','amount','remained','rate','proposal']} labels={{rate:'迁徙率'}}/>
       <details><DisclosureSummary>各年迁徙率与新滚入 365 天以上欠费</DisclosureSummary>
         <Table rows={result.yearly} cols={['year','party','band','periods','amount','remained','rate']} labels={{rate:'迁徙率'}}/>
         <Table rows={result.long_debt} cols={['year','party','amount']}/></details>
@@ -362,6 +391,6 @@ export default function CollectionToolkit({taskId,tool,windowId,readOnly}:{taskI
     </section>}
     {result && ['quality','gap','advance'].includes(tool) && !state?.last?.drill_available &&
       <p>旧版结果仅保留样本，重新运行即可查看完整来源行。</p>}
-    {source && state?.last?.id===source.run && <CollectionSources source={source} path={path} tool={tool} close={()=>setSource(undefined)}/>}
+    {source && state?.last?.id===source.run && <CollectionSources ask={askResult} source={source} path={path} tool={tool} close={()=>setSource(undefined)}/>}
   </div>;
 }

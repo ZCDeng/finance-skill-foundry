@@ -7,6 +7,7 @@ import type { AnalysisRun } from '../bridge.js';
 import { periodPath, request, unwrap, useAction, type Basis, type BasisItem, type Source, type Workspace } from './api.js';
 import { kindOf, matchesPage, succeeded, themeOf, topVariances } from './analysis.js';
 import { canEdit } from './menu.js';
+import { canAskBusiness, RunAsk } from './BusinessAsk.js';
 
 export function WaitForBasis({w}:{w:Workspace}) {
   const manager = w.session.user.role === 'manager';
@@ -183,19 +184,21 @@ export function FinanceOverview({w}:{w:Workspace}) {
   const pnl = state?.runs.filter(succeeded).filter(r=>state.analyses.some(a=>a.id===r.analysis_id && matchesPage('fin/pnl',a,r))).at(-1);
   const rows = topVariances(state,w.period?.currency);
   const accounts = ['revenue','cost','expense','profit'];
+  const ask = canAskBusiness(w);
   return <div className="wa-stack">
     <section className="wa-card"><div className="wa-split"><h2>管理利润表摘要</h2><Button variant="link" onClick={()=>go('fin/pnl')}>管理利润表 →</Button></div>
       {!pnl?.result?.rows.length ? <p>本期还没有管理利润表运行。</p> :
         <div className="wa-table"><table aria-label="管理利润表摘要"><thead><tr><th>范围</th><th>情景</th>
-          {accounts.map(key=><th key={key}>{labels[key]}</th>)}</tr></thead>
+          {accounts.map(key=><th key={key}>{labels[key]}</th>)}{ask && <th>核对</th>}</tr></thead>
           <tbody>{pnl.result.rows.slice(0,6).map((row,index)=><tr key={index}>
             <th>{scopeLabel(row)}</th><td>{scenarioNames[String(row.scenario)] ?? String(row.scenario ?? '—')}</td>
-            {accounts.map(column=><td key={column}><SourceValue w={w} run={pnl.id} {...{row,index,column}}/></td>)}</tr>)}</tbody>
+            {accounts.map(column=><td key={column}><SourceValue w={w} run={pnl.id} {...{row,index,column}}/></td>)}
+            {ask && <td><RunAsk w={w} run={pnl} topic="variance" row={index} column={row.profit!=null?'profit':undefined}>核对利润</RunAsk></td>}</tr>)}</tbody>
         </table>{pnl.result.rows.length>6 && <p>摘要显示前 6 行，完整 {pnl.result.rows.length} 行见管理利润表。</p>}</div>}
     </section>
     <section className="wa-card">
       <div className="wa-split"><h2>金额最大的五项预实差异</h2><Button variant="link" onClick={()=>go('fin/variance')}>预实差异 →</Button></div>
-      {rows.length ? <div className="wa-table"><table aria-label="金额最大的五项预实差异"><thead><tr><th>项目与范围</th><th>金额变化</th><th>利润影响</th><th>价格影响</th><th>数量影响</th><th>结构影响</th><th>交互项</th><th>解释</th></tr></thead>
+      {rows.length ? <div className="wa-table"><table aria-label="金额最大的五项预实差异"><thead><tr><th>项目与范围</th><th>金额变化</th><th>利润影响</th><th>价格影响</th><th>数量影响</th><th>结构影响</th><th>交互项</th>{ask && <th>解释</th>}</tr></thead>
         <tbody>{rows.map(({run,index,column,row})=>{
           const metric=String(row.metric_label ?? row.metric ?? row.name ?? row.metric_key ?? '');
           const impact = column==='profit_impact' || column==='contribution';
@@ -203,7 +206,7 @@ export function FinanceOverview({w}:{w:Workspace}) {
             row.volume_contribution==null?'quantity_contribution':'volume_contribution','mix_contribution','interaction'];
           return <tr key={run.id+':'+index}><th>{labels[metric] ?? (metric || (row.volume_contribution!=null?'价量与结构':'价量差异'))} {scopeLabel(row)}</th>
             {columns.map(key=><td key={key}><SourceValue w={w} run={run.id} row={row} index={index} column={key}/></td>)}
-            <td><Button variant="link" disabled={w.readOnly} onClick={()=>void w.ask(`请解释这项预实差异。引用运行 ${run.id}、第 ${index+1} 行（行号从 0 计为 ${index}）、列 ${column}，逐项核对价量与结构影响并标出来源。不要重算或补造原因。`)}>为什么</Button></td></tr>;
+            {ask && <td><RunAsk w={w} run={run} row={index} column={column} topic="variance">为什么</RunAsk></td>}</tr>;
         })}</tbody></table></div> : <p>尚无已完成的预实差异运行。</p>}
     </section>
   </div>;
@@ -213,8 +216,10 @@ export function Scale({w}: {w:Workspace}) {
   const run = w.state?.runs.filter(succeeded).filter(r=>kindOf(w.state?.analyses.find(a=>a.id===r.analysis_id),r)==='collection_health').at(-1);
   const rows = run?.result?.rows.flatMap((row,index)=>/面积|续约|人均|area|renew|per_(capita|person|head|employee)/i.test(String(row.metric_key)+' '+String(row.metric_label)) ? [{row,index}] : []);
   if (!run || !rows?.length) return <section className="wa-card">回款健康运行里还没有面积、续约或人均指标。 <Button variant="link" onClick={()=>w.go('ops/health')}>查看回款健康</Button></section>;
-  return <div className="wa-table"><table><thead><tr><th>城市公司</th><th>指标</th><th>数值</th><th>口径</th></tr></thead>
+  const ask = canAskBusiness(w,run);
+  return <div className="wa-table"><table><thead><tr><th>城市公司</th><th>指标</th><th>数值</th><th>口径</th>{ask && <th>核对</th>}</tr></thead>
     <tbody>{rows.map(({row,index})=><tr key={index}><td>{String(row.entity ?? '')}</td><th>{String(row.metric_label ?? row.metric_key)}</th>
-      <td><Button variant="link" onClick={()=>w.openSource({run_id:run.id,row:index,column:'value'})}>{String(row.display_value ?? row.value)}</Button></td><td>{String(row.formula ?? '')}</td></tr>)}</tbody>
+      <td><Button variant="link" onClick={()=>w.openSource({run_id:run.id,row:index,column:'value'})}>{String(row.display_value ?? row.value)}</Button></td><td>{String(row.formula ?? '')}</td>
+      {ask && <td><RunAsk w={w} run={run} row={index} column="value" topic="source">核对口径</RunAsk></td>}</tr>)}</tbody>
   </table></div>;
 }

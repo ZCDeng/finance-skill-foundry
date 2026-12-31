@@ -1,3 +1,5 @@
+import type { ContextReceipt, TurnContext } from './financeContext.js';
+
 export type AgentEvent =
   | {type: 'start' | 'thinking' | 'stopped'}
   | {type: 'user' | 'text'; text: string; author?: string; requestId?: string}
@@ -9,8 +11,13 @@ export type AgentEvent =
   | {type: 'end'; pending: number}
   | {type: 'error'; message: string; code?: string}
   | {type: 'child'; sessionId: string; turn?: number; event: AgentEvent};
-export type History = {shared?: boolean; memberId?: string; turnAuthor?: string; canManage?: boolean; taskId: string; sessionId: string; seat: string; events: AgentEvent[]; running: boolean; pending: number};
+export type History = {
+  shared?: boolean; memberId?: string; turnAuthor?: string; canManage?: boolean;
+  taskId: string; sessionId: string; seat: string; periodResultId?: string; contextRevision?: number;
+  draftContext?: TurnContext; draftReceipt?: ContextReceipt;
+  events: AgentEvent[]; running: boolean; pending: number;
+};
 export type ModelPurpose = 'default' | 'analysis' | 'draft';
 export type ChatRequest = ({text: string} | {answers: unknown[]}) & {
-  provider?: string; model?: string; purpose?: ModelPurpose;
+  provider?: string; model?: string; purpose?: ModelPurpose; context?: TurnContext;
 };

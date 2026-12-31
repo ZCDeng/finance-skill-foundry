@@ -1,3 +1,5 @@
+import type { Ask } from '../web/api.js';
+import { draftNumber, reportIntent } from './analysis/reportIntent.js';
 import type { PageId } from '../web/menu.js';
 import { matchesPage } from '../web/analysis.js';
 import { CARD_ACTION, type ConversationCardAction } from '../bridge.js';
@@ -50,7 +52,7 @@ import { SectionIcon } from '../components/SectionIcon.js';
 
 type Selection = { analysis?: string; draft?: string };
 export type { AnalysisSection } from './analysis/steps.js';
-export type AnalysisChatOptions = { submit?: boolean; requestId?: string; targetTaskId?: string };
+export type AnalysisChatOptions = NonNullable<Parameters<Ask>[2]>;
 type Props = {
   remoteBoard?: Dashboard | null;
   workspaceState?: AnalysisState;
@@ -101,13 +103,14 @@ export function Analysis({ remoteBoard, workspaceState, onWorkspaceRefresh, page
   const [loading, setLoading] = useState(false);
   const [dataset, setDataset] = useState<{ source: DatasetSnapshot; content: Record<string, unknown> } | null>(null);
   const [selectedAnalysis, setSelectedAnalysis] = useState<string | null>(null);
-  const [selectedDraft, setSelectedDraft] = useState<string | null>(null);
-  const handledDraftRequest = useRef(0);
-  useEffect(() => {
-    if (!draftRequest || draftRequest.count === handledDraftRequest.current || draftRequest.taskId !== task?.id) return;
-    handledDraftRequest.current = draftRequest.count;
-    setSelectedDraft(draftRequest.draftId);
-  }, [draftRequest, task?.id]);
+  // Resolve the request before mounting an editor. A task reset must never replace
+  // an explicit archive link with the last draft in the list, even for one render.
+  const request = draftRequest?.taskId === task?.id ? draftRequest : undefined;
+  const selectionKey = JSON.stringify([task?.id, request?.count, request?.draftId]);
+  const [chosenDraft, chooseDraft] = useState<{ key: string; id: string }>();
+  const selectedDraft = chosenDraft?.key === selectionKey ? chosenDraft.id
+    : request?.draftId ?? readCopy<Selection>(`${task?.id}:selection`)?.draft;
+  const setSelectedDraft = useCallback((id: string) => chooseDraft({ key: selectionKey, id }), [selectionKey]);
   const [scopeRequest, setScopeRequest] = useState<ScopeRequest>({ count: 0 });
   const [scopeRefresh, setScopeRefresh] = useState({ version: 0, quiet: false });
   const [materialsRefresh, setMaterialsRefresh] = useState(0);
@@ -160,6 +163,7 @@ export function Analysis({ remoteBoard, workspaceState, onWorkspaceRefresh, page
   const submission = useRef<{ question: string; requestId: string; taskId?: string; submit: boolean } | null>(null);
   const analysisEdits = useRef(new Map<string, AnalysisEdit>());
   const draftEdits = useRef(new Map<string, DraftEdit>());
+  const pendingRevision = useRef<{ key: string; input: string; saved: AnalysisDraft } | undefined>(undefined);
   const selectionNow = useRef<{ analysis?: string; draft?: string }>({});
   function setQuestion(value: string) {
     writeCopy(`${currentTask.current ?? 'new'}:question`, value);
@@ -204,7 +208,7 @@ export function Analysis({ remoteBoard, workspaceState, onWorkspaceRefresh, page
   }, [supplied, onWorkspaceRefresh]);
   useEffect(() => {
     const selection = readCopy<Selection>(`${task?.id}:selection`);
-    setState(null); setDataset(null); setSelectedAnalysis(selection?.analysis ?? null); setSelectedDraft(selection?.draft ?? null);
+    setState(null); setDataset(null); setSelectedAnalysis(selection?.analysis ?? null);
     setOpsView(page === 'ops/contracts' || page === 'ops/projects' ? 'c2c' : 'health');
     pendingRunTarget.current = null;
     setError(''); setNotice('');
@@ -212,7 +216,6 @@ export function Analysis({ remoteBoard, workspaceState, onWorkspaceRefresh, page
     if (task && pending?.resolved && (!pending.taskId || pending.taskId === task.id)) {
       pending.taskId = task.id;
       writeCopy(`${task.id}:question`, pending.question);
-      removeCopy('new:question');
     }
     setQuestionState(readCopy<string>(`${task?.id ?? 'new'}:question`) ?? '');
     setPlace(section ? sectionOf(section) : 'materials');
@@ -290,19 +293,26 @@ export function Analysis({ remoteBoard, workspaceState, onWorkspaceRefresh, page
     void finishStart(pending as typeof pending & { taskId: string });
   }, [task?.id, busy]);
   async function handoff(prompt: string | undefined, draftId?: string, options?: AnalysisChatOptions) {
-    // Preserve the complete working question until the target harness accepts it.
-    if (options) await onChat(prompt, draftId, options); else await onChat(prompt, draftId);
     const target = options?.targetTaskId ?? currentTask.current;
-    if (prompt && readCopy<string>(`${target ?? 'new'}:question`)?.trim() === prompt) {
-      removeCopy(`${target ?? 'new'}:question`);
-      if (currentTask.current === target) setQuestionState((value) => value.trim() === prompt ? '' : value);
+    const key = `${target ?? 'new'}:question`;
+    const original = readCopy<string>(key);
+    const workingQuestion = original ?? question;
+    const consumesQuestion = prompt && workingQuestion.trim() === prompt;
+    if (options || consumesQuestion || page) await onChat(prompt, draftId, { ...options, requireAck: true });
+    else await onChat(prompt, draftId);
+    if (consumesQuestion && original === readCopy<string>(key)) {
+      removeCopy(key);
+      if (currentTask.current === target) setQuestionState((value) => value === workingQuestion ? '' : value);
     }
-    if (options?.requestId && submission.current?.requestId === options.requestId) submission.current = null;
+    if (options?.requestId && submission.current?.requestId === options.requestId) {
+      if (readCopy<string>('new:question')?.trim() === prompt) removeCopy('new:question');
+      submission.current = null;
+    }
   }
   async function finishStart(pending: { question: string; withFiles: boolean; requestId: string; taskId: string }) {
     operation.current = true; setBusy(true);
     try {
-      writeCopy(`${pending.taskId}:question`, pending.question); removeCopy('new:question');
+      writeCopy(`${pending.taskId}:question`, pending.question);
       if (currentTask.current === pending.taskId) setQuestionState(pending.question);
       if (pending.withFiles) await addFiles(pending.taskId);
       if (pending.question) await handoff(pending.question, undefined, {
@@ -367,7 +377,8 @@ export function Analysis({ remoteBoard, workspaceState, onWorkspaceRefresh, page
   const c2cAnalyses = operationsAnalyses.filter((row) => isContractToCashAnalysis(row, view?.runs ?? []));
   const healthAnalyses = operationsAnalyses.filter((row) => !isContractToCashAnalysis(row, view?.runs ?? []));
   const financeRuns = view?.runs.filter((run) => financeAnalyses.some(a => a.id === run.analysis_id)) ?? [];
-  const referencedRuns = view?.drafts.at(-1)?.run_ids ?? [];
+  const draft = selectedDraft == null ? view?.drafts.at(-1) : view?.drafts.find(row => row.id === selectedDraft);
+  const referencedRuns = draft?.run_ids ?? [];
   const lastSuccessful = view && (referencedRuns.map((id) => financeRuns.find((run) => run.id === id && runPresentationRole(run) === 'business')).find(Boolean)
     ?? [...financeRuns].reverse().find((row) => runPresentationRole(row) === 'business')
     ?? [...financeRuns].reverse().find((row) => row.execution_status === 'succeeded' || row.execution_status === 'success'));
@@ -379,7 +390,11 @@ export function Analysis({ remoteBoard, workspaceState, onWorkspaceRefresh, page
   // earlier engine run does not lift it: the files added since wait all the same.
   const structureWaits = progress?.task.id === task?.id ? progress?.todo.filter((item) => item.kind === 'structure') ?? [] : [];
   const engineHealth = (view?.runs ?? []).some((run) => operational.has(run.analysis_id) && isCollectionHealthRun(run));
-  const draft = view?.drafts.find((row) => row.id === selectedDraft) ?? view?.drafts.at(-1);
+  const missingDraft = Boolean(selectedDraft && !draft);
+  const hasSuccessor = draft && view?.drafts.some(row => row.parent_id === draft.id);
+  useEffect(() => {
+    if (place === 'drafts' && !selectedDraft && draft?.id) setSelectedDraft(draft.id);
+  }, [place, selectedDraft, draft?.id, setSelectedDraft]);
   selectionNow.current = { analysis: analysis?.id, draft: draft?.id };
   // Read by the card listener and external requests, so async state loads never read a stale view.
   const c2cIds = useMemo(
@@ -461,18 +476,19 @@ export function Analysis({ remoteBoard, workspaceState, onWorkspaceRefresh, page
       setSelectedDraft(draft.id);
       writeCopy(`${task?.id}:selection`, { ...readCopy<Selection>(`${task?.id}:selection`), draft: draft.id });
     }
-  }, [draftKey, draft?.id]);
+  }, [draftKey, draft?.id, setSelectedDraft]);
   const analysisDefinition = (onSaved?: () => void) => analysis ? (analysis.sql ? <AnalysisEditor key={`${task?.id}:${analysis.id}`} analysis={analysis} datasets={view?.datasets ?? []} busy={busy}
     edit={analysisEdits.current.get(analysisKey) ?? readCopy<AnalysisEdit>(analysisKey)} onEdit={rememberAnalysis}
     onChat={(spec) => void perform(async (taskId) => {
-      let id = analysis.id;
+      let version = analysis;
       if (spec) {
         const api = bridge(); if (!api?.analysisSave) throw new Error('此版本暂不支持保存分析。');
-        const next = unwrap(await api.analysisSave(taskId, page ? { ...spec, theme: page.startsWith('ops') || page === 'topics/:id/ops' ? 'operations' : 'finance' } : spec)); id = next.id;
-        analysisEdits.current.delete(analysisKey); removeCopy(analysisKey);
-        await refresh(taskId); if (currentTask.current === taskId && selectionNow.current.analysis === analysis.id) setSelectedAnalysis(id);
+        version = unwrap(await api.analysisSave(taskId, page ? { ...spec, theme: page.startsWith('ops') || page === 'topics/:id/ops' ? 'operations' : 'finance' } : spec));
+        await refresh(taskId); if (currentTask.current === taskId && selectionNow.current.analysis === analysis.id) setSelectedAnalysis(version.id);
       }
-      await handoff(`请调整分析「${analysis.question}」的范围或假设。先读取分析版本 ${id}，保留之前结果。`, undefined, { targetTaskId: taskId });
+      await handoff(`请调整分析「${analysis.question}」的范围或假设。先读取分析版本 ${version.id}，保留之前结果。`, undefined, { targetTaskId: taskId,
+        context: { scene: 'custom', refs: Object.entries(version.bindings).map(([alias, snapshotId]) => ({ kind: 'dataset', alias, snapshotId })) } });
+      if (spec) { analysisEdits.current.delete(analysisKey); removeCopy(analysisKey); }
     })} onSave={(spec) => perform((taskId) => timeWait('analysis.run', async (note) => {
       const api = bridge(); if (!api?.analysisSave || !api.analysisRun) throw new Error('此版本暂不支持保存并运行分析。');
       const next = unwrap(await api.analysisSave(taskId, page ? { ...spec, theme: page.startsWith('ops') || page === 'topics/:id/ops' ? 'operations' : 'finance' } : spec));
@@ -604,18 +620,30 @@ export function Analysis({ remoteBoard, workspaceState, onWorkspaceRefresh, page
     window.addEventListener(CARD_ACTION, receive);
     return () => window.removeEventListener(CARD_ACTION, receive);
   }, [board.pin, canPin, choose, pulseArrival, refresh]);
-  async function saveDraft(taskId: string, spec: Record<string, unknown>): Promise<AnalysisDraft> {
+  async function persistDraft(taskId: string, spec: Record<string, unknown>): Promise<AnalysisDraft> {
     const api = bridge();
     const recoveryRef = spec.recovery_ref as { operation_id: string; revision: number } | undefined;
     const { recovery_ref: _recoveryRef, ...draftSpec } = spec;
     const usesFinanceRun = (spec.run_ids as unknown[] | undefined)?.some((id) => view?.runs.some((run) => run.id === id && (run.engine === 'finance' || run.engine === 'structured_aggregate')));
     if (recoveryRef && !api?.financeCall) throw new Error('此版本暂不支持恢复保存。');
     if (!api?.analysisDraft && !((usesFinanceRun || recoveryRef) && api?.financeCall)) throw new Error('此版本暂不支持保存文稿。');
-    const next = unwrap((recoveryRef && api?.financeCall
+    return unwrap((recoveryRef && api?.financeCall
       ? await api.financeCall(taskId, 'finance-completion-recover', { ...recoveryRef, draft: draftSpec })
       : usesFinanceRun && api?.financeCall
         ? await api.financeCall(taskId, 'save-explanation-draft', draftSpec)
         : await api!.analysisDraft!(taskId, draftSpec)) as Answer<AnalysisDraft>);
+  }
+  async function saveDraft(taskId: string, spec: Record<string, unknown>, transfer = false): Promise<AnalysisDraft> {
+    // A full queue can reject a handoff after the immutable save. Retry the
+    // same revision until the input changes, keeping the source editor open.
+    const held = pendingRevision.current;
+    const input = transfer || held ? JSON.stringify(spec) : '';
+    const next = held?.key === draftKey && held.input === input ? held.saved : await persistDraft(taskId, spec);
+    if (transfer) {
+      pendingRevision.current = { key: draftKey, input, saved: next };
+      await handoff(undefined, next.id, { targetTaskId: taskId, context: reportIntent(next) });
+    }
+    pendingRevision.current = undefined;
     draftEdits.current.delete(draftKey); removeCopy(draftKey);
     await refresh(taskId);
     if (currentTask.current === taskId) {
@@ -768,7 +796,10 @@ export function Analysis({ remoteBoard, workspaceState, onWorkspaceRefresh, page
         </>}
         {view && place === 'dashboard' && <DashboardView grouped={!!page} task={{ id: task.id, title: task.title, period: formatPeriod(task.period) }} state={board} runs={view.runs} analyses={view.analyses} datasets={view.datasets}
           // The run the card reads, not the version's primary one: RunPanel opens on the run kept here.
-          superseded={view.superseded_datasets ?? []} readOnly={readOnly} tour={tour} onOpenResult={openResult} />}
+          superseded={view.superseded_datasets ?? []} readOnly={readOnly} tour={tour} onOpenResult={openResult}
+          onAsk={page && !readOnly ? (prompt, source) => handoff(prompt, undefined, {
+            targetTaskId: task.id, context: reportIntent(undefined, source),
+          }) : undefined} />}
         {view && place === 'close' && <MonthCloseControlCenter taskId={task.id} refreshKey={`${view.datasets.length}:${view.runs.length}:${view.drafts.length}`} busy={busy}
           onOpen={(target: CloseTarget) => {
             choose(target);
@@ -777,22 +808,31 @@ export function Analysis({ remoteBoard, workspaceState, onWorkspaceRefresh, page
               requestAnimationFrame(() => materialsAnchor(target)?.scrollIntoView?.({ block: 'start' }));
             }
           }} />}
-        {view && place === 'drafts' && <>
+        {view && place === 'drafts' && missingDraft && <p role="alert" className="analysis-message">
+          当前版本没有所选修订，请重新选择文稿。
+          {view.drafts.length > 0 ? <Button type="button" variant="link" onClick={() => setSelectedDraft(view.drafts.at(-1)!.id)}>查看最新修订</Button>
+            : !readOnly && <Button type="button" variant="link" onClick={() => setSelectedDraft('')}>新建空白文稿</Button>}
+        </p>}
+        {view && place === 'drafts' && !missingDraft && <>
+          {hasSuccessor && <p role="status" className="analysis-note">此修订已有新版。当前仍在查看所选稿，请先比较新版再修改。</p>}
           <DraftEditor key={draftKey} taskId={task.id} draft={draft} drafts={view.drafts} busy={busy} runs={view.runs} datasets={view.datasets}
             analysisScope={analysisScope}
             onAppliedDraft={(next) => void perform(async (taskId) => { await refresh(taskId); if (next.id) setSelectedDraft(next.id); })}
             onLocatorPreview={onLocatorPreview}
             versionPicker={view.drafts.length > 0 ? <SearchableSelect label="文稿版本" compact value={draft?.id ?? ''}
-              triggerText={draft ? `修订 ${view.drafts.findIndex((row) => row.id === draft.id) + 1}${draft.id === view.drafts.at(-1)?.id ? ' · 最新' : ''}` : '选择文稿'}
+              triggerText={draft ? `修订 ${draftNumber(draft, view.drafts)}${draft.id === view.drafts.at(-1)?.id ? ' · 最新' : ''}` : '选择文稿'}
               options={[...view.drafts].reverse().map((row) => ({
-                value: row.id ?? '', label: `修订 ${view.drafts.findIndex((item) => item.id === row.id) + 1} · ${row.title}`,
+                value: row.id ?? '', label: `修订 ${draftNumber(row, view.drafts)} · ${row.title}`,
                 meta: `${STATUS[row.publication_status] ?? row.publication_status} · ${when(row.created_at)}${row.id ? '' : ' · 未保存'}`,
               }))} onChange={setSelectedDraft} placeholder="搜索标题或状态" /> : undefined}
             onChat={(spec) => void perform(async (taskId) => {
-              const id = spec ? (await saveDraft(taskId, spec)).id : draft?.id;
-              await handoff(undefined, id, spec ? { targetTaskId: taskId } : undefined);
+              if (spec) await saveDraft(taskId, spec, true);
+              else await handoff(undefined, draft?.id, page ? { targetTaskId: taskId, context: reportIntent(draft) } : undefined);
             })}
-            onDiscussRequirements={(request) => void handoff(`请围绕以下分析要求继续讨论；未保存的调整仍是讨论草案，请结合当前资料判断可执行性。\n${JSON.stringify(request, null, 2)}`, draft?.id)}
+            onAskSource={page && draft && !readOnly ? (prompt, source) => perform(taskId => handoff(prompt, draft.id,
+              { targetTaskId: taskId, context: reportIntent(draft, source) })) : undefined}
+            onDiscussRequirements={(request) => void perform(taskId => handoff(`请围绕以下分析要求继续讨论；未保存的调整仍是讨论草案，请结合当前资料判断可执行性。\n${JSON.stringify(request, null, 2)}`, draft?.id,
+              { targetTaskId: taskId, context: reportIntent(draft) }))}
             edit={draftEdits.current.get(draftKey) ?? readCopy<DraftEdit>(draftKey)} onEdit={rememberDraft}
             onSave={(spec) => void perform(async (taskId) => {
               await saveDraft(taskId, spec);

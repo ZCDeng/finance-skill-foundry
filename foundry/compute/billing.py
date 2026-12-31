@@ -116,7 +116,9 @@ def attach_shards(db, var, kind, shards):
         raise FoundryError("无效的收费明细分片")
     store = BlobStore(var)
     paths = [str(store.read_only(part["sha256"])) for part in shards]
-    db.execute(f"CREATE SCHEMA {kind}")
+    # Match the legacy ATTACH namespace. A schema in the default database
+    # would disappear from two-part names after a drill switches to toolkit.
+    db.execute(f"ATTACH ':memory:' AS {kind}")
     # CREATE VIEW does not accept bound parameters. Names are broker-owned, paths quoted as literals.
     files = ",".join("'" + path.replace("'", "''") + "'" for path in paths)
     db.execute(f"CREATE VIEW {kind}.raw AS SELECT * FROM read_parquet([{files}], hive_partitioning=false)")

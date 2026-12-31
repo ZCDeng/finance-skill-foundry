@@ -8,9 +8,34 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from foundry.errors import FoundryError
+from foundry.errors import FoundryError, WindowBusy
 from foundry.task import TASK_ID_RE, Task, TaskStore, resolve_task
 from foundry.window import Window, WindowStore
+
+
+def web_period(task: Task):
+    """Resolve the task's own live reference, including samples and attached topics."""
+    from foundry.finance_basis import BasisRequired, current_window
+
+    try:
+        window = current_window(task)
+    except BasisRequired:
+        raise WindowBusy("期间已有新版，请先更新任务引用") from None
+    if window and window["task_id"] != task.id and task.meta()["kind"] != "topic":
+        raise FoundryError("期间与任务不匹配")
+    return window
+
+
+def web_snapshots(task: Task, window: dict | None):
+    """Use the same published set and sequence boundaries as the Web period view."""
+    from foundry.analysis import AnalysisStore
+    from foundry.finance_service import FinanceStore
+    from foundry.period_view import PeriodView
+
+    if window is None:
+        return None, AnalysisStore(task).published_datasets()
+    view = PeriodView(FinanceStore(task), window)
+    return view, [d for d in view.datasets if d["id"] in view.allowed]
 
 
 @dataclass(frozen=True)
@@ -60,6 +85,11 @@ def resolve_context(
         assert task is not None
         if row is None:
             row = next(item for item in task.sessions() if item["session_id"] == session_id)
+        if "web_period_result_id" in row and (
+            task.lifecycle_status() != "active"
+            or row["web_period_result_id"] != (web_period(task) or {}).get("id")
+        ):
+            raise WindowBusy("对话所属期间已变化，请重新打开对话")
         window_id = window_id or row.get("window_id")
     store = WindowStore(root)
     window = store.get(window_id) if window_id else None

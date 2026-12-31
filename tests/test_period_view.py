@@ -295,3 +295,32 @@ def test_collection_controls_and_run_labels_follow_their_version(workspace, tmp_
         json={"params":{"aging_scheme":"calendar"},"period_result_id":w["id"],
               "expected_version":new_billing["caliber"]["confirmed"]["version"]})
     assert stale.status_code == 409
+
+
+def test_version_comparison_only_projects_explicit_same_month_approved_values(workspace):
+    users, _ = workspace
+    old, _, _ = statement(workspace, 100)
+    analyst, manager = users["analyst"], users["manager"]
+
+    def approve(window):
+        prefix = f"/api/period-results/{window['id']}/basis"
+        prop = ok(analyst.post(prefix + "/propose", json={"auto": True}))
+        ok(manager.post(prefix + "/confirm", json={"id": prop["id"]}))
+
+    approve(old)
+    new, _, _ = statement(workspace, 120)
+    path = f"/api/period-results/{new['id']}/basis/compare/"
+    assert analyst.get(path + old["id"]).status_code == 422
+    approve(new)
+    for role in ("viewer", "admin", "limited"):
+        assert users[role].get(path + old["id"]).status_code == 403
+    assert manager.get(path + new["id"]).status_code == 422
+    diff = ok(analyst.get(path + old["id"]))
+    assert 'snapshot_ids' not in str(diff) and 'run_id' not in str(diff)
+    assert any(float(row["delta"]) == 20 for row in diff["evidence"]["items"] if row["delta"])
+    receipt = ok(analyst.post(f"/api/tasks/{new['task_id']}/assistant-context", json={
+        "scene": "variance", "periodResultId": new["id"],
+        "refs": [{"kind": "basis_comparison", "beforePeriodId": old["id"]}],
+    }))
+    assert receipt["labels"] == [diff["label"]]
+    assert receipt["fingerprint"] and "只读" in "".join(receipt["warnings"])

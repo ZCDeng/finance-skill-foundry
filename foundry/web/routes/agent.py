@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import contextmanager, closing, nullcontext
+from dataclasses import replace
 import hashlib
 import sqlite3
 import time
@@ -18,26 +19,34 @@ from foundry.agent_server import model_usage, providers, server
 from foundry.agent_server.endpoint_preflight import preflight
 from foundry.analysis import AnalysisStore
 from foundry.analysis_visibility import thread, publish
+from foundry.context import web_period, web_snapshots
 from foundry.db import repository
-from foundry.errors import FoundryError
+from foundry.errors import FoundryError, WindowBusy
 from foundry.identity import current
 from foundry.task import TaskStore, now_iso
 from foundry.fsutil import write_json_atomic
 from foundry.locking import exclusive
 from foundry.tool_contracts import finance_shortcuts
 from foundry.web.deps import Principal, principal
+from foundry.web import turn_context
 from . import analysis, files, tasks
 from .bridge import Call
 
 router = APIRouter()
 
 
-def threads(user):
+def _public_thread(row):
+    return {k: v for k, v in row.items() if k != "_opening"}
+
+
+def threads(user, *, internal=False):
     db = repository(user.var)
     if db:
-        return db.items("", "threads")
-    path = user.var / "threads.json"
-    return json.loads(path.read_text()) if path.exists() else {}
+        records = db.items("", "threads")
+    else:
+        path = user.var / "threads.json"
+        records = json.loads(path.read_text()) if path.exists() else {}
+    return records if internal else {k: _public_thread(v) for k, v in records.items()}
 
 
 def visible(user, row):
@@ -46,14 +55,15 @@ def visible(user, row):
     return row["owner"] == user.id or row["shared"]
 
 
-def _turn_allowed(root, item):
+def _turn_allowed(user):
     # A queued turn can outlive its HTTP session. Check the shared membership
     # overrides before the model call and again on every active turn heartbeat.
-    path = root / "members.json"
+    path = user.var / "members.json"
     try:
         overrides = json.loads(path.read_text())
-        account = overrides.get(item["author"])
-        return account is None or (not account.get("disabled") and account["role"] == item["role"] and not account.get("organizations"))
+        account = overrides.get(user.id)
+        return account is None or (not account.get("disabled") and account["role"] == user.role
+                                   and not account.get("organizations"))
     except FileNotFoundError:
         return True
     except (OSError, ValueError, AttributeError, TypeError, KeyError):
@@ -61,6 +71,8 @@ def _turn_allowed(root, item):
 
 
 def accessible_task(user, task_id):
+    if user.organizations or not _turn_allowed(user):
+        raise HTTPException(403, "成员权限已改变，请重新登录")
     if user.role != "viewer":
         return tasks.active(user, task_id, write=True)
     task = TaskStore(user.var).get(task_id)
@@ -73,37 +85,81 @@ def authorize(user, sid):
     row = threads(user).get(sid)
     if not row or not visible(user, row):
         raise HTTPException(404, "对话不存在")
-    accessible_task(user, row["taskId"])
+    task = accessible_task(user, row["taskId"])
+    if row.get("periodResultId") != turn_context.period(task):
+        raise WindowBusy("对话所属期间已变化，请重新打开对话")
     return row
 
 
-def open_thread(user, task_id, *, seat="analysis", shared=False, title="", resume=False, window=None):
+def _request_id(value):
+    if value is None:
+        return uuid4().hex
+    if not isinstance(value, str) or not value.strip() or len(value) > 128:
+        raise HTTPException(422, "请求编号无效")
+    return value
+
+
+def open_thread(user, task_id, *, seat="analysis", shared=False, title="", resume=False, window=None,
+                context=None, opening=None):
     task = accessible_task(user, task_id)
+    params = turn_context.intent(context)
+    wid = turn_context.period(task, params.get("periodResultId"))
     viewer = user.role == "viewer"
-    if viewer and (seat != "analysis" or shared or window):
+    if viewer and (seat != "analysis" or shared or window or params.keys() - {"periodResultId"}):
         raise HTTPException(403, "只读账户仅可查询已认可卡片及已发布报告")
-    if window and window not in {r["window_id"] for r in task.windows()}:
+    if seat != "analysis" and params.keys() - {"periodResultId"}:
+        raise HTTPException(422, "仅分析对话支持选中引用")
+    if window and wid:
+        raise HTTPException(409, "月度分析不能混用其他窗口")
+    if window and (not isinstance(window, str) or window not in {r["window_id"] for r in task.windows()}):
         raise HTTPException(404, "该期间不属于此任务")
+    if not viewer and params.keys() - {"periodResultId", "expectedContextRevision"}:
+        turn_context.resolve(user, task, params)
     db = task.store.db
     with db.lock("threads") if db else exclusive(user.var / ".threads.lock"):
-        records = threads(user)
+        records = threads(user, internal=True)
+        # A retried harnessOpen must reach the original inbox's durable request
+        # claim, not allocate another session and start a second model turn.
+        if opening:
+            request_hash = hashlib.sha256(opening.encode()).hexdigest()
+            for item in records.values():
+                if (item["taskId"] == task.id and item["owner"] == user.id
+                        and item.get("_opening") == request_hash):
+                    if item.get("periodResultId") != wid or item["preset"] != server.SEATS.get(seat):
+                        raise WindowBusy("请求编号已用于其他对话")
+                    return _public_thread(item)
         if resume:
             for item in sorted(records.values(), key=lambda r: r.get("created_at", ""), reverse=True):
                 if (item["taskId"] == task.id and item["owner"] == user.id
-                        and item["preset"] == ("viewer" if viewer else "analysis") and not item["shared"]):
-                    return item
+                        and item["preset"] == ("viewer" if viewer else "analysis") and not item["shared"]
+                        and item.get("periodResultId") == wid):
+                    if not viewer:
+                        ctx, *_ = server.load_session(user.var, item["sessionId"])
+                        if params.get("expectedContextRevision", ctx.context_revision) != ctx.context_revision:
+                            raise WindowBusy("对话范围已变化，请刷新")
+                    return _public_thread(item)
+        if params.get("expectedContextRevision", 1) != 1:
+            raise WindowBusy("对话范围已变化，请刷新")
         # Viewer threads deliberately have no registered analysis/tool seat.
-        result = ({"sessionId": uuid4().hex, "seat": "viewer"} if viewer else
-                  server.register(user.var, {"role": seat, "taskId": task.id, "windowId": window}))
+        if viewer:
+            result = {"sessionId": uuid4().hex, "seat": "viewer"}
+        else:
+            _, datasets = web_snapshots(task, web_period(task))
+            result = server.register(user.var, {"role": seat, "taskId": task.id, "windowId": window,
+                                                "_web_snapshot_ids": [d["id"] for d in datasets]})
+        if turn_context.period(task) != wid:
+            raise WindowBusy("期间版本已变化，请刷新")
         sid = result["sessionId"]
         item = {"taskId": task.id, "sessionId": sid, "owner": user.id, "preset": result["seat"],
+                **({"_opening": request_hash} if opening else {}),
+                **({"periodResultId": wid} if wid else {}),
                 "shared": shared, "title": title or ("团队对话" if shared else "我的对话"), "created_at": now_iso()}
         if db:
             db.put("", "threads", sid, item, immutable=True)
         else:
             records[sid] = item
             write_json_atomic(user.var / "threads.json", records)
-        return item
+        return _public_thread(item)
 
 
 class Stream:
@@ -223,7 +279,7 @@ class Inbox:
             else:
                 write_json_atomic(self.path, state)
 
-    def enqueue(self, user, payload):
+    def enqueue(self, user, payload, *, binding=None):
         key = json.dumps([user.id, payload["requestId"]])
         digest = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
         with self.change() as state:
@@ -237,8 +293,10 @@ class Inbox:
             if len(state["queue"]) >= 32:
                 raise HTTPException(429, "排队消息过多")
             state["seen"][key] = digest
+            # Keep only selectors and the signature, never model projections or raw sources.
+            queued = {**payload, "context": binding} if binding else payload
             state["queue"].append({"author": user.id, "role": user.role, "workspace": user.workspace_id,
-                                   "actor": user.actor, "data": payload, "key": uuid4().hex})
+                                   "actor": user.actor, "data": queued, "key": uuid4().hex})
             return {"submitted": True, "queued": busy, "requestId": payload["requestId"]}
 
     def claim(self):
@@ -272,10 +330,16 @@ class Inbox:
             return commands
 
 
-def refresh_session(root, sid):
+def refresh_session(root, sid, *, row=None):
     ctx, seat, path, saved = server.load_session(root, sid)
     if seat == "analysis" and not saved["pending"]:
-        ids = [item["id"] for item in AnalysisStore(ctx.task).published_datasets()]
+        window = web_period(ctx.task)
+        if row and row.get("periodResultId") != (window or {}).get("id"):
+            raise WindowBusy("期间版本已变化，请刷新")
+        _, datasets = web_snapshots(ctx.task, window)
+        ids = [item["id"] for item in datasets]
+        if not set(ctx.snapshot_ids) <= set(ids):
+            raise WindowBusy("请重新打开当前版本的对话")
         if set(ids) != set(ctx.snapshot_ids):
             ctx.task.update_session_context(sid, snapshot_ids=ids)
             return server.load_session(root, sid)
@@ -291,11 +355,18 @@ def viewer_text(task, question):
 
     service = FinanceStore(task)
     lines = []
-    for publication in publications(task):
+    window = web_period(task)
+    if window:
+        from foundry.period_view import PeriodView
+        selected = PeriodView(service, window)
+        reports, board = selected.reports(), selected.dashboard(public=True)
+    else:
+        reports, board = publications(task), service._dashboard()
+    for publication in reports:
         draft = service.analysis.get_draft(publication["draft_id"])
         if "报告" in question or "文稿" in question or draft["title"] in question:
             lines.append(draft["title"] + "\n" + draft["body"])
-    board = public_board(service, service._dashboard()) or {}
+    board = public_board(service, board) or {}
     cards = [card for card in board.get("cards", []) if card["kind"] == "figure"
              and ("看板" in question or "卡片" in question or card["title"] in question)]
     runs = {run["id"]: run for run in published_state(service, cards, [])["runs"]}
@@ -363,25 +434,38 @@ class Chat(server.Conversations):
 
     async def start(self, user, sid, body):
         row = await asyncio.to_thread(authorize, user, sid)
-        request_id = uuid4().hex if body.get("requestId") is None else body["requestId"]
-        if not isinstance(request_id, str) or not request_id.strip() or len(request_id) > 128:
-            raise HTTPException(422, "请求编号无效")
+        request_id = _request_id(body.get("requestId"))
         profile, model = body.get("model_profile_id") or body.get("provider"), body.get("model")
         if any(value is not None and not isinstance(value, str) for value in (profile, model)):
             raise HTTPException(422, "只能选择服务端已登记的模型")
         data = {"requestId": request_id, "text": body.get("text"), "answers": body.get("answers"),
                 "model_profile_id": profile, "model": model}
+        params = turn_context.intent(body.get("context"))
+        if row["preset"] not in ("analysis", "viewer") and params.keys() - {"periodResultId"}:
+            raise HTTPException(422, "仅分析对话支持选中引用")
+        if params:
+            if row["preset"] == "viewer" and params.keys() - {"periodResultId"}:
+                raise HTTPException(403, "只读用户不能引用分析资料")
+            if params.get("periodResultId", row.get("periodResultId")) != row.get("periodResultId"):
+                raise WindowBusy("对话与所选期间不匹配")
+            data["context"] = params
         if "purpose" in body:
             if body["purpose"] not in ("default", "analysis", "draft"):
                 raise HTTPException(422, "模型使用场景无效")
             data["purpose"] = body["purpose"]
         inbox = Inbox(self.root, row)
+        binding = bound = None
         async with self.opening:
             state = await asyncio.to_thread(inbox.read)
             if json.dumps([user.id, request_id]) not in state["seen"]:
                 pending = []
                 if row["preset"] != "viewer":
-                    _, _, _, saved = await asyncio.to_thread(server.load_session, self.root, sid)
+                    if params.get("refs") and not params.get("fingerprint"):
+                        raise WindowBusy("请先预览并确认选中的引用")
+                    if state["current"] or state["queue"] or "expectedContextRevision" in params:
+                        ctx, _, _, saved = await asyncio.to_thread(server.load_session, self.root, sid)
+                    else:
+                        ctx, _, _, saved = await asyncio.to_thread(refresh_session, self.root, sid, row=row)
                     pending = saved["pending"]
                 if pending:
                     if not isinstance(data["answers"], list) or len(data["answers"]) != len(pending):
@@ -389,22 +473,25 @@ class Chat(server.Conversations):
                 elif not isinstance(data["text"], str) or not data["text"].strip() or data["answers"] is not None:
                     raise HTTPException(422, "请输入消息")
                 if row["preset"] != "viewer":
+                    bound = await asyncio.to_thread(turn_context.resolve, user, ctx.task, params, row=row, ctx=ctx)
+                    binding = {**bound["_intent"], "expectedContextRevision": ctx.context_revision}
                     await asyncio.to_thread(model_usage.check_quota, user.var)
                     await asyncio.to_thread(_models_for_turn, user.var, row, data)
-            ack = await asyncio.to_thread(inbox.enqueue, user, data)
+            ack = await asyncio.to_thread(inbox.enqueue, user, data, binding=binding)
             self.wake(row)
+            if bound:
+                ack["context"] = turn_context.receipt(bound)
             return ack
 
     async def _turn(self, row, item, channel, steering):
-        if not await asyncio.to_thread(_turn_allowed, self.root, item):
-            raise HTTPException(403, "成员权限已改变，请重新登录")
         user = Principal(self.root, item["author"], item["role"], item["workspace"], item["actor"])
         identity_token = current.set(user)
         scope = thread.set(row)
-        data = item["data"]
+        data = dict(item["data"])
         sid = row["sessionId"]
         try:
-            await asyncio.to_thread(authorize, user, sid)
+            if await asyncio.to_thread(authorize, user, sid) != row:
+                raise WindowBusy("对话已变化，请重新选择")
             if row["preset"] == "viewer":
                 task = await asyncio.to_thread(accessible_task, user, row["taskId"])
                 text = await asyncio.to_thread(viewer_text, task, data["text"])
@@ -413,7 +500,14 @@ class Chat(server.Conversations):
                               {"type": "text", "text": text}, {"type": "end", "pending": 0}]:
                     await channel.write(server.encode_event(event))
                 return
-            ctx, seat, path, saved = await asyncio.to_thread(refresh_session, self.root, sid)
+            params = turn_context.intent(data.pop("context", None))
+            if not params.get("fingerprint") or "expectedContextRevision" not in params:
+                raise WindowBusy("排队消息缺少有效的资料版本，请重新发送")
+            ctx, seat, path, saved = await asyncio.to_thread(server.load_session, self.root, sid)
+            data["finance_context"] = await asyncio.to_thread(
+                turn_context.resolve, user, ctx.task, params, row=row, ctx=ctx)
+            ctx = replace(ctx, snapshot_ids=tuple(data["finance_context"]["snapshotIds"]))
+            await asyncio.to_thread(model_usage.check_quota, user.var)
             if saved["events"] and not await asyncio.to_thread(lambda: channel.sequence):
                 # Preserve history from sessions created before the durable event journal.
                 for event in saved["events"]:
@@ -451,7 +545,13 @@ class Chat(server.Conversations):
                     if done:
                         break
                     commands = await asyncio.to_thread(inbox.heartbeat, item["key"])
-                    if commands is None or not await asyncio.to_thread(_turn_allowed, self.root, item):
+                    if commands is None:
+                        run.cancel()
+                        break
+                    try:
+                        await asyncio.to_thread(authorize, Principal(self.root, item["author"], item["role"],
+                                                                    item["workspace"], item["actor"]), sid)
+                    except (HTTPException, FoundryError):
                         run.cancel()
                         break
                     for command in commands:
@@ -465,8 +565,15 @@ class Chat(server.Conversations):
                 if asyncio.current_task().cancelling():
                     raise
                 await channel.write(server.encode_event({"type": "stopped"}))
-            except Exception:
-                await channel.write(server.encode_event({"type": "error", "message": "对话未完成，请核对当前问题或模型配置"}))
+            except Exception as exc:
+                message = "对话未完成，请核对当前问题或模型配置"
+                if isinstance(exc, WindowBusy):
+                    message = "资料或期间已变化，请重新选择后发送"
+                elif isinstance(exc, model_usage.QuotaError):
+                    message = "当前额度不足，排队消息未执行"
+                elif isinstance(exc, HTTPException) and exc.status_code in (403, 404):
+                    message = "对话或成员权限已变化，排队消息未执行"
+                await channel.write(server.encode_event({"type": "error", "message": message}))
                 await channel.write(server.encode_event({"type": "end", "pending": 0}))
             finally:
                 if not run.done():
@@ -500,33 +607,75 @@ async def events(request: Request, sessionId: str, user: Principal = Depends(pri
         async for frame in channel.listen(sessionId, cursor):
             if cookie not in request.app.state.sessions:
                 break
+            try:
+                await asyncio.to_thread(authorize, user, sessionId)
+            except (HTTPException, FoundryError):
+                break
             yield frame
     return StreamingResponse(authorized_events(), media_type="text/event-stream",
                              headers={"X-Accel-Buffering": "no"})
 
 
+@router.post("/tasks/{task_id}/assistant-context")
+def preview(task_id: str, body: dict, user: Principal = Depends(principal)):
+    user.require("manager", "analyst")
+    task = accessible_task(user, task_id)
+    return turn_context.receipt(turn_context.resolve(user, task, turn_context.intent(body)))
+
+
 @router.get("/tasks/{task_id}/threads")
-def listing(task_id: str, user: Principal = Depends(principal)):
-    accessible_task(user, task_id)
-    return [row for row in threads(user).values() if row["taskId"] == task_id and visible(user, row)]
+def listing(task_id: str, user: Principal = Depends(principal), periodResultId: str | None = None):
+    task = accessible_task(user, task_id)
+    wid = turn_context.period(task, periodResultId)
+    return [row for row in threads(user).values()
+            if row["taskId"] == task_id and visible(user, row) and row.get("periodResultId") == wid]
 
 
 @router.post("/tasks/{task_id}/threads")
 def create(task_id: str, body: dict, user: Principal = Depends(principal)):
-    return open_thread(user, task_id, shared=body.get("shared") is True, title=str(body.get("title", ""))[:100])
+    context = {"periodResultId": body["periodResultId"]} if "periodResultId" in body else {}
+    return open_thread(user, task_id, shared=body.get("shared") is True,
+                       title=str(body.get("title", ""))[:100], context=context)
 
 
 def attachments(user, task_id, handles, sid=None):
-    task = tasks.active(user, task_id, write=True)
+    task = accessible_task(user, task_id)
+    user.require("manager", "analyst")
     if not isinstance(handles, list) or not 1 <= len(handles) <= 32:
         raise HTTPException(422, "一次最多加入 32 个附件")
-    if sid and authorize(user, sid)["taskId"] != task_id:
-        raise HTTPException(404, "附件任务不匹配")
+    wid = turn_context.period(task)
+    # The importer may rebind this task between registration and archiving.
+    with exclusive(user.var / "period_results" / "import.lock"):
+        if sid is not None and (not isinstance(sid, str) or authorize(user, sid)["taskId"] != task_id):
+            raise HTTPException(404, "附件任务不匹配")
+        if turn_context.period(task) != wid:
+            raise WindowBusy("期间已变化，请重新添加附件")
+        ids = _archive(user, task, handles)
+    for item in threads(user).values():
+        if (item["taskId"] == task_id and item.get("periodResultId") == wid
+                and item["preset"] == "analysis" and visible(user, item)
+                and (not sid or item["sessionId"] == sid)):
+            inbox = Inbox(user.var, item)
+            with inbox.change() as state:
+                if not state["current"] and not state["queue"]:
+                    refresh_session(user.var, item["sessionId"], row=item)
+    return ids
+
+
+def _archive(user, task, handles):
     ids = []
     for handle in handles:
         source = files.resolve_file(user, handle)
         if source.suffix.lower() in {".xlsx", ".csv"}:
-            ids.append(analysis.add(user, task.id, [handle])[0]["id"])
+            receipt = analysis.add(user, task.id, [handle])[0]
+            if receipt.get("duplicate_of"):
+                # The ordinary upload service deduplicates across the task.
+                # An identical attachment from a prior version needs a new binding.
+                _, visible = web_snapshots(task, web_period(task))
+                allowed = {d["id"] for d in visible}
+                if receipt["id"] not in allowed:
+                    receipt = AnalysisStore(task).add_dataset(source, name=source.name, allowed=allowed)
+            ids.append(receipt["id"])
         elif source.suffix.lower() in {".docx", ".pdf"}:
             from foundry.render.host import import_source
             from foundry.report_documents import report_document_markdown
@@ -536,17 +685,11 @@ def attachments(user, task_id, handles, sid=None):
             with TemporaryDirectory(dir=user.var) as folder:
                 md = Path(folder) / "reference.md"
                 md.write_text(report_document_markdown(imported["document"]), encoding="utf-8")
-                store.add_dataset(md, name=source.name, metadata={"report_source_id": item["id"], "needs_review": True})
+                store.add_dataset(md, name=source.name, allow_duplicate=True,
+                                  metadata={"report_source_id": item["id"], "needs_review": True})
             ids.append(item["id"])
         else:
             raise HTTPException(422, "不支持的附件格式")
-    for item in threads(user).values():
-        if (item["taskId"] == task_id and item["preset"] == "analysis" and visible(user, item)
-                and (not sid or item["sessionId"] == sid)):
-            inbox = Inbox(user.var, item)
-            with inbox.change() as state:
-                if not state["current"]:
-                    refresh_session(user.var, item["sessionId"])
     return ids
 
 
@@ -588,15 +731,21 @@ async def handle(method: str, body: Call, request: Request, user: Principal = De
     if not args or not isinstance(args[0], str):
         raise HTTPException(422, "缺少任务或对话")
     service = chat(request, user)
-    if method == "agentResume":
-        return await asyncio.to_thread(open_thread, user, args[0], resume=True)
+    if method == "agentResume" and len(args) in (1, 2):
+        return await asyncio.to_thread(open_thread, user, args[0], resume=True,
+                                       context=args[1] if len(args) == 2 else None)
     if method == "agentAttach" and len(args) in (2, 3):
         return await asyncio.to_thread(attachments, user, *args)
-    if method == "harnessOpen" and len(args) >= 2:
+    if method == "harnessOpen" and len(args) in (2, 3) and isinstance(args[1], str):
         seed = args[2] if len(args) > 2 and isinstance(args[2], dict) else {}
-        item = await asyncio.to_thread(open_thread, user, args[1], seat=args[0], window=seed.get("windowId"))
-        if seed.get("submit") and seed.get("verbatim"):
-            payload = {"text": seed["verbatim"], "requestId": seed.get("requestId")}
+        opening = _request_id(seed.get("requestId")) if seed.get("submit") is True and seed.get("verbatim") else None
+        params = turn_context.intent(seed.get("context"))
+        if opening and params.get("refs") and not params.get("fingerprint"):
+            raise WindowBusy("请先预览并确认选中的引用")
+        item = await asyncio.to_thread(open_thread, user, args[1], seat=args[0], window=seed.get("windowId"),
+                                       context=params, opening=opening)
+        if opening:
+            payload = {"text": seed["verbatim"], "requestId": opening, "context": params}
             if "purpose" in seed:
                 payload["purpose"] = seed["purpose"]
             result = await service.start(user, item["sessionId"], payload)
@@ -613,7 +762,7 @@ async def handle(method: str, body: Call, request: Request, user: Principal = De
         if viewer:
             saved = {"pending": [], "events": []}
         else:
-            _, _, path, saved = await asyncio.to_thread(server.load_session, user.var, sid)
+            ctx, _, path, saved = await asyncio.to_thread(server.load_session, user.var, sid)
         recorded = await asyncio.to_thread(channel.read)
         history = [event for _, event in recorded if event["type"] not in {"start", "end"}]
         if not history and not viewer:
@@ -621,6 +770,7 @@ async def handle(method: str, body: Call, request: Request, user: Principal = De
             if (children := path.with_suffix(".children")).is_file():
                 history.extend(json.loads(line) for line in children.read_text().splitlines() if line)
         return {**row, "seat": row["preset"], "shortcuts": [] if viewer else finance_shortcuts(), "events": history,
+                **({} if viewer else {"contextRevision": ctx.context_revision}),
                 "memberId": user.id, "canManage": user.role == "manager",
                 "turnAuthor": (state.get("current") or {}).get("author"),
                 "running": bool(state["current"] or state["queue"]), "pending": len(saved["pending"]),

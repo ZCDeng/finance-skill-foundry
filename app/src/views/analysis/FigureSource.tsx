@@ -6,6 +6,7 @@ import { Button } from '../../components/ui/button.js';
 import { Popover, PopoverContent, PopoverTrigger } from '../../components/ui/popover.js';
 import { DisclosureSummary } from '../../components/Disclosure.js';
 import { askWith } from '../guide/ask.js';
+import { canAskBusiness, RunAsk, useBusinessWorkspace } from '../../web/BusinessAsk.js';
 import { askAboutFigure, sourceText, type FigureSourceInfo, type WorkbookReference } from './figureSourceInfo.js';
 import { PinButton } from './PinButton.js';
 import { useMarkTried, useTechnical } from '../../components/Preferences.js';
@@ -33,6 +34,7 @@ export function FigureSource({ text, info, hang = false, exact = false, pin, det
   const [copied, setCopied] = useState(false);
   const technical = useTechnical();
   const tried = useMarkTried();
+  const w = useBusinessWorkspace();
   if (!info || text.trim() === '' || text === '—') return <Figure text={text} hang={hang} exact={exact} />;
   const copy = () => {
     void navigator.clipboard?.writeText(sourceText(info)).then(() => setCopied(true), () => setCopied(false));
@@ -56,6 +58,13 @@ export function FigureSource({ text, info, hang = false, exact = false, pin, det
     });
   }
   const hasDeepLineage = info.files.length > 1 || info.sources.length > 2 || Boolean(info.method) || (info.references?.length ?? 0) > 1;
+  const run = w?.state?.runs.find(item=>item.id===info.runId);
+  const closeSource = () => { setDrawerOpen(false); setVisible(false); };
+  const ask = !w ? <Button type="button" variant="outline" size="sm" onClick={() => { closeSource(); askWith(askAboutFigure(info)); }}><RiMessage3Line size={14} aria-hidden />问助手解释</Button>
+    : run && !info.stale && canAskBusiness(w,run) && !info.comparison
+      ? <RunAsk run={run} row={info.row} column={info.column} variant="outline" size="sm" onOpen={closeSource}>
+          <RiMessage3Line size={14} aria-hidden />{info.row===undefined ? '核对本次运行' : info.column ? '问助手解释' : '核对这一行'}
+        </RunAsk> : null;
   return <>
   <Popover open={visible} onOpenChange={changeVisibility}>
     <PopoverTrigger asChild>
@@ -97,11 +106,11 @@ export function FigureSource({ text, info, hang = false, exact = false, pin, det
       </details>}
       <div className="fnd-source-card__actions">
         <Button type="button" variant="outline" size="sm" onClick={copy}><RiFileCopyLine size={14} aria-hidden />{copied ? '已复制' : '复制来源'}</Button>
-        <Button type="button" variant="outline" size="sm" onClick={() => askWith(askAboutFigure(info))}><RiMessage3Line size={14} aria-hidden />问助手解释</Button>
+        {ask}
         {hasDeepLineage ? <Button type="button" variant="ghost" size="sm" onClick={() => { setVisible(false); setDrawerOpen(true); }}><RiSideBarLine size={14} aria-hidden />完整追溯</Button> : null}
         <PinButton draft={pin} />
       </div>
-      <p className="fnd-source-card__note">问助手只填进对话框，改好再发送。</p>
+      {ask && <p className="fnd-source-card__note">问助手只填进对话框，改好再发送。</p>}
     </PopoverContent>
   </Popover>
   <Drawer isOpen={drawerOpen} onOpenChange={setDrawerOpen} placement="end" size="md" aria-label={`${info.metric}${info.part}完整追溯`}>
@@ -139,7 +148,7 @@ export function FigureSource({ text, info, hang = false, exact = false, pin, det
     </DrawerBody>
     <DrawerFooter>
       <Button type="button" variant="outline" size="sm" onClick={copy}><RiFileCopyLine size={14} aria-hidden />{copied ? '已复制' : '复制来源'}</Button>
-      <Button type="button" variant="outline" size="sm" onClick={() => { setDrawerOpen(false); askWith(askAboutFigure(info)); }}><RiMessage3Line size={14} aria-hidden />问助手解释</Button>
+      {ask}
       <PinButton draft={pin} />
     </DrawerFooter>
   </Drawer>

@@ -2,6 +2,7 @@
 from datetime import date, timedelta
 from decimal import Decimal as D
 import json
+from uuid import uuid4
 
 from fastapi.testclient import TestClient
 import pytest
@@ -36,7 +37,8 @@ def approve(service, window):
 
 @pytest.fixture
 def company(tmp_path):
-    accounts = {role: {"workspace": "east", "id": role, "role": role}
+    workspace_id = uuid4().hex
+    accounts = {role: {"workspace": workspace_id, "id": role, "role": role}
                 for role in ("viewer", "analyst", "manager", "admin")}
     app = create_app(tmp_path, accounts=accounts)
     clients = {}
@@ -44,7 +46,7 @@ def company(tmp_path):
         c = clients[role] = TestClient(app)
         login = c.get("/api/session", headers={"Authorization": "Bearer " + role})
         c.headers["X-CSRF-Token"] = login.json()["csrfToken"]
-    store = PeriodResultStore(tmp_path / "workspaces/east/var")
+    store = PeriodResultStore(tmp_path / "workspaces" / workspace_id / "var")
     source = tmp_path / "basis.csv"
     source.write_text("revenue,ar_gross,ar_over_1y,provision,cost,period_expense,gross_profit\n10000,1500,100,6,5000,500,5000\n")
     window = store.import_result([source], **META)
@@ -243,3 +245,20 @@ def test_six_stresses_use_same_saved_runs_and_never_post(company, tmp_path):
     assert zero["baseline"] == zero["result"]
     store.caliber_confirm(params={"aging_scheme": "calendar"})
     assert "版本" in post(manager, path, scenarios[0], 422)["detail"]
+
+
+def test_assistant_aging_evidence_is_bound_to_the_selected_version_and_source(company):
+    from foundry.aging_evidence import resolve
+
+    users, service, _, window, prefix, meta = company
+    ref = dict(kind="aging", agingId=meta["id"], group="owner", level="project", filters={"city": "东"})
+    evidence = resolve(service.task, {**ref, "row": 0}, period_result_id=window["id"])
+    assert evidence["evidence"]["scope"] == ["东", "甲"]
+    assert D(evidence["evidence"]["summary"]["balance"]) == 590
+    assert not any(key in json.dumps(evidence) for key in ("top", "property_id", "bill_id", "source_file"))
+    for changes in [{"filters": {"property_id": "P"}}, {"level": "bill"}, {"row": 8}, {"row": False}]:
+        with pytest.raises(FoundryError):
+            resolve(service.task, {**ref, **changes}, period_result_id=window["id"])
+    post(users["analyst"], prefix + "/aging/build")
+    with pytest.raises(FoundryError, match="更新"):
+        resolve(service.task, ref, period_result_id=window["id"])

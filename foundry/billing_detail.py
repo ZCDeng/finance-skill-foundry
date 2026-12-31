@@ -135,6 +135,32 @@ def propose_mapping(kind: str, columns: list[str]) -> dict[str, str]:
 # --- the store --------------------------------------------------------------------------------
 
 
+def detail_version(metas):
+    """Bind the selected, confirmed sources, including re-confirmations and new shards."""
+    from foundry.data_issues import _id
+
+    return _id({
+        kind: [meta["id"], meta.get("period_result_id"), meta["confirmation"], meta["database_sha256"],
+               [f["sha256"] for f in meta["files"]], meta.get("shards")]
+        for kind, meta in metas.items()
+    })
+
+
+def check_detail_period(task, metas):
+    from foundry.finance_basis import current_window
+
+    window = current_window(task) or {}
+    # Same ceiling as period_view.billing_inputs. An unbound legacy import
+    # belongs to the first version only, never to a later re-import.
+    if window.get("sample"):
+        return
+    allowed = {window.get("id")}
+    if not window.get("previous_id"):
+        allowed.add(None)
+    if any(meta.get("period_result_id") not in allowed for meta in metas.values()):
+        raise FoundryError("收费明细不属于本期版本，请重新选择或导入")
+
+
 class BillingDetailStore:
     """Detail tables and collection runs of one task, under ``analysis/details``."""
 
@@ -277,12 +303,20 @@ class BillingDetailStore:
 
     def get(self, detail_id: Any) -> dict:
         meta = json.loads((self._folder(detail_id) / "meta.json").read_text(encoding="utf-8"))
+        if self.session_id:
+            check_detail_period(self.task, {meta["kind"]: meta})
         # The standard fields with the name the guide uses, so a window can offer them without its own copy.
         fields = [{"field": field, "label": aliases[0], "required": any(field in options for options in REQUIRED[meta["kind"]])}
                   for field, aliases in FIELDS[meta["kind"]].items()]
         return {**meta, "fields": fields, "missing": self._missing(meta["kind"], self._mapping(meta))}
 
     def list(self) -> list[dict]:
+        if self.session_id:
+            from foundry.finance_basis import current_window
+            from foundry.period_view import billing_inputs
+
+            if window := current_window(self.task):
+                return billing_inputs(self.task, window)["details"]
         if not self.root.is_dir():
             return []
         rows = [self.get(folder.name) for folder in sorted(self.root.iterdir())
@@ -335,6 +369,8 @@ class BillingDetailStore:
         folder = self._folder(detail_id)
         with exclusive(self.task.lock_path, timeout=10):
             meta = json.loads((folder / "meta.json").read_text(encoding="utf-8"))
+            if self.session_id:
+                check_detail_period(self.task, {meta["kind"]: meta})
             meta["proposal"] = {"mapping": self._checked_mapping(meta, mapping), "by": self.actor, "at": now_iso(),
                                 **identity_stamp(self.session_id)}
             write_json_atomic(folder / "meta.json", meta)
@@ -455,6 +491,7 @@ class BillingDetailStore:
                    "status": "trial" if differs else "confirmed" if standing["confirmed"] else "default",
                    "differs": differs}
         metas = self.confirmed_details(spec)
+        check_detail_period(self.task, metas)
         for field in params["group_by"]:
             if GROUP_FIELDS[field] not in metas or field not in metas[GROUP_FIELDS[field]]["confirmation"]["mapping"]:
                 raise FoundryError(f"grouping by {field} needs that column confirmed in the {KIND_LABELS[GROUP_FIELDS[field]]}")
@@ -496,6 +533,7 @@ class BillingDetailStore:
             **identity_stamp(self.session_id),
             "params": params,
             "caliber": caliber,
+            "data_version": detail_version(metas),
             "inputs": {kind: {"id": meta["id"], "name": meta["name"], "database_sha256": meta["database_sha256"],
                               "mapping": meta["confirmation"]["mapping"],
                               "files": [{"name": entry["name"], "sha256": entry["sha256"]} for entry in meta["files"]]}
@@ -505,6 +543,10 @@ class BillingDetailStore:
         }
         runs = self.root / "runs"
         with exclusive(self.task.lock_path, timeout=10):
+            if (require_operations(self.task) != stamp
+                    or (self.caliber()["confirmed"] or {}).get("version") != caliber["version"]
+                    or detail_version(self.confirmed_details(spec)) != run["data_version"]):
+                raise FoundryError("计算期间基数、口径或收费明细已变化，请重新测算")
             runs.mkdir(parents=True, exist_ok=True)
             run["filed_ns"] = time.time_ns()
             write_json_atomic(runs / f"{run['id']}.json", run)
@@ -565,9 +607,17 @@ class BillingDetailStore:
         if not re.fullmatch(r"[0-9a-f]{32}", str(run_id)):
             raise FoundryError("run id must be 32 hex characters")
         path = self.root / "runs" / f"{run_id}.json"
-        if not path.is_file():
+        if path.parent.is_symlink() or path.is_symlink() or not path.is_file():
             raise FoundryError(f"no collection run {run_id}")
-        return json.loads(path.read_text(encoding="utf-8"))
+        run = json.loads(path.read_text(encoding="utf-8"))
+        if run.get("task_id") != self.task.id or run.get("id") != run_id:
+            raise FoundryError("所选收缴运行与当前任务不符")
+        if self.session_id:
+            from foundry.collection_evidence import check_collection_run
+            from foundry.finance_basis import current_window
+
+            check_collection_run(self, run, current_window(self.task))
+        return run
 
     def runs(self) -> list[dict]:
         """Every collection run of this task, oldest first, as the lines a list shows."""

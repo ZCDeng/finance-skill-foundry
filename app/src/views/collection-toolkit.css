@@ -1,0 +1,33 @@
+@layer layout {
+/* Keep figure and action widths when the assistant narrows the workspace. */
+.collection-toolkit .wa-table {
+  max-width: 100%;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+.collection-toolkit .wa-table table {
+  width: max-content;
+  min-width: 100%;
+  table-layout: auto;
+}
+
+.collection-toolkit .wa-table :is(th, td, [data-variant="link"]) {
+  white-space: nowrap;
+  overflow-wrap: normal;
+}
+
+.collection-toolkit .wa-table [data-variant="link"] {
+  width: max-content;
+  max-width: none;
+  font-size: inherit;
+}
+
+.collection-toolkit .wa-table + h2 {
+  margin-top: 20px;
+}
+
+.collection-toolkit .wa-actions + form {
+  margin-top: 10px;
+}
+}

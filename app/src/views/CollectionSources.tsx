@@ -3,6 +3,7 @@ import { Button as BoardButton } from '@/components/boardui/base/buttons/button.
 import { Button } from '@/components/ui/button.js';
 import { useEffect, useRef, useState } from 'react';
 import { DisclosureSummary } from '../components/Disclosure.js';
+import type { Ask } from '../web/api.js';
 
 export type SourceSelection = { index:number; part:string; title:string; run:string };
 type Page = {
@@ -22,8 +23,29 @@ const fields:Record<string,string[]> = {
   gap:['due','paid','bill_id','period','city','project','kind','property_id','fee_item','status','net'],
 };
 
-export function CollectionSources({source,path,tool,close}:{
-  source:SourceSelection;path:string;tool:string;close:()=>void;
+const prompts:Record<string,[string,string,string]> = {
+  advance:['collection','核对预收与到账','请按所选范围核对当月到账、预收形成与释放、以前账期回款、未匹配款和按账期已收。列出桥接公式和原行，说明哪些款项仍需银行对账。'],
+  quality:['governance','核对收费质量','请核对所选收费检查的范围、异常金额、来源和对收缴结果的影响。区分已核对的范围和仍缺证据的项目。'],
+  gap:['collection','解释收缴偏差','请按所选范围分开当期和清欠，核对对照口径与实际账单原行，拆分量差和率差。年度预算不摊月，缺项留空。经营原因需要哪些证据？'],
+  resources:['cash','复核催收投入','仅用经理保存的预算、成本与预计回收率，按账龄档和阶段复核本金、投入及增量净回收，检查是否重复分配。请明确标注情景假设。'],
+  migration:['aging','核对迁徙样本','请核对选中样本的账龄档、观察期数、期初与留存金额，指出历史覆盖缺口及影响。不要代填计提比例。'],
+  stress:['cash','核对资金缺口时点','按经理保存的压力情景和现金预测，核对最早出现资金缺口的周末、金额和相对基准的变化。列出回款冲击和付款假设，缺预测时说明还需哪些资料。'],
+};
+
+export function CollectionAsk({ask,tool,run,index,part,label,close}:{
+  ask?:Ask;tool:string;run:string;index?:number;part?:string;label?:string;close?:()=>void;
+}) {
+  if (!ask || !prompts[tool]) return null;
+  const [scene,action,question]=prompts[tool];
+  return <Button type="button" variant="link" className={index!==undefined?'whitespace-nowrap':undefined} title="带上所选来源，编辑问题后再发送" onClick={()=>{
+    close?.();
+    void ask(question,undefined,{context:{scene,refs:[{kind:'collection_toolkit',tool,runId:run,
+      ...(index!==undefined?{index}:{}),...(part?{part}:{})}]}});
+  }}>{label ?? action}</Button>;
+}
+
+export function CollectionSources({source,path,tool,close,ask}:{
+  source:SourceSelection;path:string;tool:string;close:()=>void;ask?:Ask;
 }) {
   const dialog=useRef<HTMLDialogElement>(null);
   const [page,go]=useState(1);
@@ -51,7 +73,10 @@ export function CollectionSources({source,path,tool,close}:{
     style={{width:'min(96vw, 1250px)',maxHeight:'90vh',margin:'auto',color:'inherit'}}>
     <div className="wa-split">
       <h2>{source.title}</h2>
-      <BoardButton variant="secondary" onClick={close}>关闭</BoardButton>
+      <div className="wa-actions">
+        {data && <CollectionAsk ask={ask} tool={tool} {...source} close={close} label="核对这一分项"/>}
+        <BoardButton variant="secondary" onClick={close}>关闭</BoardButton>
+      </div>
     </div>
     {tool==='gap' && <p>实际应收和已收仅在同一账单的第一条有效原始行显示。红冲行单列，预算不分摊到账单。</p>}
     {error && <p role="alert">{error}</p>}

@@ -1,5 +1,8 @@
 import { useState, type ReactNode } from 'react';
 import { RiAlertLine, RiCheckboxCircleLine, RiListCheck2, RiQuestionLine, RiScales3Line } from '@remixicon/react';
+import type { AskSource } from './reportIntent.js';
+import type { FinanceRef } from '../../types/financeContext.js';
+import { useAction } from '../../web/api.js';
 import { bridge, type Answer } from '../../bridge.js';
 import { Button } from '../../components/ui/button.js';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '../../components/ui/tabs.js';
@@ -127,7 +130,23 @@ export async function requestReportReview(taskId: string, spec: { draft_id: stri
   return unwrap(await api.financeCall(taskId, 'report-review', spec as Record<string, unknown>) as Answer<ReportReview>);
 }
 
-export function ReportReviewPanel({ taskId, review, pdf }: { taskId: string; review: ReportReview; pdf?: ReportReviewPdf }) {
+function sourceRef(candidate: ReportReviewCandidate): FinanceRef | undefined {
+  if (candidate.fact_id) return { kind: 'fact', factId: candidate.fact_id };
+  if (candidate.run_id) return { kind: 'run', runId: candidate.run_id };
+  if (candidate.dataset_id) return { kind: 'dataset', snapshotId: candidate.dataset_id };
+}
+
+export function ReportReviewPanel({ taskId, review, pdf, onAskSource }: {
+  taskId: string; review: ReportReview; pdf?: ReportReviewPdf; onAskSource?: AskSource;
+}) {
+  const ask = useAction();
+  function askButton(item: ReportReviewItem, candidate: ReportReviewCandidate) {
+    const source = sourceRef(candidate);
+    if (!onAskSource || !source) return null;
+    const prompt = `请核对所选稿件「${reviewPlace(item.location)}」与候选来源「${candidateWhere(candidate)}」的数字、单位和口径，说明差额及待核事项。`;
+    return <Button variant="link" type="button" disabled={ask.pending}
+      onClick={() => void ask.perform(() => onAskSource(prompt, source))}>核对这处来源</Button>;
+  }
   const items = Array.isArray(review.items) ? review.items : [];
   const groups = TABS.map((tab) => ({ ...tab, items: items.filter((item) => (tab.statuses as readonly string[]).includes(String(item.status))) }));
   const [tab, setTab] = useState<TabId>(() => groups.find((group) => group.items.length)?.id ?? 'mismatch');
@@ -180,12 +199,12 @@ export function ReportReviewPanel({ taskId, review, pdf }: { taskId: string; rev
                 <span className="analysis-note">{reviewPlace(item.location)}</span>
               </div>
               {item.excerpt && <blockquote className="analysis-report-review-excerpt">{item.excerpt}</blockquote>}
-              {best && <p className="analysis-report-review-candidate">{item.status === 'mismatch' ? '来源：' : item.status === 'needs_review' ? '最接近的来源：' : '对应来源：'}{candidateWords(best)}</p>}
+              {best && <p className="analysis-report-review-candidate">{item.status === 'mismatch' ? '来源：' : item.status === 'needs_review' ? '最接近的来源：' : '对应来源：'}{candidateWords(best)}{askButton(item, best)}</p>}
               {item.status === 'mismatch' && item.difference != null && <p className="analysis-report-review-difference">
                 {differenceWords(item)}</p>}
               {item.note && <p className="analysis-note">{item.note}</p>}
               {(item.candidates?.length ?? 0) > 1 && <details className="analysis-details"><DisclosureSummary>其他候选来源 · {item.candidates!.length - 1} 个</DisclosureSummary>
-                <ul>{item.candidates!.slice(1).map((candidate, index) => <li key={index}>{candidateWords(candidate)}</li>)}</ul></details>}
+                <ul>{item.candidates!.slice(1).map((candidate, index) => <li key={index}>{candidateWords(candidate)}{askButton(item, candidate)}</li>)}</ul></details>}
               {(range || canOpenPage) && <div className="analysis-actions">
                 {range && <Button variant="outline" type="button" onClick={() => setSource(range)}>查看源区域 {range.sheet}!{range.range}</Button>}
                 {canOpenPage && <Button variant="outline" type="button" onClick={() => void openPage(item)}>查看原文第 {item.location!.page} 页</Button>}
@@ -198,6 +217,7 @@ export function ReportReviewPanel({ taskId, review, pdf }: { taskId: string; rev
       <Button variant="ghost" type="button" onClick={() => setSource(null)}>关闭源区域</Button></div>
       <WorkbookBrowser key={JSON.stringify(source)} taskId={taskId} datasetId={source.dataset_id} initialSheet={source.sheet} initialRange={source.range} showSheetPicker={false} />
     </section>}
+    {ask.error && <p role="alert" className="analysis-message analysis-message--error">{ask.error}</p>}
     {pageError && <p role="alert" className="analysis-message analysis-message--error">{pageError}</p>}
     {page && pdf && <section aria-label="复核原文页面"><div className="analysis-section-heading"><h4>原文第 {page.page} 页</h4>
       <Button variant="ghost" type="button" onClick={() => setPage(null)}>关闭原页</Button></div>
@@ -212,7 +232,8 @@ export function ReportReviewPanel({ taskId, review, pdf }: { taskId: string; rev
  * The 复核数字 button and its result. Running it files a review record and changes nothing else:
  * not the document, not the draft's review status.
  */
-export function ReportReviewAction({ taskId, spec, label, intro, disabled = false, pdf }: {
+export function ReportReviewAction({ taskId, spec, label, intro, disabled = false, pdf, onAskSource }: {
+  onAskSource?: AskSource;
   taskId: string;
   spec: { draft_id: string } | { document: unknown } | null;
   label: string;
@@ -240,6 +261,6 @@ export function ReportReviewAction({ taskId, spec, label, intro, disabled = fals
         <RiListCheck2 size={14} aria-hidden />{running ? '正在复核…' : review ? '重新复核' : label}</Button>
     </div>
     {error && <p role="alert" className="analysis-message analysis-message--error">{error}</p>}
-    {review && <ReportReviewPanel key={review.id ?? 'review'} taskId={taskId} review={review} pdf={pdf} />}
+    {review && <ReportReviewPanel key={review.id ?? 'review'} taskId={taskId} review={review} pdf={pdf} onAskSource={disabled ? undefined : onAskSource} />}
   </div>;
 }

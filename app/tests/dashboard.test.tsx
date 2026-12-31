@@ -142,6 +142,23 @@ describe('the board', () => {
     await waitFor(() => expect(screen.queryByText('正在读取看板…')).toBeNull());
   };
 
+  it('hands off the selected original cell and reports a rejected assistant queue', async () => {
+    const onAsk = vi.fn().mockRejectedValue(new Error('队列已满'));
+    boardBackend([card({})]);
+    await view({ onAsk });
+    fireEvent.click(screen.getByRole('button', { name: '核对这张卡' }));
+    const row = health.result!.rows!.findIndex(item => item.entity === '集团' && item.metric_key === 'collection_gap' && item.scenario === '本期');
+    expect(row).toBeGreaterThanOrEqual(0);
+    expect(onAsk).toHaveBeenCalledWith(expect.any(String), { kind: 'run', runId: health.id, row, column: 'value' });
+    expect(await screen.findByText('队列已满')).toBeTruthy();
+  });
+
+  it('does not offer assistant references to a read-only board', async () => {
+    boardBackend([card({ state: 'accepted' })]);
+    await view({ readOnly: true, onAsk: vi.fn() });
+    expect(screen.queryByRole('button', { name: '核对这张卡' })).toBeNull();
+  });
+
   it('starts from a template and saves its cards as waiting for the manager', async () => {
     const backend = boardBackend();
     await view();
@@ -411,6 +428,23 @@ describe('the board on newer files and from last month', () => {
     expect(within(offers).getByText(failedNine[0].reason)).toBeTruthy();
     expect((within(offers).getByRole('button', { name: '带过来' }) as HTMLButtonElement).disabled).toBe(true);
     expect(financeCall.mock.calls.filter(([, command, spec]) => command === 'dashboard-carry' && spec?.from_task_id)).toHaveLength(0);
+  });
+
+  it('uses the recorded repair path without claiming a previous task run as local evidence', async () => {
+    const onAsk = vi.fn().mockRejectedValueOnce(new Error('暂未接收修复请求'));
+    mount(command => {
+      if (command === 'dashboard-read') return { dashboard: null, carry_attempt: attemptNine };
+      throw new Error('不应改变带入状态');
+    });
+    function Recovery() {
+      const state = useDashboard('t');
+      return <DashboardView state={state} runs={[]} analyses={[]} datasets={[]} readOnly={false} onAsk={onAsk} />;
+    }
+    render(<Recovery />);
+    fireEvent.click(await screen.findByRole('button', { name: '让助手修复计算' }));
+    expect(await screen.findByText('暂未接收修复请求')).toBeTruthy();
+    expect(onAsk).toHaveBeenCalledWith(expect.stringMatching(/dashboard_repair_read.*dashboard_repair_propose/), undefined);
+    expect(screen.getByRole('region', { name: '继续带入看板' })).toBeTruthy();
   });
 
   it('persists a blocked offer before asking the assistant to repair its authorized calculation', async () => {

@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button.js';
 import { useState } from 'react';
 import { periodPath, request, useAction, useRead, type Workspace } from './api.js';
 import { canEdit } from './menu.js';
+import { BusinessAsk } from './BusinessAsk.js';
 
 type Draft = {
   id:string; revision:number; status:'pending'|'confirmed'; amount:string; debit:string; credit:string; note:string;
@@ -38,6 +39,9 @@ function Journal({draft,w,reload}:{draft:Draft;w:Workspace;reload:()=>void}) {
     <p role="status">{confirmed?'已确认 · 未过账':'待经理确认 · 未过账'}　修订 {draft.revision}
       {draft.edited_by && '　修改人 '+draft.edited_by}{draft.confirmed_by && '　确认人 '+draft.confirmed_by}</p>
     <p>来源测算 {draft.source_run_id}{draft.source_difference != null && '　原始差额 '+draft.source_difference+' 元'}</p>
+    {draft.source_run_id && !dirty && w.basis?.status==='confirmed' &&
+      <BusinessAsk w={w} topic="provision" disabled={pending} refs={[{kind:'run',runId:draft.source_run_id}]}
+        question="请从这次准备测算核对账面数、经理确认的政策和估算差额，说明补提或转回的依据。仅引用来源测算，未附分录草稿，不确认或过账。">核对分录来源</BusinessAsk>}
     <div className="wa-form" onChange={()=>setDirty(true)}>
       {([['debit','借方科目'],['credit','贷方科目'],['amount','金额（元）'],['note','摘要']] as const).map(([key,label])=>
         <label key={key}>{label}<Input name={key} defaultValue={draft[key]} readOnly={!editable || pending}

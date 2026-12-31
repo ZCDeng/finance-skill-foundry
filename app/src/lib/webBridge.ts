@@ -1,5 +1,6 @@
 import type { Answer, Appearance, Bridge, ConversationThread } from '../bridge.js';
 import type { AgentEvent } from '../types/agent.js';
+import type { ContextReceipt, TurnContext } from '../types/financeContext.js';
 import type { ReportImportResult } from './reports/model.js';
 import type { Session } from '../web/api.js';
 
@@ -193,7 +194,7 @@ const threads = (task: string) => '/api/tasks/' + encodeURIComponent(task) + '/t
 const reports = (task: string) => '/api/tasks/' + encodeURIComponent(task) + '/reports/';
 
 export function createWebBridge(): WebBridge {
-  const drafts = new Map<string, string>();
+  const drafts = new Map<string, {task: string; period?: string; draft?: string; draftContext?: TurnContext}>();
   const pending = new Map<string, { payload: string; requestId: string }>();
   const listeners = new Set<(progress: Progress) => void>();
   const rpc = <T>(method: keyof WebBridge, args: unknown[]) => post<T>('/api/bridge/' + method, { args });
@@ -221,15 +222,20 @@ export function createWebBridge(): WebBridge {
 
   return {
     agentResume: (...args) => call('agentResume', args),
-    agentThreads: task => answer(async () => {
-      return webRead<ConversationThread[]>(threads(task));
+    agentContext: (task, context) => answer(() =>
+      post<ContextReceipt>('/api/tasks/' + encodeURIComponent(task) + '/assistant-context', context)),
+    agentThreads: (task, period) => answer(async () => {
+      return webRead<ConversationThread[]>(threads(task) + (period ? '?periodResultId=' + encodeURIComponent(period) : ''));
     }),
     agentThreadCreate: (task, options) => answer(() => post<ConversationThread>(threads(task), options)),
     agentHistory: id => answer(async () => {
+      const incoming = drafts.get(id);
       const history = await rpc<Result<'agentHistory'>>('agentHistory', [id]);
-      const draft = drafts.get(id);
+      if (!incoming || incoming !== drafts.get(id)) return history;
+      if (id !== history.sessionId || incoming.task !== history.taskId ||
+          (history.periodResultId ?? undefined) !== incoming.period) throw new Error('对话与所选任务或版本不匹配。');
       drafts.delete(id);
-      return draft ? { ...history, draft } : history;
+      return {...history, draft: incoming.draft, draftContext: incoming.draftContext};
     }),
     agentControl: (...args) => call('agentControl', args),
     providersList: (...args) => call('providersList', args),
@@ -281,9 +287,17 @@ export function createWebBridge(): WebBridge {
     billingDrillExport: (...args) => save('billingDrillExport', args),
     masterMapExport: (...args) => save('masterMapExport', args),
     harnessStatus: (...args) => call('harnessStatus', args),
-    harnessOpen: (...args) => answer(async () => {
-      const result = await rpc<Result<'harnessOpen'> & { draft?: string }>('harnessOpen', args);
-      if (result.draft && !result.submitted) drafts.set(result.sessionId, result.draft);
+    harnessOpen: (intent, task, seed, signal) => answer(async () => {
+      const result = await rpc<Result<'harnessOpen'>>('harnessOpen', [intent, task, ...(seed ? [seed] : [])]);
+      if (signal?.aborted) throw new Error('已取消打开对话。');
+      const draft = result.draft ?? seed?.verbatim;
+      if (!result.submitted && (draft || seed?.context)) {
+        const incoming = {task, period: result.periodResultId ?? seed?.context?.periodResultId, draft, draftContext: seed?.context};
+        drafts.set(result.sessionId, incoming);
+        signal?.addEventListener('abort', () => {
+          if (drafts.get(result.sessionId) === incoming) drafts.delete(result.sessionId);
+        }, {once: true});
+      }
       return result;
     }),
     previewOpen: (...args) => call('previewOpen', args),
@@ -305,11 +319,11 @@ export function createWebBridge(): WebBridge {
       const files = await selectFiles('.csv,.xlsx,.xls,.json,.md,.txt', true);
       return files.length ? rpc('analysisAddFiles', [task, await upload(files)]) : [];
     }),
-    agentAttach: (task, dropped) => answer(async () => {
+    agentAttach: (task, dropped, sessionId) => answer(async () => {
       const files = dropped.length ? dropped : await selectFiles('.csv,.xlsx,.docx,.pdf', true);
       if (files.length > 32) throw new Error('一次最多加入 32 个附件。');
       if (files.some(file => !/\.(xlsx|csv|docx|pdf)$/i.test(file.name))) throw new Error('请选择 Excel、CSV、PDF 或 Word 文件。');
-      return files.length ? rpc('agentAttach', [task, await upload(files)]) : [];
+      return files.length ? rpc('agentAttach', [task, await upload(files), ...(sessionId ? [sessionId] : [])]) : [];
     }),
     billingAdd: (task, kind) => answer(async () => {
       const files = await selectFiles('.csv', true);
@@ -355,7 +369,7 @@ export function createWebBridge(): WebBridge {
 
     agentSend: async (id, input) => {
       const content = 'text' in input ? { text: input.text } : { answers: input.answers };
-      const data = { ...content, model_profile_id: input.provider, model: input.model, purpose: input.purpose };
+      const data = { ...content, model_profile_id: input.provider, model: input.model, purpose: input.purpose, context: input.context };
       // A lost acknowledgement should not create a second turn. Identical text after a
       // successful submission is a new turn, even if it was sent immediately afterwards.
       const payload = JSON.stringify(data);

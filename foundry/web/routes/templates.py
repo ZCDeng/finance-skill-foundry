@@ -11,7 +11,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Depends, Form, HTTPException, Response, UploadFile
 from pydantic import BaseModel, ConfigDict
 
-from foundry import collection_budget, data_issues, data_templates, governance, governance_review
+from foundry import collection_budget, data_issues, data_templates, governance, governance_evidence, governance_review
 from foundry.analysis_data import MAX_SOURCE_BYTES
 from foundry.billing_detail import BillingDetailStore, MAX_FILE_BYTES
 from foundry.errors import FoundryError
@@ -136,10 +136,12 @@ def issues(
     user: Principal = Depends(principal),
 ):
     task = _readable(task_id, user)
-    result = data_issues.list_issues(task, role=user.role, table=table, level=level, department=department,
-                                    compare_period=compare_period)
+    result, history = data_issues.query(task, role=user.role, table=table, level=level,
+                                        department=department, compare_period=compare_period)
     return {
         "issues": result,
+        "coverage": governance_evidence.describe_coverage(history, result, allowed=None, role=user.role,
+                                                          filtered=bool(table or level or department)),
         "comparison_periods": sorted(data_issues.comparison_tasks(task, role=user.role), reverse=True),
         "collection_budget": collection_budget.summary(task) if user.role in ("manager", "analyst") else None,
         "budgets": data_issues.budget_state(task) if user.role in ("manager", "analyst") else None,

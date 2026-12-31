@@ -96,4 +96,11 @@ def run(task, spec):
                 {"band": r["账龄档"], "stage": r["催收阶段"], "cost": r["单位成本"], "rate": r["预计回收率"]}
                 for r in template_rows(task, "催收成本与回收率")
             ]
-        return allocate(spec.get("budget"), {BANDS[r["band"]]: r["balance"] for r in values}, options)
+        result = allocate(spec.get("budget"), {BANDS[r["band"]]: r["balance"] for r in values}, options)
+        # Keep the validated inputs actually used, including template-based options.
+        result["assumptions"] = [
+            dict(band=r["band"], stage=r["stage"], cost=numeric(r["cost"]), rate=numeric(r["rate"]))
+            for r in options
+        ]
+        result["_facts_version"] = params["_facts_version"]
+        return result

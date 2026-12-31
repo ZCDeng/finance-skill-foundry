@@ -1,5 +1,6 @@
 """Full source reconciliation for W23-W25, using imported CSVs and workbooks."""
 
+from concurrent.futures import ThreadPoolExecutor
 from decimal import Decimal as D
 
 import pytest
@@ -11,6 +12,7 @@ from foundry import (
     data_issues,
 )
 from foundry.billing_detail import BillingDetailStore
+from foundry.collection_evidence import resolve
 from foundry.data_templates import build_template
 from foundry.errors import FoundryError
 from foundry.sample_marker import marker_path
@@ -19,7 +21,9 @@ from web_helpers import client
 
 
 @pytest.fixture
-def ledger(tmp_path):
+def ledger(tmp_path, request, monkeypatch):
+    if getattr(request, "param", None) == "shards":
+        monkeypatch.setenv("FOUNDRY_BLOB_ROOT", str(tmp_path / "objects"))
     task = TaskStore(tmp_path / "var").create(title="账单", period="2026-08")
     store = BillingDetailStore(task, actor="manager")
 
@@ -71,6 +75,8 @@ def ledger(tmp_path):
         ],
     )
     store.caliber_confirm(params={"fee_classes": {"物业费": "物业费本体"}})
+    if getattr(request, "param", None) == "shards":
+        assert all(m["shards"] for m in store.list())
     return task
 
 
@@ -98,6 +104,7 @@ def collect(task, record, index, part=""):
     return found
 
 
+@pytest.mark.parametrize("ledger", ["single", "shards"], indirect=True)
 def test_exclusion_by_reason_and_task_bound_paging(ledger, tmp_path):
     book = build_template("T2")
     book["调整明细"].append(["转出", 11, "2026-08-02", "N1"])
@@ -109,6 +116,10 @@ def test_exclusion_by_reason_and_task_bound_paging(ledger, tmp_path):
         assert len(rows) == summary["count"]
         assert sum(D(r["amount"]) for r in rows) == D(summary["amount"])
         assert all(r["exclusion"] == summary["exclusion"] and r["original"][0] == r["bill_id"] for r in rows)
+    ref = dict(kind="collection_toolkit", tool="quality", runId=run["id"], index=0, part="amount")
+    evidence = resolve(ledger, ref)["evidence"]
+    assert evidence["source"]["total"] == evidence["row"]["count"] == 122
+    assert len(evidence["source"]["sample"]) == 3
     assert {x["exclusion"]: x["count"] for x in run["result"]["exclusions"]} == {
         "核销": 1,
         "争议": 122,
@@ -131,6 +142,7 @@ def test_exclusion_by_reason_and_task_bound_paging(ledger, tmp_path):
     assert c.get(path.replace(ledger.id, other.id), params=args).status_code == 422
 
 
+@pytest.mark.parametrize("ledger", ["single", "shards"], indirect=True)
 def test_every_bridge_and_group_reconciles_to_receipts(ledger):
     run = toolkit.execute(ledger, "advance", {}, actor="manager")
     result = run["result"]
@@ -154,6 +166,7 @@ def save(task, book, path):
     return data_issues.import_workbook(task, path)["collection_budget"]
 
 
+@pytest.mark.parametrize("ledger", ["single", "shards"], indirect=True)
 def test_regions_and_stages_drill_matches_money_after_reimport(ledger, tmp_path):
     book = Workbook()
     book.active.append(["区域", "预算应收", "预算已收", "历史欠费预算应收", "历史欠费预算已收"])
@@ -200,7 +213,13 @@ def test_t4_ytd_stage_target_and_uncovered_history(ledger, tmp_path):
     ws.append(["广州", "甲", "住宅", "收缴率目标", *([0.5] * 12), None, "历史欠费"])
     save(ledger, book, tmp_path / "收缴预算.xlsx")
     budget.confirm(ledger, "confirm", "manager")
-    rows = toolkit.execute(ledger, "gap", {"comparison": "budget"}, actor="manager")["result"]["details"]
+    run = toolkit.execute(ledger, "gap", {"comparison": "budget"}, actor="manager")
+    rows = run["result"]["details"]
+    selected = resolve(ledger, dict(kind="collection_toolkit", tool="gap", runId=run["id"], index=1, part="rate"))
+    assert selected["evidence"]["budget_source"]["cells"] == {"收缴率目标": [f"L{ws.max_row}"]}
+    assert ws[f"L{ws.max_row}"].value == 0.5
+    assert selected["evidence"]["row"]["volume"] is selected["evidence"]["row"]["difference"] is None
+    assert "只算率差" in str(selected["warnings"])
     assert D(rows[0]["baseline_due"]) == 800 and D(rows[0]["difference"]) == -160
     assert D(rows[1]["rate"]) == -25 and rows[1]["volume"] is None
     assert "未匹配" in rows[2]["reason"]
@@ -339,3 +358,18 @@ def test_budget_mapping_page_is_version_bound(ledger, tmp_path):
     save(ledger, book, tmp_path / "BUD.xlsx")
     assert c.get(url + "/rows", params=ref).status_code == 422
     assert c.post(url, json={**ref, "action": "confirm"}).status_code == 422
+
+
+@pytest.mark.parametrize("ledger", ["shards"], indirect=True)
+def test_concurrent_drill_pages_use_independent_catalogs(ledger):
+    run = toolkit.execute(ledger, "advance", {}, actor="manager")
+
+    def page(number):
+        return toolkit.drill(ledger, "advance", run["id"], 0, part="advance", page=number, page_size=50)
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        third, first, second, retry = pool.map(page, [3, 1, 2, 2])
+    assert retry == second
+    rows = first["rows"] + second["rows"] + third["rows"]
+    assert len(rows) == first["total"] == len({(r["file_index"], r["line"]) for r in rows})
+    assert sum(D(r["cash"]) for r in rows) == D(run["result"]["current"]["advance"])

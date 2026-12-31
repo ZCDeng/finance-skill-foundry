@@ -274,13 +274,15 @@ def import_workbook(task: Task, path: Path, *, actor="manager", mapping=None) ->
     return response
 
 
-def _billing(task):
+def _billing(task, *, detail_ids=None, run_ids=None):
     from foundry.billing_detail import BillingDetailStore
     from foundry.finance_basis import current_window
 
     store = BillingDetailStore(task)
     latest = {}
     for meta in store.list():
+        if detail_ids is not None and meta["id"] not in detail_ids:
+            continue
         kind = meta["kind"]
         source = KIND_LABELS[kind]
         latest[kind] = meta
@@ -328,6 +330,8 @@ def _billing(task):
 
     window = current_window(task, require_latest=False)
     for brief in store.runs():
+        if run_ids is not None and brief["id"] not in run_ids:
+            continue
         run = store.read_run(brief["id"])
         if not all(k in latest and latest[k]["id"] == value["id"] for k, value in run["inputs"].items()):
             continue
@@ -489,13 +493,17 @@ def _execution_checks(task, versions):
     yield current
 
 
-def _map_checks(task):
+def _map_checks(task, *, allowed=None, detail_ids=None):
     from foundry.master_map import MasterMapStore
 
     # Each proposal/confirmation already has an immutable per-source summary.
     for record in MasterMapStore(task).versions()[-2:]:
         for row in record["summary"]["by_source"]:
             if row.get("out_of_scope"):
+                continue
+            if allowed is not None and row.get("dataset_id") and row["dataset_id"] not in allowed:
+                continue
+            if detail_ids is not None and row.get("detail_id") and row["detail_id"] not in detail_ids:
                 continue
             issues = []
             if row.get("pending_count"):
@@ -524,12 +532,12 @@ def _control_identity(control, *, workbooks=None):
                left, side(control["right"]), control.get("unit"))
 
 
-def _control_checks(task):
+def _control_checks(task, *, allowed=None):
     from foundry.control_recheck import assigned_sources
     from foundry.finance_controls import PASS
     from foundry.finance_service import FinanceStore
 
-    service = FinanceStore(task)
+    service = FinanceStore(task, snapshot_ids=allowed)
     runs = service._list("control_runs")
     if not runs:
         return
@@ -643,16 +651,58 @@ def evidence_gap(record, rule):
     return ""
 
 
-def _history(task, role, allowed):
+def _history(task, role, allowed, *, selection=None):
+    # A selected review is resolved on the server for a manager/analyst. It can
+    # consult task checks, but never broadens the set of readable datasets.
+    if selection and (allowed is None or role not in ("manager", "analyst")
+                      or selection[0] not in ("issue", "governance")
+                      or not re.fullmatch("[0-9a-f]{32}", selection[1])):
+        raise FoundryError("请重新选择问题或整改组。")
+    task_checks = role in ("manager", "analyst") and (allowed is None or selection is not None)
     history = defaultdict(list)
     for record in _records(task):
-        if allowed is None or record.get("dataset_id") in allowed:
+        dataset = record.get("dataset_id")
+        if allowed is None or dataset in allowed or (task_checks and not dataset):
             history[record["source"]].append(record)
-    if allowed is None and role in ("manager", "analyst"):
-        for stream in (_calendar_checks(task), _billing(task), _map_checks(task), _control_checks(task),
+        elif selection:
+            # Never substitute an earlier visible version for the latest one.
+            history.pop(record["source"], None)
+    if task_checks:
+        detail_ids = run_ids = None
+        if selection:
+            from foundry.context import web_period
+            from foundry.period_view import billing_state
+
+            if window := web_period(task):
+                if not set(window["snapshot_ids"]) <= allowed:
+                    raise FoundryError("当前会话不能核对所选资料。")
+                billing = billing_state(task, window)
+                detail_ids = {row["id"] for row in billing["details"]}
+                run_ids = {row["id"] for row in billing["runs"]}
+                if history.get("W23"):
+                    from foundry.collection_toolkit import _saved_run
+
+                    try:
+                        run = _saved_run(task, "quality", history["W23"][-1]["version"])
+                    except FoundryError:
+                        run = {}
+                    if (run.get("period_result_id") != window["id"] or not run.get("detail_ids")
+                            or not set(run["detail_ids"].values()) <= detail_ids):
+                        history.pop("W23")
+        for stream in (_calendar_checks(task), _billing(task, detail_ids=detail_ids, run_ids=run_ids),
+                       _map_checks(task, allowed=allowed, detail_ids=detail_ids), _control_checks(task, allowed=allowed),
                        _execution_checks(task, history.get("实际执行"))):
             for record in stream:
                 history[record["source"]].append(record)
+    if selection:
+        kind, target = selection
+        case = remediation_cases(task).get(target) if kind == "governance" else None
+        for source, versions in list(history.items()):
+            if case and source == case["definition"]["source"]:
+                continue
+            if not any((item["id"] if kind == "issue" else _id(source, item["table"], item["rule"])) == target
+                       for version in versions for item in version["issues"]):
+                del history[source]
     if "W23" in history:
         from foundry.billing_quality import inputs
         latest = history["W23"][-1]
@@ -677,6 +727,18 @@ def current_decision(decision, version):
 def list_issues(
     task: Task, *, role="manager", allowed=None, table=None, level=None, department=None, compare_period=None
 ) -> list[dict]:
+    return query(task, role=role, allowed=allowed, table=table, level=level, department=department,
+                 compare_period=compare_period)[0]
+
+
+def query(task, *, role, allowed=None, **filters):
+    """Keep the result and its coverage on exactly the same role-filtered observation."""
+    history = _history(task, role, allowed)
+    return _list_issues(task, history, role=role, allowed=allowed, **filters), history
+
+
+def _list_issues(task, history, *, role, allowed, table=None, level=None, department=None,
+                 compare_period=None, selected_review=False):
     prior = {}
     previous_decisions = {}
     if compare_period:
@@ -685,12 +747,13 @@ def list_issues(
             raise FoundryError("未找到可对比的历史期间")
         prior = _history(previous, role, allowed)
         previous_decisions = _decisions(previous)
-    history = _history(task, role, allowed)
     decisions = _decisions(task)
     assignments = {}
-    if allowed is None and role in ("manager", "analyst"):
+    review = (allowed is None or selected_review) and role in ("manager", "analyst")
+    if review:
         assignments = assignments_for(task)
-    period = task.meta().get("period")
+    meta = task.meta()
+    period = meta.get("period")
     result = []
     # No observation for a source this month is not evidence that its issues were resolved.
     for source, versions in history.items():
@@ -728,7 +791,8 @@ def list_issues(
             previous_department = previous_decisions.get(prior_row.get("id"), {}).get("department")
             decision = decisions.get(issue["id"], {})
             assignment = events[-1]["department"] if events else None
-            revision = _id(issue["id"], decision, assignment)
+            observation = _id(task.id, meta.get("period_result_id"), issue["id"], latest["version"], events)
+            revision = _id(observation, decision)
             decision = current_decision(decision, latest["version"])
             if assignment and not decision.get("department"):
                 decision["department"] = assignment
@@ -744,7 +808,8 @@ def list_issues(
                     "previous_count": prior_row.get("count"), "previous_amount": prior_row.get("amount"),
                     "previous_unit": prior_row.get("unit"), "previous_department": previous_department,
                     **decision}
-            if role in ("manager", "analyst") and allowed is None:
+            if review:
+                item["observation"] = observation
                 item["revision"] = revision
                 if assignment:
                     item["assigned_department"] = assignment
@@ -768,7 +833,7 @@ class ReviewConflict(FoundryError):
 
 
 def decide(task, issue_id, action, value, *, actor, user_id="", allowed=None,
-           expected_version=None, expected_revision=None, from_web=False):
+           expected_version=None, expected_revision=None, from_web=False, selected_review=False):
     if action not in ("accept", "department", "draft"):
         raise FoundryError("不支持的问题操作")
     if action != "draft" and actor != "manager":
@@ -779,7 +844,13 @@ def decide(task, issue_id, action, value, *, actor, user_id="", allowed=None,
     with exclusive(task.lock_path, timeout=10):
         if task.lifecycle_status() != "active":
             raise ReviewConflict("任务已归档或移入回收站")
-        allowed_rows = list_issues(task, allowed=allowed)
+        if selected_review:
+            if action != "draft" or not expected_revision or allowed is None:
+                raise ReviewConflict("请重新选择要起草说明的问题")
+            history = _history(task, "analyst", allowed, selection=("issue", issue_id))
+            allowed_rows = _list_issues(task, history, role="analyst", allowed=allowed, selected_review=True)
+        else:
+            allowed_rows = list_issues(task, allowed=allowed)
         issue = next((r for r in allowed_rows if r["id"] == issue_id and r["change"] not in ("已消失", "需重查")), None)
         if ((expected_version is not None and (not issue or expected_version != issue["version"]))
                 or (expected_revision is not None and (not issue or expected_revision != issue.get("revision")))):
@@ -788,7 +859,8 @@ def decide(task, issue_id, action, value, *, actor, user_id="", allowed=None,
             raise FoundryError("未找到当前问题")
         # Old clients can still make a first observation. They must refresh before replacing a decision.
         if from_web and (not expected_version or not expected_revision) and (
-                issue["previous_version"] or issue.get("revision") != _id(issue_id, {}, None)):
+                issue["previous_version"] or issue.get("assigned_department")
+                or issue.get("revision") != _id(issue.get("observation"), {})):
             raise ReviewConflict("请刷新后核对最新资料和处理记录")
         if action == "accept" and issue.get("link"):
             raise FoundryError("请在对应的勾稽控制或项目对照表里处理")
@@ -800,8 +872,9 @@ def decide(task, issue_id, action, value, *, actor, user_id="", allowed=None,
             decision[field + "_version"] = issue["version"]
         decision.update({field: value.strip(), field + "_by": user_id or actor, field + "_at": now_iso()})
         write_json_atomic(root / "decisions.json", decisions)
-    return {**issue, **current_decision(decision, issue["version"]),
-            **({"revision": _id(issue_id, decision, issue.get("assigned_department"))} if allowed is None else {})}
+        if "observation" in issue:
+            issue["revision"] = _id(issue["observation"], decision)
+    return {**issue, **current_decision(decision, issue["version"])}
 
 
 def export_issues(issues):

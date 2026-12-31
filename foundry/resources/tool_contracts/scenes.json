@@ -1,0 +1,91 @@
+{
+  "schema_version": 1,
+  "common": ["skill", "method-resource", "analysis-state", "list_finance_context", "ask_user_question", "exit_plan_mode"],
+  "scenes": {
+    "intake": {
+      "hints": ["资料体检", "数据体检", "列映射", "缺哪些字段", "缺哪些资料", "管理利润表", "导入模板"],
+      "label": "资料体检",
+      "skills": ["setup", "financial-statements"],
+      "shortcuts": ["readiness", "structure", "management-pnl"],
+      "tools": ["finance_readiness", "finance_source_list", "structure_proposal_list", "detail_list", "data_issues_read", "master_map_state", "dataset-read", "analysis_requirements_save"],
+      "instruction": "先核对资料、期间、单位、科目和项目映射。逐项列明可计算、仅可估算和缺少的输入，提议映射后等人确认。"
+    },
+    "governance": {
+      "hints": ["勾稽", "整改", "核销问题", "异常日期", "无效日期", "对账", "复核这条", "核对这组"],
+      "label": "异常复核",
+      "skills": ["reconciliation", "close"],
+      "shortcuts": ["close-walk", "suggest-controls", "bank-rec", "subledger-rec", "intercompany-rec"],
+      "tools": ["data_issues_read", "data_issue_draft_note", "finance_controls_list", "finance_control_finding_save", "open_source_locator", "finance_readiness", "finance_source_list"],
+      "instruction": "先核对检查覆盖范围，再比较分派时与最新观测的业务键、原位置和未覆盖项。查不到不能当作通过，接受例外不能当作修正。只起草说明，分派、退回、核销由人决定。"
+    },
+    "variance": {
+      "hints": ["差异分析", "预实", "没达预算", "预算差异", "利润桥", "价量分解"],
+      "label": "预实差异",
+      "skills": ["bva", "variance-analysis", "financial-statements"],
+      "shortcuts": ["budget-bridge", "price-volume", "prior-period"],
+      "tools": ["finance_readiness", "analysis_requirements_save", "run_metric", "explain_variance", "drilldown_fact", "open_source_locator", "prepare_explanation"],
+      "instruction": "锁定所选行和比较范围。核回预算和实际两侧，披露残差。缺数量或单价时只给金额差；算术贡献不证明经营原因。"
+    },
+    "contract": {
+      "hints": ["合同台账", "合同到回款", "合同到收款", "应计未收", "漏计费", "起费日"],
+      "label": "合同到回款",
+      "skills": ["reconciliation", "cash"],
+      "shortcuts": ["contract-to-cash"],
+      "tools": ["contract_to_cash_run", "finance_controls_list", "finance_control_finding_save", "data_issues_read", "finance_readiness", "open_source_locator", "drilldown_fact"],
+      "instruction": "按合同、应计、开票、入账和到账分段核对。先区分未到起费日、重复键和一对多未分摊，再解释差额。缺证据时只列待查项。"
+    },
+    "collection": {
+      "hints": ["收缴", "少收", "清欠", "预收释放", "回款率", "回款健康"],
+      "label": "收缴归因",
+      "skills": ["cash", "variance-analysis"],
+      "shortcuts": ["collection-health", "backsolve", "sensitivity-grid", "dashboard-by-city", "collection-scenario"],
+      "tools": ["finance_readiness", "detail_list", "collection_caliber", "collection_run_read", "collection_run", "data_issues_read", "prepayment_run", "collection_variance_run", "collection_effort_run"],
+      "instruction": "分列当期与清欠，区分按账期已收和本月实际到账，核对预收形成和释放。按预算粒度加总金额，不平均收缴率。年度预算不摊月，只有率目标时不给量差。催收投入沿用经理假设，标记情景，不能当成实际回款或执行指令。"
+    },
+    "aging": {
+      "hints": ["账龄", "计提比例", "迁徙率", "坏账准备", "减值测算"],
+      "label": "账龄与准备",
+      "skills": ["cash", "reconciliation"],
+      "shortcuts": ["aging"],
+      "tools": ["owner_aging_run", "roll_rate_run", "collection_caliber", "detail_list", "data_issues_read", "provision_policy_propose", "finance_scenario_run", "drilldown_fact"],
+      "instruction": "明确账龄对象、统计日、债项连续性和样本覆盖，分开真实清收、调账和账龄重置。区分实测迁徙、确认政策、估算准备。不能自行设定计提比例。"
+    },
+    "cash": {
+      "hints": ["13周", "资金缺口", "现金流", "催收投入", "催收资源", "压力测试"],
+      "label": "资金压力与投入",
+      "skills": ["cash"],
+      "shortcuts": ["cash-13-weeks"],
+      "tools": ["finance_readiness", "analysis_requirements_save", "finance_scenario_save", "finance_scenario_run", "property_stress_run", "collection_effort_run", "prepayment_run", "open_source_locator"],
+      "instruction": "核对收付款时点、期初可用资金及刚性支出，按周给出首个资金缺口和依据。冲击幅度和催收假设由经理提供，排除重复债项，所有情景单列。"
+    },
+    "report": {
+      "hints": ["签发", "修订稿", "经营简报", "解释文稿", "整理成文稿", "分录草稿", "汇报材料"],
+      "label": "报告复核",
+      "skills": ["financial-statements", "variance-analysis"],
+      "shortcuts": ["accrual-je", "depreciation-je", "dashboard-cards"],
+      "tools": ["month_brief", "dashboard_read", "dashboard_repair_read", "dashboard_repair_propose", "analysis_requirements_list", "prepare_explanation", "validate_explanation", "save_explanation_draft", "open_source_locator", "drilldown_fact"],
+      "instruction": "核对所选修订和引用是否仍有效，指出需要更新的结论、段落和卡片，保留修订差异和下一步。分录只出草稿，不能自行签发、发布、过账或沿用上期签名。"
+    },
+    "custom": {
+      "label": "自定义分析",
+      "skills": ["setup"],
+      "shortcuts": [],
+      "tools": ["finance_readiness", "dataset-read", "analysis_requirements_save", "analysis-save", "analysis-run", "analysis-script-start", "analysis-jobs", "analysis-job-output"],
+      "instruction": "只用本轮选定的资料及已授权字段，复核别名、问题、代码和输入后再执行。将脚本视为待审核材料，说明实际执行范围和限制，不能臆造结果。"
+    }
+  },
+  "methods": [
+    ["任务立项与口径", "intake", "readiness"],
+    ["月结结果复核", "governance", "close-walk"],
+    ["分录、计提、预付与摊销", "report", "accrual-je"],
+    ["总账、子账与银行对账", "governance", "bank-rec"],
+    ["科目滚动", "governance", "subledger-rec"],
+    ["预算与经营驱动差异", "variance", "budget-bridge"],
+    ["应收、账龄与收缴", "aging", "aging"],
+    ["13 周资金与压力测试", "cash", "cash-13-weeks"],
+    ["驱动预测与附表", "variance", "price-volume"],
+    ["三表联动", "custom", ""],
+    ["检查流程与记录", "governance", "suggest-controls"],
+    ["财务解释与交付", "report", "dashboard-cards"]
+  ]
+}

@@ -6,6 +6,7 @@ import { RunStatus, draftStateText, textValue } from './presentation.js';
 import { ClaimBindingRepair } from './ClaimBindingRepair.js';
 import { RevisionDiff } from './RevisionDiff.js';
 import { PdfComparison, ReportEditor, type ReportDraftDocument } from './ReportEditor.js';
+import { draftNumber, type AskSource } from './reportIntent.js';
 import { ReportCollaboration } from './ReportCollaboration.js';
 import { request } from '../../web/api.js';
 import { ReportReviewAction, type ReportReviewPdf } from './ReportReviewPanel.js';
@@ -42,11 +43,12 @@ function readableDraftParts(body: string, appendix?: string): { body: string; ap
   return { body: trimmedBody.slice(0, trimmedBody.length - matchedAppendix.length).trimEnd(), appendix: variants[0] };
 }
 
-export function DraftEditor({ taskId, draft, drafts, busy, runs, datasets, analysisScope, edit, onEdit, onSave, onExport, onChat, onDiscussRequirements, versionPicker, onLocatorPreview, onAppliedDraft }: {
+export function DraftEditor({ taskId, draft, drafts, busy, runs, datasets, analysisScope, edit, onEdit, onSave, onExport, onChat, onAskSource, onDiscussRequirements, versionPicker, onLocatorPreview, onAppliedDraft }: {
   taskId: string; draft?: AnalysisDraft; drafts: AnalysisDraft[]; busy: boolean; runs: AnalysisRun[]; datasets: DatasetSnapshot[]; onSave(spec: Record<string, unknown>): void;
   analysisScope?: AnalysisScope;
   edit?: DraftEdit; onEdit(edit: DraftEdit): void;
   onExport(format: 'docx' | 'pdf' | 'html' | 'md' | 'xlsx', spec?: Record<string, unknown>, mode?: 'management' | 'audit'): void | Promise<void>; onChat(spec?: Record<string, unknown>): void;
+  onAskSource?: AskSource;
   onDiscussRequirements(request: Record<string, unknown>): void;
   versionPicker?: ReactNode;
   onLocatorPreview?(preview: import('../../bridge.js').LocatorPreviewSpec): void;
@@ -78,12 +80,13 @@ export function DraftEditor({ taskId, draft, drafts, busy, runs, datasets, analy
   const [backgroundMessage, setBackgroundMessage] = useState('');
   const [toolError, setToolError] = useState('');
   const [collaborating, setCollaborating] = useState(false);
+  const [evidenceWarning, setEvidenceWarning] = useState('');
   const [signedBy, setSignedBy] = useState<string | null>(null);
   useEffect(() => {
     if (!draft?.id || !isWebBridge() || collaborating) return;
     let current = true;
-    void request<{ published_by: string | null }>(`/api/tasks/${taskId}/reports/${draft.id}/status`)
-      .then(value => { if (current) setSignedBy(value.published_by); })
+    void request<{ published_by: string | null; evidence_warning?: string }>(`/api/tasks/${taskId}/reports/${draft.id}/status`)
+      .then(value => { if (current) { setSignedBy(value.published_by); setEvidenceWarning(value.evidence_warning ?? ''); } })
       .catch(() => { if (current) setSignedBy(null); });
     return () => { current = false; };
   }, [draft?.id, taskId, collaborating]);
@@ -391,6 +394,7 @@ export function DraftEditor({ taskId, draft, drafts, busy, runs, datasets, analy
         onDiscuss={onDiscussRequirements} />
     </details>}
     </div>
+    {evidenceWarning && <p role="status" className="analysis-note">{signedBy && '原签发记录保留。'}{evidenceWarning}</p>}
     {draft && collaborating && <ReportCollaboration key={`collaboration-${draft.id}`} task={taskId} draft={draft.id}
       onApplied={onAppliedDraft} onSigned={setSignedBy} onClose={() => setCollaborating(false)} />}
     <ReportEditor key={`${draft?.id ?? 'new'}`} taskId={taskId} draftId={draft?.id} contextId={contextId} title={title} body={body} appendix={reading.appendix}
@@ -412,7 +416,7 @@ export function DraftEditor({ taskId, draft, drafts, busy, runs, datasets, analy
       onBody={onBodyChange} onDocument={onDocumentChange} onLimitations={setLimitations} onReview={setReview} onExport={(format, mode) => onExport(format, changed ? spec('draft') : undefined, mode)}
       onAppliedDraft={onAppliedDraft} />
     {draft && parentDraft && draftRuns[0] && <RevisionDiff current={draftRuns[0]} previous={previousRun} comparison={comparison}
-      currentRevision={drafts.findIndex((item) => item.id === draft.id) + 1} previousRevision={drafts.findIndex((item) => item.id === parentDraft.id) + 1}
+      currentRevision={draftNumber(draft, drafts)} previousRevision={draftNumber(parentDraft, drafts)}
       evidence={{ affected_claims: affectedClaims, unresolved_issues: quality?.issues ?? [] }} />}
     {/* Everything that decides whether this version can go out, after the text it checks. */}
     <section ref={prepublishRef} className="analysis-prepublish" aria-label="发布前检查">
@@ -424,7 +428,7 @@ export function DraftEditor({ taskId, draft, drafts, busy, runs, datasets, analy
       <ReportReviewAction key={draft.id} taskId={taskId} spec={{ draft_id: draft.id }} label="复核外部报告数字" disabled={busy}
         intro={changed ? '复核的是已保存的版本，还没保存的修改不在其中。复核不改动文稿，也不改变它的复核状态。'
           : '把这份导入文稿里的数字和当前任务的套表、资料表、计算结果逐项比对。复核不改动文稿，也不改变它的复核状态。'}
-        pdf={sourcePdf(taskId, importedSources(draft))} />
+        onAskSource={changed ? undefined : onAskSource} pdf={sourcePdf(taskId, importedSources(draft))} />
     </section>}
     <fieldset className="analysis-fieldset analysis-draft-fields" disabled={busy}>
     <MaterialityFields value={materiality} scopeText={materialityScopeSummary(financeRuns)} error={materialityError} disabled={busy} onChange={onMaterialityChange} />
@@ -433,7 +437,10 @@ export function DraftEditor({ taskId, draft, drafts, busy, runs, datasets, analy
       {effectiveRunIds.length === 0 && <p>这份文稿尚未引用计算记录。</p>}
       {effectiveRunIds.map((id, index) => { const run = runs.find((item) => item.id === id); return <div key={id}>
         <p>引用计算 {index + 1}{run ? ` · ${when(run.created_at)}` : ''}</p>
-        {run ? <RunStatus run={run} /> : <p>此计算记录暂不可读取。</p>}</div>; })}
+        {run ? <RunStatus run={run} /> : <p>此计算记录暂不可读取。</p>}
+        {onAskSource && run && !recovery && <Button type="button" variant="link" size="sm" disabled={busy || changed}
+          onClick={() => void onAskSource('请核对所选修订引用的这次计算，说明数字、来源和仍需复核的事项。',
+            { kind: 'run', runId: id })}>核对引用计算 {index + 1}</Button>}</div>; })}
       <TechnicalInfo rows={[
         ['文稿编号', recovery ? undefined : draft?.id],
         ['恢复操作编号', recovery?.operation_id],

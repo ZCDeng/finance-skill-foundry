@@ -460,6 +460,74 @@ describe('analysis workbench', () => {
     expect(analysisState).toHaveBeenCalledTimes(2);
   });
 
+  it('pins the selected report despite newer drafts and sends a revision-bound handoff', async () => {
+    const selected = { ...draft, seq: 17 };
+    const latest = { ...draft, id: '8'.repeat(32), parent_id: selected.id, seq: 22, title: '新版草稿', body: '新版内容' };
+    const onChat = vi.fn().mockRejectedValueOnce(new Error('请先处理排队的提问'));
+    mountBridge();
+    render(<Analysis {...props} page="reports/drafts" section="drafts" embedded onChat={onChat}
+      workspaceState={{ ...initial, drafts: [selected, latest] }}
+      draftRequest={{ count: 1, taskId: task.id, draftId: selected.id }} />);
+    expect(await screen.findByText(/已有新版/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: '围绕此稿继续分析' }));
+    expect(await screen.findByText('请先处理排队的提问')).toBeTruthy();
+    expect(onChat).toHaveBeenCalledWith(undefined, selected.id, expect.objectContaining({
+      requireAck: true, context: { scene: 'report', refs: [{ kind: 'draft', draftId: selected.id, revision: 17 }] },
+    }));
+  });
+
+  it('passes the selected report source alongside its exact revision', async () => {
+    const selected = { ...draft, seq: 17 };
+    const onChat = vi.fn();
+    mountBridge();
+    render(<Analysis {...props} page="reports/drafts" section="drafts" embedded onChat={onChat}
+      workspaceState={{ ...initial, drafts: [selected] }} />);
+    const source = await screen.findByText('核对引用计算 1');
+    fireEvent.click(source);
+    expect(onChat).toHaveBeenCalledWith(expect.any(String), draft.id, expect.objectContaining({
+      requireAck: true, context: { scene: 'report', refs: [
+        { kind: 'draft', draftId: draft.id, revision: 17 }, { kind: 'run', runId: run.id },
+      ] },
+    }));
+  });
+
+  it('does not open the latest draft when an explicit request is absent from the current view', async () => {
+    mountBridge();
+    render(<Analysis {...props} page="reports/drafts" section="drafts" embedded workspaceState={initial}
+      draftRequest={{ count: 1, taskId: task.id, draftId: '8'.repeat(32) }} />);
+    expect((await screen.findByRole('alert')).textContent).toContain('所选修订');
+    expect(screen.queryByRole('button', { name: '围绕此稿继续分析' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '查看最新修订' }));
+    expect(await screen.findByRole('button', { name: '围绕此稿继续分析' })).toBeTruthy();
+  });
+
+  it('lets the user start a blank report when a prior selection is absent from an empty period', async () => {
+    mountBridge();
+    render(<Analysis {...props} page="reports/drafts" section="drafts" embedded workspaceState={{ ...initial, drafts: [] }}
+      draftRequest={{ count: 1, taskId: task.id, draftId: draft.id }} />);
+    fireEvent.click(await screen.findByRole('button', { name: '新建空白文稿' }));
+    expect((await screen.findByLabelText('文稿正文') as HTMLTextAreaElement).value).toBe('');
+    expect(props.onChat).not.toHaveBeenCalled();
+  });
+
+  it('only clears the question after acknowledgement and keeps edits made during handoff', async () => {
+    const pending = deferred<void>();
+    const onChat = vi.fn().mockRejectedValueOnce(new Error('队列暂不可用')).mockReturnValueOnce(pending.promise);
+    mountBridge();
+    render(<Analysis {...props} onChat={onChat} />);
+    await screen.findByText('本月实际');
+    const question = screen.getByLabelText('接下来想了解什么？') as HTMLTextAreaElement;
+    fireEvent.change(question, { target: { value: '  请复核  ' } });
+    fireEvent.click(screen.getByRole('button', { name: '继续分析' }));
+    expect(await screen.findByText('队列暂不可用')).toBeTruthy();
+    expect(question.value).toBe('  请复核  ');
+    expect(onChat).toHaveBeenCalledWith('请复核', undefined, expect.objectContaining({ requireAck: true }));
+    fireEvent.click(screen.getByRole('button', { name: '继续分析' }));
+    fireEvent.change(question, { target: { value: '请复核后说明差额' } });
+    await act(async () => pending.resolve());
+    expect(question.value).toBe('请复核后说明差额');
+  });
+
   it('continues analysis with the selected archived draft id', async () => {
     mountBridge(); render(<Analysis {...props} />); await screen.findByText('本月实际');
     openDraftEditor();
@@ -605,6 +673,26 @@ describe('analysis workbench', () => {
     fireEvent.click(screen.getByRole('button', { name: '围绕此稿继续分析' }));
     await waitFor(() => expect(analysisDraft).toHaveBeenCalledWith(task.id, expect.objectContaining({ body: next.body, parent_id: draft.id })));
     expect(props.onChat).toHaveBeenCalledWith(undefined, next.id, expect.objectContaining({ targetTaskId: task.id }));
+  });
+
+  it('keeps the edited report on a blocked handoff and retries without saving another revision', async () => {
+    const next = { ...draft, id: '4'.repeat(32), seq: 23, body: '交接后还需保留的草稿。' };
+    const analysisDraft = vi.fn(async () => success(next));
+    const onChat = vi.fn().mockRejectedValueOnce(new Error('请先处理排队的提问')).mockResolvedValueOnce(undefined);
+    mountBridge({ analysisDraft });
+    render(<Analysis {...props} page="reports/drafts" section="drafts" embedded onChat={onChat} workspaceState={initial} />);
+    fireEvent.click(screen.getByRole('tab', { name: '编辑' }));
+    fireEvent.change(screen.getByLabelText('文稿正文'), { target: { value: next.body } });
+    fireEvent.click(screen.getByRole('button', { name: '围绕此稿继续分析' }));
+    expect(await screen.findByText('请先处理排队的提问')).toBeTruthy();
+    expect((screen.getByLabelText('文稿正文') as HTMLTextAreaElement).value).toBe(next.body);
+    fireEvent.click(screen.getByRole('button', { name: '围绕此稿继续分析' }));
+    await waitFor(() => expect(onChat).toHaveBeenCalledTimes(2));
+    expect(analysisDraft).toHaveBeenCalledTimes(1);
+    expect(onChat.mock.calls[1]).toEqual(onChat.mock.calls[0]);
+    expect(onChat.mock.calls[0][2]).toEqual(expect.objectContaining({ requireAck: true,
+      context: { scene: 'report', refs: [{ kind: 'draft', draftId: next.id, revision: 23 }] },
+    }));
   });
 
   it('keeps a dirty draft and blocks export when saving that exact version fails', async () => {

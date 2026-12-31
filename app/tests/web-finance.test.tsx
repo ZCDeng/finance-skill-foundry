@@ -42,7 +42,8 @@ function workspace() {
       analysis_id,id:analysis_id+'1',result,execution_status:'succeeded',
     })),
   } as unknown as AnalysisState;
-  return {state,openSource:vi.fn(),ask:vi.fn(),go:vi.fn()} as unknown as Workspace & {state:AnalysisState};
+  return {state,task:{id:'month'},page:{section:'fin'},session:{user:{role:'analyst'}},
+    openSource:vi.fn(),ask:vi.fn(),go:vi.fn()} as unknown as Workspace & {state:AnalysisState};
 }
 
 describe('财务概览与真实财务引擎',()=>{
@@ -87,7 +88,9 @@ describe('财务概览与真实财务引擎',()=>{
       }
     }
     fireEvent.click(cost.getByRole('button',{name:'为什么'}));
-    expect(w.ask).toHaveBeenCalledWith(expect.stringMatching(/v1.*第 2 行.*profit_impact/));
+    expect(w.ask).toHaveBeenCalledWith(expect.stringMatching(/闭合.*残差/),undefined,{
+      context:{scene:'variance',refs:[{kind:'run',runId:'v1',row:1,column:'profit_impact'}]},
+    });
   });
 });
 

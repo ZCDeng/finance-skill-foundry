@@ -236,7 +236,8 @@ class SeatPromptMiddleware(MiddlewareBase):
         prompt = "你是财务助手，当前模型 {{model}}。 " + SEATS[agent.seat]
         if agent.plan_mode:
             prompt += "当前处于规划模式。只能读取资料，计划完成后调用 exit_plan_mode。"
-        agent._system_prompt = prompt.replace("{{model}}", agent.model.model) + "\n" + await facts(agent)
+        agent._system_prompt = (prompt.replace("{{model}}", agent.model.model) + "\n" + await facts(agent)
+                                + getattr(agent, "turn_guidance", ""))
         async for event in next_handler():
             if isinstance(event, TextBlockDeltaEvent) and agent.steering:
                 raise asyncio.CancelledError()

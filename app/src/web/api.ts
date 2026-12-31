@@ -1,3 +1,4 @@
+import type { FinanceIntent } from '../types/financeContext.js';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { AnalysisState, Answer, Bridge, FinanceContext, OverviewTask, PreviewSpec, TaskRow } from '../bridge.js';
 import type { Dashboard } from '../views/analysis/dashboardModel.js';
@@ -42,7 +43,7 @@ export type Publication = { task_id: string; kind: 'run' | 'chart' | 'card'; sou
   theme: string; published_at: string; published_by: string; accepted?: boolean; basis_outdated?: boolean;
   projection?: import('./publishedBoard.js').ProjectedCard };
 export type Source = { run_id: string; row: number; column?: string } | { fact_id: string };
-export type Ask = (question?: string, draftId?: string, options?: { submit?: boolean; requestId?: string; targetTaskId?: string }) => Promise<void>;
+export type Ask = (question?: string, draftId?: string, options?: { submit?: boolean; requestId?: string; targetTaskId?: string; context?: FinanceIntent; requireAck?: boolean }) => Promise<void>;
 export interface Workspace {
   api: Bridge;
   session: Session;

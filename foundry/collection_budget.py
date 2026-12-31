@@ -414,28 +414,43 @@ def _values(row, months):
         yield _stage(row.get("阶段")), metric, value, annual
 
 
-def comparison(task, at):
+def confirmed_input(task, at):
     data = state(task).get("current") or {}
     if not data.get("confirmed") or data["year"] != at[:4] or data["year"] in _shelf(task)["skipped"]:
         raise FoundryError("请先确认本年度的收缴预算对应关系")
+    # The shape key alone survives edits to amounts and regional assignments.
+    return data, issues._id(data)
+
+
+def comparison(task, at):
+    data, version = confirmed_input(task, at)
+    months = MONTHS[: int(at[5:7])]
     grouped = {}
     for r in data.get("rows", []):
         dimensions = {k: str(r[k]).strip() for k in (*DIMENSIONS, "业态") if r.get(k)}
-        for stage, metric, value, annual in _values(r, MONTHS[: int(at[5:7])]):
+        for stage, metric, value, annual in _values(r, months):
             k = (*dimensions.items(), stage)
             target = grouped.setdefault(k, {**dimensions, "阶段": stage, "annual": annual, "rows": []})
             if metric in target or target["annual"] != annual:
                 raise FoundryError("同一范围和阶段的预算指标重复或期间不一致")
             target[metric] = _number(value, metric, r["_unit"])
             target["rows"].append(r["_row"])
+            # Amounts use the year-to-date cells. A target rate uses only the final month.
+            if "指标" in r:
+                keys = ["全年"] if annual else months[-1:] if metric == "收缴率目标" else months
+            else:
+                history_key = "历史欠费" + metric
+                keys = [history_key if stage == "历史欠费" and r.get(history_key) is not None else metric]
+            target.setdefault("cells", {})[metric] = [
+                get_column_letter(data["mapping"][key] + 1) + str(r["_row"]) for key in keys
+            ]
             if region := target.get("区域"):
                 cities = {c for c, v in data["regions"].items() if v == region}
                 if region not in data["regions"]:
                     cities.add(region)
                 target["cities"] = sorted(cities)
-    return list(grouped.values()), {
-        k: data.get(k) for k in ("sheet", "dataset_id", "key", "year", "columns", "unit")
-    }
+    source = {k: data.get(k) for k in ("sheet", "dataset_id", "key", "year", "columns", "unit")}
+    return list(grouped.values()), {**source, "version": version}
 
 
 def mapped_rows(task, dataset_id, key, page):

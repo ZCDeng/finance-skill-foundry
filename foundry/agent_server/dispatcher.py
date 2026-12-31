@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 import json
 from collections.abc import Callable
 from pathlib import Path
@@ -20,7 +21,7 @@ from foundry.context import CallContext
 from foundry.errors import FoundryError
 from foundry.window import WindowStore
 
-from . import builtins
+from . import builtins, scenes
 from .subagents import Delegate, Subagents
 
 _CHILD = {"child", "childTools"}
@@ -42,6 +43,11 @@ def _authorize(var_root: Path, session_id: str, seat: str) -> CallContext:
     child = expected == "analysis" and bool(row.get("parent_session_id"))
     if row["role"] != expected or child != (seat in _CHILD):
         raise FoundryError("seat does not match the registered session")
+    bound = scenes.active_context.get()
+    if bound and expected == "analysis":
+        scenes.validate_turn(var_root, session_id)
+        ceiling = set(bound["snapshotIds"])
+        ctx = replace(ctx, snapshot_ids=tuple(s for s in ctx.snapshot_ids if s in ceiling))
     return ctx
 
 
@@ -113,6 +119,10 @@ def _analysis(ctx: CallContext, name: str, args: dict):
     if name == "analysis-state":
         return _state(ctx, service)
     if name == "analysis-refresh":
+        if scenes.active_context.get():
+            return dict(task_id=ctx.task_id, session_id=ctx.session_id,
+                        context_revision=ctx.context_revision, snapshot_ids=list(ctx.snapshot_ids),
+                        notice="本轮引用范围已固定。要使用新资料，请在下一轮重新选择。")
         ids = [r["id"] for r in service.published_datasets()]
         row = ctx.task.update_session_context(ctx.session_id, snapshot_ids=ids)
         return dict(task_id=ctx.task_id, session_id=ctx.session_id, context_revision=row["context_revision"],
@@ -122,7 +132,9 @@ def _analysis(ctx: CallContext, name: str, args: dict):
         analysis_cli._reject_reserved_dataset_kind(metadata)
         result = service.add_dataset(analysis_cli._uploaded_path(ctx, args["path"]),
                                      name=args["name"], metadata=metadata, allowed=allowed)
-        if not result.get("duplicate_of"):
+        if not result.get("duplicate_of") and scenes.active_context.get():
+            result["notice"] = "新资料已归档，请在下一轮重新选择后使用。"
+        elif not result.get("duplicate_of"):
             row = ctx.task.update_session_context(ctx.session_id, snapshot_ids=[*ctx.snapshot_ids, result["id"]])
             result["context_revision"] = row["context_revision"]
             result["structure_proposal"] = analysis_cli._propose_structure(ctx, result, "assistant")
@@ -189,17 +201,19 @@ def _finance(ctx: CallContext, command: str, args: dict):
         batches = SourceRefreshService(ctx.task, allowed=set(ctx.snapshot_ids)).batches_in_view()
         return {"batches": [r for r in batches
                             if (r.get("dataset_id") or r.get("prior_snapshot_id")) in ctx.snapshot_ids]}
-    if command.startswith(("detail-", "collection-")):
+    # Collection variance and staffing use FinanceStore, not the detail importer.
+    billing_commands = {
+        "detail-list": lambda store: store.list(),
+        "detail-propose": lambda store: store.propose(args["detail_id"], args["mapping"]),
+        "collection-caliber": lambda store: store.caliber(),
+        "collection-caliber-propose": lambda store: store.caliber_propose(spec.get("params"), spec.get("note", "")),
+        "collection-run": lambda store: store.collection_run(spec),
+        "collection-run-read": lambda store: store.read_run(args["run_id"]),
+    }
+    if command in billing_commands:
         from foundry.billing_detail import BillingDetailStore
         billing = BillingDetailStore(ctx.task, actor="assistant", session_id=ctx.session_id)
-        return {
-            "detail-list": billing.list,
-            "detail-propose": lambda: billing.propose(args["detail_id"], args["mapping"]),
-            "collection-caliber": billing.caliber,
-            "collection-caliber-propose": lambda: billing.caliber_propose(spec.get("params"), spec.get("note", "")),
-            "collection-run": lambda: billing.collection_run(spec),
-            "collection-run-read": lambda: billing.read_run(args["run_id"]),
-        }[command]()
+        return billing_commands[command](billing)
     service = FinanceStore(ctx.task, context_revision=ctx.context_revision, **scope)
     if command == "list-finance-context":
         return service.list_finance_context()

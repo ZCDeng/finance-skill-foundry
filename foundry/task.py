@@ -370,6 +370,7 @@ class Task:
         parent_session_id: str | None = None,
         parent_context_revision: int | None = None,
         workspace_path: Path | None = None,
+        web_snapshot_ids: list[str] | None = None,
     ) -> dict[str, Any]:
         """Register a trusted session once, with a durable task/window context.
 
@@ -411,7 +412,7 @@ class Task:
                     raise FoundryError("an existing session cannot change its parent")
                 source = existing if existing is not None else parent
                 target_window = window_id if window_id is not None else (source or {}).get("window_id")
-                if source is None and target_window is None:
+                if source is None and target_window is None and web_snapshot_ids is None:
                     windows = self.windows()
                     target_window = windows[-1]["window_id"] if windows else None
                 if source and (parent is not None or source.get("parent_session_id")):
@@ -431,20 +432,38 @@ class Task:
                         raise FoundryError("a child session cannot change its inherited workspace")
                     workspace = str(resolved)
                 if existing is None:
+                    web_scope = {}
+                    if parent is not None:
+                        snapshot_ids = list(parent.get("snapshot_ids") or [])
+                        if "web_period_result_id" in parent:
+                            from foundry.agent_server.scenes import active_context
+
+                            web_scope["web_period_result_id"] = parent["web_period_result_id"]
+                            turn = active_context.get()
+                            if turn and turn.get("_sessionId") == parent_session_id:
+                                # A detached job must retain a narrower custom
+                                # selection even after the turn context exits.
+                                selected = set(turn["snapshotIds"])
+                                snapshot_ids = [key for key in snapshot_ids if key in selected]
+                    elif web_snapshot_ids is not None:
+                        snapshot_ids = list(web_snapshot_ids)
+                        web_scope["web_period_result_id"] = self._check_web_snapshots(snapshot_ids)
+                    else:
+                        snapshot_ids = sorted(
+                            path.parent.name for path in (self.root / "analysis" / "datasets").glob("*/meta.json")
+                            if TASK_ID_RE.fullmatch(path.parent.name)
+                        )
                     row = {
                         "session_id": cleaned, "task_id": self.id, "role": role,
                         "opened_at": now_iso(), "window_id": target_window,
                         "context_revision": 1, "workspace_id": self.id,
                         "workspace_path": workspace,
-                        "snapshot_ids": list(parent.get("snapshot_ids") or []) if parent is not None else sorted(
-                            path.parent.name for path in (self.root / "analysis" / "datasets").glob("*/meta.json")
-                            if TASK_ID_RE.fullmatch(path.parent.name)
-                        ),
+                        **web_scope, "snapshot_ids": snapshot_ids,
                         "context_history": [],
                         **({} if parent is None else {
                             "parent_session_id": parent_session_id,
                             "parent_context_revision": parent.get("context_revision", 1),
-                            "snapshot_ceiling": list(parent.get("snapshot_ids") or []),
+                            "snapshot_ceiling": list(snapshot_ids),
                         }),
                         **({} if leader_verbatim is None else {"leader_verbatim": leader_verbatim}),
                     }
@@ -497,6 +516,17 @@ class Task:
             "context_updated_at": now_iso(),
         }
 
+    def _check_web_snapshots(self, ids):
+        # Called under the task lock. A CLI refresh or an import must not add
+        # historical snapshots to a registered Web session, even between turns.
+        from foundry.context import web_period, web_snapshots
+
+        window = web_period(self)
+        _, visible = web_snapshots(self, window)
+        if not set(ids) <= {item["id"] for item in visible}:
+            raise FoundryError("资料不属于当前期间，请重新打开对话")
+        return window["id"] if window else None
+
     def update_session_context(
         self, session_id: str, *, window_id: str | None = None,
         snapshot_ids: list[str] | None = None,
@@ -534,6 +564,9 @@ class Task:
                     # Concurrent imports append their immutable snapshots rather
                     # than dropping a snapshot added since the caller resolved.
                     merged = list(dict.fromkeys([*row.get("snapshot_ids", []), *snapshot_ids]))
+                    if ("web_period_result_id" in row
+                            and self._check_web_snapshots(merged) != row["web_period_result_id"]):
+                        raise FoundryError("会话期间已改变，请重新打开对话")
                     if row.get("snapshot_ids", []) != merged:
                         changes["snapshot_ids"] = merged
                 if not changes:

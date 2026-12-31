@@ -6,6 +6,8 @@ vi.mock('../src/views/analysis/ReportEditor.js', () => ({
   ReportEditor: () => <div>文稿正文</div>,
   PdfComparison: ({ page }: { page?: number }) => <div>PDF 原页 {page}</div>,
 }));
+import { Review } from '../src/web/Reports.js';
+import type { Workspace } from '../src/web/api.js';
 import { DraftEditor } from '../src/views/analysis/DraftEditor.js';
 import { ReportReviewPanel, candidateWords, gapWords, groupedNumber, reviewPlace, type ReportReview } from '../src/views/analysis/ReportReviewPanel.js';
 
@@ -168,6 +170,24 @@ describe('draft view', () => {
   };
   const draft = { ...common, id: 'c'.repeat(32), title: '八月月报', body: '营业成本本月实际 820 万元。', run_ids: [], claims: [],
     limitations: [], review_status: 'unreviewed', publication_status: 'draft', document } as unknown as AnalysisDraft;
+
+  it('passes only the reviewed revision and chosen source to the assistant and keeps the review on failure', async () => {
+    const financeCall = vi.fn(async () => ({ ok: true, value: review }));
+    (globalThis as unknown as { foundry: Partial<Bridge> }).foundry = { financeCall: financeCall as unknown as Bridge['financeCall'] };
+    const ask = vi.fn().mockRejectedValue(new Error('暂未接收问题'));
+    const w = { task: { id: taskId }, state: { drafts: [{ ...draft, seq: 19 }, { ...draft, id: 'b'.repeat(32), title: '新稿', seq: 23 }] },
+      session: { user: { role: 'analyst' } }, readOnly: false, ask } as unknown as Workspace;
+    render(<Review w={w} />);
+    fireEvent.click(screen.getByRole('button', { name: draft.title }));
+    fireEvent.click(await screen.findByRole('button', { name: '核对这处来源' }));
+    expect(await screen.findByText('暂未接收问题')).toBeTruthy();
+    expect(ask).toHaveBeenCalledWith(expect.stringContaining('利润表!B5'), draft.id, {
+      requireAck: true, context: { scene: 'report', refs: [
+        { kind: 'draft', draftId: draft.id, revision: 19 }, { kind: 'dataset', snapshotId: dataset },
+      ] },
+    });
+    expect(screen.getByRole('button', { name: '查看源区域 利润表!B5' })).toBeTruthy();
+  });
 
   it('reviews a saved imported draft by its id and leaves the draft as it was', async () => {
     const financeCall = vi.fn(async (_task: string, command: string): Promise<Answer<Record<string, unknown>>> => ({

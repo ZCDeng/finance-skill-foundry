@@ -152,7 +152,7 @@ function BriefWords({ part, sources }: { part: BriefPart; sources: Sources }) {
     const run = runs.find((row) => row.id === ref.run_id);
     const view = run ? figureView({ kind: 'figure', select: { match: ref.match, column: ref.column } } as DashboardCard, run) : null;
     if (!run || !view) return <Figure text={part.text} />;
-    return <FigureSource text={part.text} info={figureSource(contextOf(run), view.row, { metric: ref.metric, part: view.part, value: view.value, facts: view.facts })} />;
+    return <FigureSource text={part.text} info={figureSource(contextOf(run), view.row, { metric: ref.metric, part: view.part, column:ref.column, value: view.value, facts: view.facts })} />;
   }
   const card = cards.find((row) => row.id === ref.card_id);
   const run = card ? runs.find((row) => row.id === card.run_id) : undefined;
@@ -160,7 +160,7 @@ function BriefWords({ part, sources }: { part: BriefPart; sources: Sources }) {
   if (!card || !run || !view) {
     return <Opens label={`${part.text}，到看板看这张卡`} onClick={() => onOpen('dashboard')}>{part.text}</Opens>;
   }
-  const now = figureSource(contextOf(run), view.row, { metric: card.title, part: view.part, value: view.value, facts: view.facts });
+  const now = figureSource(contextOf(run), view.row, { metric: card.title, part: view.part, column:card.select.column, value: view.value, facts: view.facts });
   if (ref.kind === 'card') return <FigureSource text={part.text} info={now} />;
   return <FigureSource text={part.text} info={ref.kind === 'card_before' ? before(card, part.text, runs, contextOf) : moved(card, part.text, now)} />;
 }
@@ -178,7 +178,7 @@ function before(card: DashboardCard, text: string, runs: AnalysisRun[], contextO
   if (said.months) facts.push(['期间', `${formatPeriod(said.months[0])} → ${formatPeriod(said.months[1])}`]);
   if (said.carried_from) facts.push(['来自', `「${said.carried_from.title}」的看板`]);
   return {
-    metric: card.title, part: '重算前', value: text, facts, sources: [],
+    metric: card.title, comparison:true, part: '重算前', value: text, facts, sources: [],
     files: run ? runFiles(contextOf(run)) : [],
     computed: run ? `${when(run.created_at)} 计算` : '上一次计算，在另一个任务里',
     stale: false, runId: said.from_run_id,
@@ -189,5 +189,5 @@ function before(card: DashboardCard, text: string, runs: AnalysisRun[], contextO
 function moved(card: DashboardCard, text: string, now: FigureSourceInfo): FigureSourceInfo {
   const said = card.recomputed!;
   const facts: [string, string][] = [['重算前', said.before?.display ?? '—'], ['现在', said.after?.display ?? '—'], ...now.facts];
-  return { ...now, part: '较重算前', value: text, facts };
+  return { ...now, row:undefined, column:undefined, comparison:true, part: '较重算前', value: text, facts };
 }

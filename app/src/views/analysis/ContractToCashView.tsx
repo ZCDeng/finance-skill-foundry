@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { RiAlertLine, RiArrowDownSLine, RiArrowUpSLine, RiSearchLine } from '@remixicon/react';
 import type { AnalysisRun } from '../../bridge.js';
+import { RunAsk } from '../../web/BusinessAsk.js';
 import { Drawer, DrawerBody, DrawerFooter, DrawerHeader } from '../../components/boardui/base/drawer/drawer.js';
 import { SegmentedControl, SegmentedControlItem } from '../../components/boardui/base/segmented-control/segmented-control.js';
 import { Button } from '../../components/ui/button.js';
@@ -172,10 +173,6 @@ function rateBarPercent(rate: string | null | undefined): number | null {
   return Math.max(0, Math.min(100, parsed * 100));
 }
 
-function projectRowKey(row: ContractToCashRow, index: number): string {
-  return row.project_id ?? row.project ?? `row-${index}`;
-}
-
 const EXTRA_COLUMNS: { key: keyof ContractToCashRow; label: string; numeric?: boolean; rate?: boolean }[] = [
   { key: 'c2c_accrued_full_amount', label: '满收应计费', numeric: true },
   { key: 'c2c_vacancy_adjustment_amount', label: '空置调整', numeric: true },
@@ -205,11 +202,13 @@ export function ContractToCashView({ run, actions, technical }: {
   const [query, setQuery] = useState('');
   const [cityFilter, setCityFilter] = useState('');
   const [gapFilter, setGapFilter] = useState<'all' | 'gap'>('all');
-  const [inspectedKey, setInspectedKey] = useState<string | null>(null);
+  const [selected, select] = useState<ContractToCashRow | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
 
   const unit = result.unit || '元';
   const rows = result.rows ?? [];
+  // Project names and even customer-provided IDs may repeat. Only the result row identifies this selection.
+  const positions = useMemo(() => new Map(rows.map((row,index)=>[row,index])), [rows]);
   const projectRows = useMemo(() => rows.filter((r) => r.row_type === 'project'), [rows]);
   const chainGapRows = useMemo(() => rows.filter((r) => r.row_type === 'chain_gap'), [rows]);
   const cityRows = useMemo(() => rows.filter((r) => r.row_type === 'city'), [rows]);
@@ -259,18 +258,21 @@ export function ContractToCashView({ run, actions, technical }: {
   const excluded = result.excluded_detail_rows ?? [];
   const diagnostics = result.diagnostics ?? [];
   const ruleSources = result.rule_sources ?? {};
-  const inspectedIndex = inspectedKey ? filteredProjects.findIndex((row, index) => projectRowKey(row, index) === inspectedKey) : -1;
+  const inspectedIndex = selected ? filteredProjects.indexOf(selected) : -1;
   const inspected = inspectedIndex >= 0 ? filteredProjects[inspectedIndex] : null;
   const inspectedContracts = useMemo(() => {
     if (!inspected) return [];
     const name = inspected.project?.trim();
     const id = inspected.project_id?.trim();
+    const uniqueName = name && !projectRows.some(row=>row!==inspected && row.project?.trim()===name);
+    const uniqueId = id && !projectRows.some(row=>row!==inspected && row.project_id?.trim()===id);
     return details.filter((item) => {
       const key = String(item.project_key ?? '').trim();
       const itemId = String(item.project_id ?? '').trim();
-      return (name && key === name) || (id && (itemId === id || key === id));
+      if (itemId) return uniqueId && itemId===id;
+      return (uniqueId && key===id) || (uniqueName && key===name);
     });
-  }, [inspected, details]);
+  }, [inspected, details, projectRows]);
   const filtering = Boolean(query.trim() || cityFilter || gapFilter !== 'all');
 
   return <div className="analysis-c2c-view">
@@ -367,9 +369,8 @@ export function ContractToCashView({ run, actions, technical }: {
             <tr>{columns.map((col) => <th key={col.key} className={[col.numeric ? 'num' : '', !fullColumns && col.secondary ? 'analysis-c2c-col--secondary' : ''].filter(Boolean).join(' ') || undefined}>{col.label}</th>)}</tr>
           </thead>
           <tbody>
-            {pageRows.map((row, rowOffset) => {
-              const rowKey = projectRowKey(row, currentPage * PAGE_SIZE + rowOffset);
-              return <tr key={rowKey} className="fnd-table__open" data-selected={inspectedKey === rowKey || undefined}>
+            {pageRows.map((row) => {
+              return <tr key={positions.get(row)} className="fnd-table__open" data-selected={inspected === row || undefined}>
                 {columns.map((col) => {
                   const raw = row[col.key];
                   const estimated = Boolean(row.c2c_estimated_columns?.includes(col.key));
@@ -379,7 +380,7 @@ export function ContractToCashView({ run, actions, technical }: {
                   const cls = [col.numeric ? 'num' : '', !fullColumns && col.secondary ? 'analysis-c2c-col--secondary' : ''].filter(Boolean).join(' ') || undefined;
                   return <td key={col.key} className={cls} title={estimated ? '依赖未确认口径，计为估算' : undefined}>
                     {col.key === 'project' ? (
-                      <button type="button" className="fnd-linkish" onClick={() => setInspectedKey(rowKey)}>{text}</button>
+                      <button type="button" className="fnd-linkish" onClick={() => select(row)}>{text}</button>
                     ) : col.numeric ? <Figure text={text} /> : text}
                     {estimated ? <span className="analysis-c2c-est">估</span> : null}
                   </td>;
@@ -398,7 +399,7 @@ export function ContractToCashView({ run, actions, technical }: {
 
     <Drawer
       isOpen={Boolean(inspected)}
-      onOpenChange={(open) => { if (!open) setInspectedKey(null); }}
+      onOpenChange={(open) => { if (!open) select(null); }}
       placement="end"
       size="lg"
       aria-label="项目合同到收款详情"
@@ -449,13 +450,14 @@ export function ContractToCashView({ run, actions, technical }: {
         <DrawerFooter className="analysis-c2c-drawer__footer">
           <span className="analysis-note">{`${inspectedIndex + 1} / ${filteredProjects.length}`}</span>
           <div className="analysis-actions">
+            <RunAsk run={run} row={positions.get(inspected)} topic="contract" variant="outline" size="sm" onOpen={()=>select(null)}>核对这个项目</RunAsk>
             <Button
               variant="outline"
               size="sm"
               type="button"
               disabled={inspectedIndex <= 0}
               onClick={() => {
-                if (inspectedIndex > 0) setInspectedKey(projectRowKey(filteredProjects[inspectedIndex - 1], inspectedIndex - 1));
+                if (inspectedIndex > 0) select(filteredProjects[inspectedIndex - 1]);
               }}
             >
               <RiArrowUpSLine size={14} aria-hidden />上一项
@@ -467,7 +469,7 @@ export function ContractToCashView({ run, actions, technical }: {
               disabled={inspectedIndex < 0 || inspectedIndex >= filteredProjects.length - 1}
               onClick={() => {
                 if (inspectedIndex >= 0 && inspectedIndex < filteredProjects.length - 1) {
-                  setInspectedKey(projectRowKey(filteredProjects[inspectedIndex + 1], inspectedIndex + 1));
+                  select(filteredProjects[inspectedIndex + 1]);
                 }
               }}
             >

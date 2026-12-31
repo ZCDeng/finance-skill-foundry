@@ -234,7 +234,7 @@ class OwnerAging:
             rows = db.execute(f"SELECT {names},{totals} FROM filtered "
                               + ("WHERE bill_id IS NOT NULL " if level == "bill" else "")
                               + "GROUP BY ALL HAVING sum(balance)>0 "
-                              "ORDER BY sum(balance) DESC").fetchall()
+                              f"ORDER BY sum(balance) DESC, {names}").fetchall()
             buckets = db.execute("SELECT bucket,sum(balance) FROM filtered GROUP BY bucket").fetchall()
             top = db.execute("SELECT property_id,sum(balance) FROM filtered GROUP BY property_id "
                              "HAVING sum(balance)>0 ORDER BY sum(balance) DESC, property_id LIMIT 10").fetchall() if detail else []

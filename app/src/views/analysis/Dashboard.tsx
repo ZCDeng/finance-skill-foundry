@@ -32,6 +32,7 @@ import { cardSignature, isWhatIf, type CardDraft, type CarryAttempt, type CarryB
 import { newerRun, TEMPLATES, type Template } from './dashboardTemplates.js';
 import { drawsOn, figureView, rankItems, sameMatch } from './dashboardViews.js';
 import { acceptedCard, buildSnapshot, type SnapshotTask } from './dashboardSnapshot.js';
+import type { FinanceRef } from '../../types/financeContext.js';
 import type { SnapshotFormat } from '../../lib/reports/dashboard-snapshot.js';
 import { errorText, unwrap } from './shared.js';
 import './Dashboard.css';
@@ -175,7 +176,9 @@ function freshCards(template: Template, runs: AnalysisRun[], cards: DashboardCar
   return template.cards(runs).filter((draft) => !shown.has(cardSignature(draft)));
 }
 
+type BoardAsk = (prompt: string, source?: FinanceRef) => Promise<void>;
 type CardActions = {
+  onAsk?: BoardAsk;
   readOnly: boolean;
   busy: boolean;
   act(label: string, edit: Edit): void;
@@ -207,7 +210,8 @@ function accept(card: DashboardCard, signer: string): DashboardCard {
   return { ...card, state: 'accepted', ...(signer ? { accepted_by: signer } : {}) };
 }
 
-export function DashboardView({ grouped, task, state, runs, analyses, datasets, superseded = [], readOnly, tour, onOpenResult }: {
+export function DashboardView({ grouped, task, state, runs, analyses, datasets, superseded = [], readOnly, tour, onOpenResult, onAsk }: {
+  onAsk?: BoardAsk;
   /** The task the board is on, as the page names it; without it the board has no export. */
   task?: SnapshotTask & { id: string };
   grouped?: boolean;
@@ -251,7 +255,13 @@ export function DashboardView({ grouped, task, state, runs, analyses, datasets, 
     setBusy(true); setError(''); setSaid('');
     void change(edit).then(() => setSaid(label), (failure) => setError(errorText(failure))).finally(() => setBusy(false));
   };
-  const actions: CardActions = { readOnly, busy, act, onOpenResult, signer };
+  const ask: BoardAsk | undefined = onAsk && !readOnly ? async (prompt, source) => {
+    setBusy(true); setError('');
+    try { await onAsk(prompt, source); }
+    catch (failure) { setError(errorText(failure)); }
+    finally { setBusy(false); }
+  } : undefined;
+  const actions: CardActions = { readOnly, busy, act, onOpenResult, signer, onAsk: ask };
   const cardActions = (card: DashboardCard) => fromTopic(card) ? {...actions, readOnly:true, onOpenResult:undefined} : actions;
   const accepted = board.filter(acceptedCard).length;
   // 汇报模式 shows what the one-page export would, then the what-ifs as what-ifs; a card still waiting stays off.
@@ -310,9 +320,9 @@ export function DashboardView({ grouped, task, state, runs, analyses, datasets, 
     {error && <p role="alert" className="analysis-message analysis-message--error">{error}</p>}
     {said && <p role="status" className="analysis-message">{said}</p>}
     {news ? <NewsLine news={news} onDismiss={dismiss} /> : null}
-    {state.carryAttempt?.failed.length ? <CarryRecovery state={state} busy={busy} readOnly={readOnly} setBusy={setBusy} setError={setError} /> : null}
+    {state.carryAttempt?.failed.length ? <CarryRecovery onAsk={ask} state={state} busy={busy} readOnly={readOnly} setBusy={setBusy} setError={setError} /> : null}
     {!board.length && !proposed.length ? <>
-      {!readOnly && !state.carryAttempt?.failed.length ? <CarryOffers state={state} busy={busy} setBusy={setBusy} setError={setError} /> : null}
+      {!readOnly && !state.carryAttempt?.failed.length ? <CarryOffers onAsk={ask} state={state} busy={busy} setBusy={setBusy} setError={setError} /> : null}
       <TemplateChooser runs={runs} cards={cards} readOnly={readOnly} busy={busy} onAdd={addTemplate} />
     </> : <>
       <div className="dashboard__summary">
@@ -465,10 +475,14 @@ function carryBlocks(attempt: CarryAttempt): CarryBlock[] {
   return [...grouped.values()];
 }
 
-function askCarryRepair(source: string, target: string | null | undefined, blocked: CarryBlock[]) {
-  askWith(`请修复看板跨期带入失败的计算。来源任务 ${source}；目标期间 ${target || '使用当前任务已确认的期间'}。\n`
+function askCarryRepair(source: string, target: string | null | undefined, blocked: CarryBlock[], onAsk?: BoardAsk) {
+  // Cross-task runs can only be read via the recorded carry attempt. They are
+  // never current-task run references, even if the card has the same title.
+  const prompt = `请修复看板跨期带入失败的计算。来源任务 ${source}；目标期间 ${target || '使用当前任务已确认的期间'}。\n`
     + blocked.map((item) => `原运行 ${item.run_id}（影响 ${item.card_ids.length} 张卡）：${item.reason}`).join('\n')
-    + '\n按原运行去重调用 dashboard_repair_read，读取已授权的原算法；用 period_binding 声明当前期间，分别核对同比、累计区间和截止日，再调用 dashboard_repair_propose（run_id, spec）提议修复。先用原期间资料核对业务键、金额、单位和结果完整性，验证原月等价。保留历史记录和已成功带入的卡，不直接替换经理卡。修复提议通过后，由经理点「继续带入剩余卡」完成，新结果待经理重新认可。');
+    + '\n按原运行去重调用 dashboard_repair_read，读取已授权的原算法；用 period_binding 声明当前期间，分别核对同比、累计区间和截止日，再调用 dashboard_repair_propose（run_id, spec）提议修复。先用原期间资料核对业务键、金额、单位和结果完整性，验证原月等价。保留历史记录和已成功带入的卡，不直接替换经理卡。修复提议通过后，由经理点「继续带入剩余卡」完成，新结果待经理重新认可。';
+  if (onAsk) return onAsk(prompt);
+  askWith(prompt);
 }
 
 function CarryBlockList({ blocked }: { blocked: CarryBlock[] }) {
@@ -483,7 +497,8 @@ function CarryBlockList({ blocked }: { blocked: CarryBlock[] }) {
 }
 
 /** The backend keeps this attempt until the remaining cards are recovered, independent of the dismissible news. */
-function CarryRecovery({ state, busy, readOnly, setBusy, setError }: {
+function CarryRecovery({ onAsk, state, busy, readOnly, setBusy, setError }: {
+  onAsk?: BoardAsk;
   state: DashboardState; busy: boolean; readOnly: boolean; setBusy(value: boolean): void; setError(text: string): void;
 }) {
   const attempt = state.carryAttempt!;
@@ -501,7 +516,7 @@ function CarryRecovery({ state, busy, readOnly, setBusy, setError }: {
     <CarryBlockList blocked={blocked} />
     {!readOnly ? <>
       <div className="dashboard__tools">
-        {repairable.length ? <Button type="button" variant="outline" disabled={busy} onClick={() => askCarryRepair(attempt.from_task_id, attempt.target_period, repairable)}>让助手修复计算</Button> : null}
+        {repairable.length ? <Button type="button" variant="outline" disabled={busy} onClick={() => void askCarryRepair(attempt.from_task_id, attempt.target_period, repairable, onAsk)}>让助手修复计算</Button> : null}
         <Button type="button" variant="outline" disabled={busy} onClick={retry}>{`继续带入剩余卡（${attempt.failed.length} 张）`}</Button>
       </div>
       {missing ? <p className="analysis-note">先补齐同名资料并确认表结构，再继续带入。</p> : null}
@@ -514,7 +529,8 @@ function CarryRecovery({ state, busy, readOnly, setBusy, setError }: {
  * 从别的任务带过来: last month's board onto this empty one. Each card's calculation runs on this task's files of the
  * same names, so a board can come over once the month's pack is in and its tables confirmed.
  */
-function CarryOffers({ state, busy, setBusy, setError }: {
+function CarryOffers({ onAsk, state, busy, setBusy, setError }: {
+  onAsk?: BoardAsk;
   state: DashboardState; busy: boolean; setBusy(value: boolean): void; setError(text: string): void;
 }) {
   const [offers, setOffers] = useState<CarryOffer[] | null>(null);
@@ -542,7 +558,7 @@ function CarryOffers({ state, busy, setBusy, setError }: {
       const attempt = out?.carry_attempt;
       if (attempt?.failed.length) {
         const repairable = carryBlocks({ ...attempt, failed: attempt.failed.filter((item) => item.code !== 'missing_files') });
-        if (repairable.length) askCarryRepair(attempt.from_task_id, attempt.target_period, repairable);
+        if (repairable.length) return askCarryRepair(attempt.from_task_id, attempt.target_period, repairable, onAsk);
       }
       else if (out?.failed.length) throw new Error('带入恢复记录尚未保存，请重新读取看板后再试。');
     }).catch((failure) => setError(errorText(failure))).finally(() => setBusy(false));
@@ -624,12 +640,15 @@ function BoardCard({ card, run, contextOf, actions, newer, presenting = false, s
 }) {
   const [asTable, setAsTable] = useState(false);
   let body: ReactNode = null;
+  let source: FinanceRef | undefined = run && card.kind !== 'figure' ? { kind: 'run', runId: run.id } : undefined;
   let canToggleTable = false;
   if (!run) body = <p className="analysis-note">这张卡读的计算结果已经不在这个任务里了，可以移除。</p>;
   else if (card.kind === 'figure') {
     const view = figureView(card, run);
     if (!view) body = <p className="analysis-note">这次结果里找不到这一行，可以移除。</p>;
     else {
+      const row = run.result?.rows?.indexOf(view.row);
+      if (row != null && row >= 0) source = { kind: 'run', runId: run.id, row, column: card.select.column };
       const info = figureSource(contextOf(run), view.row, { metric: card.title, part: view.part, value: view.value, facts: view.facts });
       body = <>
         <p className="dashboard-card__subject">{view.subject}</p>
@@ -729,13 +748,15 @@ function BoardCard({ card, run, contextOf, actions, newer, presenting = false, s
       {run ? <p className="dashboard-card__basis"><span>{`${when(run.created_at)} 计算`}</span>
         {card.state === 'accepted' && card.accepted ? <span>{`${when(card.accepted.at)} ${card.accepted.by ? `${card.accepted.by} ` : ''}认可`}</span> : null}
         {stale ? <span className="dashboard__stale">资料已更新，待重算</span> : null}</p> : null}
-      {presenting ? null : <Actions card={card} run={run} actions={actions} newer={newer} />}
+      {presenting ? null : <Actions card={card} run={run} source={source} actions={actions} newer={newer} />}
     </footer>
   </article>;
 }
 
-function Actions({ card, run, actions, newer }: { card: DashboardCard; run?: AnalysisRun; actions: CardActions; newer?: AnalysisRun }) {
-  const { readOnly, busy, act, onOpenResult, signer } = actions;
+function Actions({ card, run, source, actions, newer }: {
+  card: DashboardCard; run?: AnalysisRun; source?: FinanceRef; actions: CardActions; newer?: AnalysisRun;
+}) {
+  const { readOnly, busy, act, onOpenResult, onAsk, signer } = actions;
   const set = (state: DashboardCard['state'], label: string) => act(label, (now) => now.map((item) => (item.id !== card.id ? item
     : state === 'accepted' ? accept(item, signer) : { ...item, state })));
   const remove = (label: string) => act(label, (now) => now.filter((item) => item.id !== card.id));
@@ -752,6 +773,8 @@ function Actions({ card, run, actions, newer }: { card: DashboardCard; run?: Ana
         ? { ...item, run_id: newer.id, state: item.state === 'accepted' ? 'pinned' : item.state } : item)))}>
       <RiRefreshLine size={14} aria-hidden />换成新结果</Button>}
     {!readOnly && card.state !== 'explore' && <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => remove(`已从看板移除「${card.title}」。`)}>移除</Button>}
+    {!readOnly && onAsk && source && <Button type="button" size="sm" variant="ghost" disabled={busy}
+      onClick={() => void onAsk(`请核对看板卡片「${card.title}」的计算来源、口径和变化，区分实际数与情景。只提议修改，保留原有认可记录。`, source)}>核对这张卡</Button>}
     {run && onOpenResult && <Button type="button" size="sm" variant="ghost" onClick={() => onOpenResult(run)}>打开结果<RiArrowRightLine size={14} aria-hidden /></Button>}
   </div>;
 }
