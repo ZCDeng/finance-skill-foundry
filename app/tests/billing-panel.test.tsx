@@ -361,3 +361,19 @@ it('combines confirmed city runs using the verified server amounts and resets wh
   fireEvent.click(checks[1]);
   expect(panel.queryByText('55.00%')).toBeNull();
 });
+
+it('shows the city and original workbook cell for an automatic comparison without filling a manual override', async () => {
+  const current = run('8', 'confirmed');
+  current.params.reported = {};
+  const row = current.result.figures.reported!.collection_rate_current;
+  Object.assign(row, {source:'城市公司明细表!M26',city:'海口城市公司'});
+  mount({
+    details: [table('receivable', '1', true), table('receipt', '2', true), table('property', '3', true)],
+    caliber: { defaults, confirmed: null, proposed: null, effective: defaults, versions: [] }, runs:[current],
+  });
+  render(<BillingPanel taskId="t" period="2026-08" />);
+  const result = await screen.findByRole('article',{name:'收缴率结果'});
+  expect(result.textContent).toContain('本年收缴率不符');
+  expect(result.textContent).toContain('海口城市公司 · 城市公司明细表!M26');
+  expect((screen.getByLabelText('套表填报的本年收缴率') as HTMLInputElement).value).toBe('');
+});

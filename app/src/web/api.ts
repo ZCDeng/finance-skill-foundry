@@ -7,7 +7,7 @@ export type Session = { csrfToken: string; workspaceId: string; user: { id: stri
 export type WindowResult = {
   id: string; period: string; version: number; sample?: boolean; previous_id?: string; as_of: string; currency: string;
   unit: string; close_status: string; source_system: string; imported_by: string; task_id: string;
-  warnings?: (string | { message: string; blocking?: boolean })[];
+  warnings?: (string | { message: string; blocking?: boolean; code?: string })[];
 };
 export type Periods = {
   windows: WindowResult[];

@@ -68,7 +68,7 @@ export interface CollectionFigures {
   collection_rate_total: string | null; outstanding: string; advance_balance: string;
   waiver: string; waiver_rate: string | null; households: number; households_settled: number; household_rate: string | null;
   properties_billed: number;
-  reported?: Record<string, { reported: string; computed: string | null; difference_points: string | null }>;
+  reported?: Record<string, { reported: string; computed: string | null; difference_points: string | null; source?: string; city?: string }>;
 }
 export interface CollectionIssue { code: string; rows: number; amount: string; lines: string[] }
 export interface CollectionRunCaliber { version: number | null; status: 'confirmed' | 'default' | 'trial'; differs: string[] }
@@ -80,6 +80,7 @@ export interface CollectionRun {
   result: {
     window: { year_start: string; as_of: string; as_of_period: string };
     figures: CollectionFigures;
+    comparison_notice?: string;
     related?: { owners: string[]; only: CollectionFigures; excluded: CollectionFigures };
     groups?: { key: Record<string, string | null>; figures: CollectionFigures }[];
     quality: CollectionIssue[];

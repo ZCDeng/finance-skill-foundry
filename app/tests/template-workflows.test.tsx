@@ -73,3 +73,19 @@ it('sends the selected comparison month to the issues API and filtered export', 
   expect(exportURL.searchParams.get('compare_period')).toBe('2026-07');
   expect(exportURL.searchParams.get('level')).toBe('提醒');
 });
+
+it('summarizes unresolved dates and shows exact cell addresses even beyond the first page', async () => {
+  const date = {rule:'无效日期',table:'月结分录',level:'影响结果',impact:'期间归属',message:'请回查原始凭证',
+    rows:['B2','D60'],amount:null,count:2,unit:'元',change:'新出现'};
+  const issues = [
+    ...Array.from({length:45},(_,i)=>({...date,rule:'其他',id:String(i)})),
+    {...date,id:'active'}, {...date,id:'resolved',change:'已消失'}, {...date,id:'accepted',reason:'已复核'},
+  ];
+  vi.stubGlobal('fetch',vi.fn(async (url:string)=>({ok:true,json:async()=>
+    url==='/api/session'?{user:{role:'manager'},workspaceId:'w'}:url.endsWith('/import-templates')?[]:{issues}})));
+  render(<DataIssues taskId="task"/>);
+  fireEvent.click(await screen.findByRole('button',{name:'无效日期（2 处）'}));
+  expect(screen.getByLabelText('问题处理').textContent).toContain('B2、D60');
+  fireEvent.change(screen.getByLabelText('版本对比'),{target:{value:'已消失'}});
+  expect(screen.queryByLabelText('待核查异常')).toBeNull();
+});

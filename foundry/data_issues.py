@@ -10,7 +10,8 @@ import re
 import tempfile
 import time
 import uuid
-from collections import defaultdict
+from collections import Counter, defaultdict
+from decimal import Decimal
 from pathlib import Path
 
 from openpyxl import Workbook, load_workbook
@@ -261,6 +262,7 @@ def import_workbook(task: Task, path: Path, *, actor="manager", mapping=None) ->
 
 def _billing(task):
     from foundry.billing_detail import BillingDetailStore
+    from foundry.finance_basis import current_window
 
     store = BillingDetailStore(task)
     latest = {}
@@ -305,10 +307,15 @@ def _billing(task):
                     file["sample_count"],
                 )
         yield {"source": source, "version": meta["id"], "issues": issues}
+
+    window = current_window(task, require_latest=False)
     for brief in store.runs():
         run = store.read_run(brief["id"])
         if not all(latest.get(k) == value["id"] for k, value in run["inputs"].items()):
             continue
+        reference = run["result"]["figures"].get("reported", {}).get("collection_rate_current")
+        if reference and (not window or run.get("period_result_id") == window["id"]):
+            yield _rate_check(run, reference)
         quality = run["result"].get("quality", [])
         yield {
             "source": "收缴核对",
@@ -340,6 +347,65 @@ def _billing(task):
                 for q in quality
             ],
         }
+
+
+def _rate_check(run, reference):
+    source = "本年收缴率核对"
+    delta = reference.get("difference_points")
+    issues = []
+    if delta is None or Decimal(delta) != 0:
+        origin = " · ".join(filter(None, (reference.get("city"), reference.get("source")))) or "手动填报"
+        actual = reference.get("computed")
+        reported = Decimal(reference["reported"]) * 100
+        text = f"{origin} 填报 {reported:.2f}%。"
+        if actual is not None:
+            text += f"明细为 {Decimal(actual) * 100:.2f}%，明细减填报为 {delta} 个百分点。"
+        else:
+            text += "本期无有效分母，不能按零收缴率处理。"
+        issues.append(_issue(source, {
+            "table": "收费明细", "rule": "本年收缴率不符" if actual is not None else "本年收缴率无法核对",
+            "key": "collection_rate_current", "count": 1, "private": True,
+            "level": "影响结果", "impact": "收缴率与回款分析", "amount": delta, "unit": "个百分点",
+            "message": f'截至 {run["params"]["as_of"]}，{text}请核对城市范围、纳入费项、减免、预收跨期及关联方口径。',
+        }))
+    return {"source": source, "version": run["id"], "issues": issues}
+
+
+def _calendar_checks(task):
+    from foundry.finance_basis import current_window
+    from foundry.period_quality import date_notice, read_checks
+    from foundry.period_result import PeriodResultStore
+
+    current = current_window(task, require_latest=False)
+    if not current or current.get("sample"):
+        return
+    windows = [current]
+    if current.get("previous_id") and current["task_id"] == task.id:
+        windows.insert(0, PeriodResultStore(task.store.var_root).get(current["previous_id"]))
+    # A sheet still needs to be present in the new pack to prove a correction.
+    records = {}
+    for window in windows:
+        checks = read_checks(task, window)
+        names = Counter(c["sheet"] for c in checks)
+        occurrences = Counter()
+        for check in checks:
+            sheet = check["sheet"]
+            pair = (sheet, check["file"])
+            occurrences[pair] += 1
+            key = [sheet] if names[sheet] == 1 else [*pair, occurrences[pair]]
+            source = "套表日期:" + _id(key)
+            issues = []
+            if check["count"]:
+                issues.append(_issue(source, {
+                    "table": sheet, "rule": "无效日期", "key": "calendar", "level": "影响结果",
+                    "message": check["file"] + " · " + date_notice(check),
+                    "rows": check["cells"], "count": check["count"], "private": True,
+                    "impact": "期间归属、账龄和跨月表结构复用",
+                }))
+            records.setdefault(source, []).append({"source": source, "version": window["id"], "issues": issues})
+    for versions in records.values():
+        if versions[-1]["version"] == current["id"]:
+            yield from versions
 
 
 def _reconcile(task, details, window):
@@ -491,7 +557,7 @@ def _history(task, role, allowed):
         if allowed is None or record.get("dataset_id") in allowed:
             history[record["source"]].append(record)
     if allowed is None and role in ("manager", "analyst"):
-        for stream in (_billing(task), _map_checks(task), _control_checks(task),
+        for stream in (_calendar_checks(task), _billing(task), _map_checks(task), _control_checks(task),
                        _execution_checks(task, history.get("实际执行"))):
             for record in stream:
                 history[record["source"]].append(record)
@@ -531,6 +597,10 @@ def list_issues(
             prior_row = old.get(key, {})
             previous_department = previous_decisions.get(prior_row.get("id"), {}).get("department")
             decision = decisions.get(issue["id"], {})
+            # An acceptance belongs to the observation reviewed by the manager.
+            # A different upload or calculation still needs its own review.
+            if decision.get("reason_version", latest["version"]) != latest["version"]:
+                decision = {k: v for k, v in decision.items() if not k.startswith("reason")}
             if compare_period and key not in current:
                 decision = {"department": previous_department}
             if table and table != issue["table"] or level and level != issue["level"]:
@@ -543,6 +613,12 @@ def list_issues(
                     "previous_count": prior_row.get("count"), "previous_amount": prior_row.get("amount"),
                     "previous_unit": prior_row.get("unit"), "previous_department": previous_department,
                     **decision}
+            if not item.get("message"):
+                item["message"] = {
+                    "超期预收": "对应账期超过收款月份 12 个月，请核查实际收款日期、对应账期和预收约定。",
+                    "未归类费项": "请按本企业口径确认物业费本体、增值服务和代收代缴的范围，再检查收缴率。",
+                    "账单无对应房产": "请对照应收明细和房产主数据的房产编号，核查缺失、改号和重复编号。",
+                }.get(item["rule"], "")
             if role not in ("manager", "analyst"):
                 item.update(message="", rows=[], reason="", draft="")
             result.append(item)
@@ -568,6 +644,8 @@ def decide(task, issue_id, action, value, *, actor, user_id="", allowed=None):
         root.mkdir(parents=True, exist_ok=True)
         decisions = _decisions(task)
         decision = decisions.setdefault(issue_id, {})
+        if action == "accept":
+            decision["reason_version"] = issue["version"]
         decision.update({field: value.strip(), field + "_by": user_id or actor, field + "_at": now_iso()})
         write_json_atomic(root / "decisions.json", decisions)
     return {**issue, **decision}
@@ -586,6 +664,9 @@ def export_issues(issues):
         resolved = issue["change"] == "已消失" and issue.get("previous_period") != issue.get("period")
         numbers = []
         for row in issue["rows"]:
+            if issue["rule"] == "无效日期" and re.fullmatch(r"[A-Z]{1,3}[0-9]+", str(row)):
+                numbers.append(str(row))
+                continue
             match = re.search(r"(\d+)\s*行?$", str(row))
             if match:
                 numbers.append(match.group(1))

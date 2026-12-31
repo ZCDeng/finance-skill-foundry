@@ -226,14 +226,18 @@ def _check_sheet(ws, sheet, index, header, mapping, unit, bad_unit, year):
             if None not in (area, price, annual):
                 # Allow for the supplied monthly price being rounded to four decimal places.
                 scale = 10000 if unit == "万元" else 1
-                difference = abs(area * price * 12 / scale - annual)
+                expected = area * price * 12 / scale
+                difference = abs(expected - annual)
                 if difference > (abs(area) * Decimal("0.0006") + Decimal("0.01")) / scale:
                     report(
                         "年化合同额不符",
                         "影响结果",
                         key,
                         [line],
-                        "计费面积 × 月单价 × 12 与年化合同额不符，需核对",
+                        f"{ws.title}!{get_column_letter(mapping['年化合同额'] + 1)}{line} 填报 {annual:,f} {unit}，"
+                        f"按计费面积 {area:,f} ㎡ × 月单价 {price:f} 元 × 12 "
+                        f"复算为 {expected:,f} {unit}，填报额偏{'高' if annual > expected else '低'} {difference:,f} {unit}。"
+                        "请核对计费面积、月单价、金额单位及是否另含其他收费项目。",
                         difference,
                     )
             billed, paid, balance = (

@@ -139,6 +139,7 @@ def test_demo_and_version_comparison(task, tmp_path):
     assert len(diffs) == 10 and sum(Decimal(r["amount"]) for r in diffs) == Decimal("142.6947")
     (issue,) = [r for r in problems if r["rule"] == "年化合同额不符"]
     assert issue["rows"] == [535] and round(Decimal(issue["amount"]), 2) == Decimal("154.33")
+    assert "P535" in issue["message"] and "偏高" in issue["message"] and "5,553.68939784" in issue["message"]
     rows = list(load_workbook(DEMO, read_only=True, data_only=True).worksheets[11].values)
     fix = list(rows[534])
     fix[15] = fix[13] * fix[14] * 12 / 10000

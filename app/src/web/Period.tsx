@@ -46,7 +46,12 @@ export function PeriodLibrary({w}:{w:Workspace}) {
       {w.periods.windows.map(row=><div key={row.id}>
         <button className="wa-row" onClick={()=>go('data',{period:row.period,version:String(row.version)})}>
           <b>{periodTitle(row)}</b>{row.source_system} · {row.currency} · {row.unit}<span>{row.imported_by}</span></button>
-        {row.warnings?.map((warning,i)=><p className="wa-notice" key={i}>{typeof warning==='string'?warning:warning.message}</p>)}
+        {row.warnings?.map((warning,i)=><p className={typeof warning!=='string' && warning.code==='invalid_calendar_date' ? 'wa-notice wa-quality-alert' : 'wa-notice'} key={i}>{typeof warning==='string'?warning:warning.message}</p>)}
+        {canEdit(session.user.role) && row.warnings?.some(item=>typeof item!=='string' && item.code==='invalid_calendar_date')
+          && !w.periods.windows.some(other=>other.period===row.period && other.version>row.version)
+          && <button type="button" className="wa-link" onClick={()=>go('data/issues',{period:row.period,version:String(row.version)})}>
+            查看无效日期和单元格
+          </button>}
       </div>)}
     </section>
     {task && w.state?.datasets.some(d=>d.kind==='workbook' || d.source_name?.toLowerCase().endsWith('.xlsx')) && <section className="wa-card"><h2>查看原始套表</h2>

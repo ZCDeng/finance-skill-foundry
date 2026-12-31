@@ -91,6 +91,8 @@
 .wa-progress input{width:100%;min-width:0;background:transparent;border:none;border-bottom:1px dashed var(--fnd-line)}
 .wa-error,.wa-notice,.wa-main [role=alert]{padding:12px 16px;border-radius:var(--fnd-radius-control);color:var(--fnd-muted);background:var(--fnd-surface-strong);overflow-wrap:anywhere}
 .wa-error,.wa-main [role=alert]{color:var(--fnd-negative)}
+.wa-quality-alert{margin-block:12px;border-inline-start:3px solid var(--fnd-warning);background:color-mix(in srgb,var(--fnd-warning) 7%,var(--fnd-surface));color:var(--fnd-warning)}
+.wa-quality-alert .wa-link[aria-pressed=true]{font-weight:600;text-decoration:underline}
 .wa-assistant,.wa-source{border-left:1px solid var(--fnd-line);background:var(--fnd-surface);width:clamp(360px,31vw,580px);min-width:0}
 .wa-assistant>.wa-split,.wa-assistant>p{padding:16px}
 .wa-assistant b{max-width:78%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}

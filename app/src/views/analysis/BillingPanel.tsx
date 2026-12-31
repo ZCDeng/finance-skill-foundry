@@ -391,7 +391,8 @@ function RunForm({ details, confirmed, caliber, last, period, disabled, running,
   const blocked = !chosen.receivable || !chosen.receipt ? '应收明细和实收明细都要先确认列。'
     : !/^\d{4}-\d{2}-\d{2}$/.test(asOf) ? '填统计截止日。'
     : !groupMapped ? `按${GROUPS.find(([id]) => id === group)?.[1]}分组要先在${KIND_LABELS[GROUP_KIND[group]]}里确认这一列。`
-    : reportedRate === null ? '套表填报的收缴率写成百分数，如 83.76。'
+    : reportedRate === null || (reportedRate != null && (Number(reportedRate)<0 || Number(reportedRate)>1))
+      ? '套表填报的本年收缴率应在 0% 到 100% 之间，如 83.76。'
     : caliber?.effective.exclude_related && !details.find((row) => row.id === chosen.property)?.confirmation?.mapping.owner
       ? '口径剔除关联方，要用确认了「产权归属」的房产主数据。' : '';
   const ids2 = useId();
@@ -409,7 +410,7 @@ function RunForm({ details, confirmed, caliber, last, period, disabled, running,
           {GROUPS.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
         </NativeSelect></FieldShell>
       <DecimalInput label="套表填报的本年收缴率" value={reported} onChange={setReported} unit="%" placeholder="可不填"
-        help="填了会列出明细算出的数和填报数差几个百分点。" />
+        help="留空时尝试匹配同一截止日、同一城市公司的套表数据。手填值优先。" />
     </div></fieldset>
     <div className="analysis-actions">
       <Button type="button" disabled={disabled || Boolean(blocked)} onClick={() => onRun({
@@ -460,10 +461,19 @@ function RunView({ taskId, run, runs, onPick }: { taskId: string; run: Collectio
       <div><dt>减免额</dt><dd><Figure text={formatAmount(figures.waiver)} /></dd></div>
       <div><dt>交清的户</dt><dd>{figures.households_settled.toLocaleString('en-US')} / {figures.households.toLocaleString('en-US')}（<Figure text={percent(figures.household_rate)} />）</dd></div>
     </dl>
+    {run.result.comparison_notice && <p role="status" className="wa-notice">{run.result.comparison_notice}</p>}
     {figures.reported?.collection_rate_current ? (() => {
       const row = figures.reported.collection_rate_current;
-      return <p className="analysis-billing-reported">套表填报本年收缴率 <Figure text={percent(row.reported)} />，明细算出 <Figure text={percent(row.computed)} />，差{' '}
-        <Figure text={`${row.difference_points ?? '—'} 个百分点`} />。{row.difference_points && row.difference_points !== '0.00' ? '看下面「收费系统标签和账期对不上」找原因。' : ''}</p>;
+      const differs = row.difference_points != null && Number(row.difference_points) !== 0;
+      return <div className={differs || row.computed == null ? 'wa-notice wa-quality-alert' : 'analysis-billing-reported'} role="status">
+        <strong>{row.computed == null ? '本年收缴率无法核对' : differs ? '本年收缴率不符' : '本年收缴率一致'}</strong>
+        <p>{row.source ? [row.city, row.source].join(' · ') : '手动填报'}</p>
+        {row.computed == null ? <p>明细缺少有效分母，不能把收缴率当作零。请核对应收账单和统计期间。</p> : <>
+          <p>套表填报本年收缴率 <Figure text={percent(row.reported)} />，明细算出 <Figure text={percent(row.computed)} />，差{' '}
+            <Figure text={`${row.difference_points ?? '—'} 个百分点`} />。</p>
+          {differs && <p>差额按明细减填报计算。请先核对城市、费项、减免、预收跨期和关联方范围，再下钻当期收缴率查看账单。</p>}
+        </>}
+      </div>;
     })() : null}
     {run.result.related ? <p className="analysis-note">关联方（产权归属为{run.result.related.owners.join('、')}）：只算关联方的综合收缴率 {percent(run.result.related.only.collection_rate_total)}，{''
       }剔除关联方后 {percent(run.result.related.excluded.collection_rate_total)}。</p> : null}

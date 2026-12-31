@@ -46,6 +46,10 @@ def index(user: Principal = Depends(principal)):
     tasks = [dict(t, kind="monthly", sample=True, period_result_id=by_task[t["id"]])
              if t["id"] in by_task else t for t in tasks]
     windows = [*store.windows(), *references]
+    if user.role == "admin":
+        windows = [{**w, "warnings": [item for item in w.get("warnings", [])
+                                      if not isinstance(item, dict) or item.get("code") != "invalid_calendar_date"]}
+                   for w in windows]
     if user.role == "viewer":
         tasks = [t for t in tasks if t["kind"] == "monthly"]
         windows = [{k: v for k, v in w.items() if k not in ("snapshot_ids", "warnings", "source_system")}
