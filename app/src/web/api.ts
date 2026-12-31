@@ -3,7 +3,10 @@ import type { AnalysisState, Answer, Bridge, FinanceContext, OverviewTask, Previ
 import type { Dashboard } from '../views/analysis/dashboardModel.js';
 import type { Go, Page, Role } from './menu.js';
 
-export type Session = { csrfToken: string; workspaceId: string; user: { id: string; role: Role } };
+export type Session = {
+  csrfToken: string; workspaceId: string; user: { id: string; role: Role; organizations?: string[] };
+  mustChangePassword?: boolean; passwordEnabled?: boolean;
+};
 export type WindowResult = {
   id: string; period: string; version: number; sample?: boolean; previous_id?: string; as_of: string; currency: string;
   unit: string; close_status: string; source_system: string; imported_by: string; task_id: string;

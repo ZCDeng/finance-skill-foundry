@@ -3,7 +3,7 @@ import type { AgentEvent } from '../types/agent.js';
 import type { ReportImportResult } from './reports/model.js';
 import type { Session } from '../web/api.js';
 
-export type WebSession = Session & { user: { organizations?: string[] } };
+export type WebSession = Session;
 
 type WebBridge = Required<Bridge>;
 type Result<K extends keyof WebBridge> = Extract<Awaited<ReturnType<WebBridge[K]>>, { ok: true }>['value'];
@@ -41,6 +41,29 @@ export const SESSION_EXPIRED = 'foundry:session-expired';
 export class SignInRequired extends Error {}
 let session: Promise<WebSession> | undefined;
 
+function validateSession(value: WebSession) {
+  if (!value.csrfToken) throw new Error('未取得会话凭证，请刷新页面。');
+  return value;
+}
+
+export async function passwordLogin(login: string, password: string) {
+  const response = await fetch('/api/auth/password', {
+    method: 'POST', credentials: 'same-origin', cache: 'no-store', redirect: 'error',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ login, password }),
+  });
+  const value = validateSession(await read<WebSession>(response));
+  session = Promise.resolve(value);
+  return value;
+}
+
+export async function changePassword(currentPassword: string, newPassword: string) {
+  const current = webSession();
+  const value = validateSession(await post<WebSession>('/api/account/password', { currentPassword, newPassword }));
+  if (session !== current) throw new SignInRequired('会话已变化，请重新登录。');
+  session = Promise.resolve(value);
+  return value;
+}
+
 export function webSession(credential?: string): Promise<WebSession> {
   if (session && !credential) return session;
   const pending = fetch('/api/session', {
@@ -48,9 +71,7 @@ export function webSession(credential?: string): Promise<WebSession> {
     ...(credential ? { headers: { Authorization: 'Bearer ' + credential } } : {}),
   }).then(async response => {
     if (response.status === 401) throw new SignInRequired(credential ? '成员凭证无效，请重试。' : '请先登录。');
-    const value = await read<WebSession>(response);
-    if (!value.csrfToken) throw new Error('未取得会话凭证，请刷新页面。');
-    return value;
+    return validateSession(await read<WebSession>(response));
   }).catch(error => {
     if (session === pending) session = undefined;
     throw error;
@@ -74,17 +95,22 @@ function checkSession(response: Response, current: Promise<WebSession>) {
   }
 }
 
-async function post<T>(url: string, payload: FormData | File | Record<string, unknown>): Promise<T> {
+export async function webWrite<T = void>(url: string, method: 'POST' | 'DELETE', body?: Record<string, unknown>) {
+  return post<T>(url, body, method);
+}
+
+async function post<T>(url: string, payload: FormData | File | Record<string, unknown> | undefined, method = 'POST'): Promise<T> {
   const current = webSession();
   const { csrfToken } = await current;
   const put = payload instanceof File;
   const binary = put || payload instanceof FormData;
   const response = await fetch(url, {
-    method: put ? 'PUT' : 'POST', credentials: 'same-origin', redirect: 'error',
-    headers: { 'X-CSRF-Token': csrfToken, ...(!binary && { 'Content-Type': 'application/json' }) },
+    method: put ? 'PUT' : method, credentials: 'same-origin', redirect: 'error',
+    headers: { 'X-CSRF-Token': csrfToken, ...(!binary && payload !== undefined && { 'Content-Type': 'application/json' }) },
     body: binary ? payload : JSON.stringify(payload),
   });
   checkSession(response, current);
+  if (response.status === 204) return undefined as T;
   return read<T>(response);
 }
 

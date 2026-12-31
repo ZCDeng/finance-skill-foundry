@@ -1,3 +1,5 @@
+import { AccountSecurity } from './AccountSecurity.js';
+import type { WebSession } from '../lib/webBridge.js';
 import { SignOut } from '../components/SignOut.js';
 import type { Catalogue } from '../types/credentials.js';
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
@@ -17,7 +19,7 @@ const ROLE_WORDS: Record<Person['role'], string> = { manager: '经理', analyst:
 const MAX_PEOPLE = 20;
 const HEX_COLOR = /^#[0-9a-f]{6}$/i;
 
-export function Settings({ onWorkspace }: { onWorkspace(): void }) {
+export function Settings({ onWorkspace, session }: { onWorkspace(): void; session?: WebSession }) {
   const api = bridge();
   const { preferences, available, set } = usePreferences();
   const [problem, setProblem] = useState('');
@@ -43,6 +45,7 @@ export function Settings({ onWorkspace }: { onWorkspace(): void }) {
     {!available ? <p className="fnd-settings__notice" role="note">暂时无法保存个人偏好。</p> : null}
     {problem ? <p className="fnd-settings__notice" role="alert">{problem}</p> : null}
 
+    {session && <AccountSecurity session={session} />}
     {!isWebBridge() && <Section title="使用者">
       <People available={available} people={preferences.people} current={preferences.current_person} change={change} />
     </Section>}

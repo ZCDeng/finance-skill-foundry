@@ -1,23 +1,33 @@
 @layer components {
 .fnd-sign-in {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   min-height: 100dvh;
   place-items: center;
-  padding: 24px;
+  padding: 24px 16px;
   background: var(--fnd-bg);
   color: var(--fnd-ink);
 }
-.fnd-sign-in form {
-  width: min(360px, 100%);
+.fnd-sign-in__panel {
+  width: min(408px, 100%);
   display: grid;
-  gap: 12px;
-  padding: 28px;
+  gap: 16px;
+  padding: clamp(20px, 6vw, 32px);
   border-radius: var(--fnd-radius-container);
   border: 1px solid var(--fnd-line);
   background: var(--fnd-surface);
+  box-shadow: var(--shadow-xs);
+  overflow-wrap: anywhere;
 }
-.fnd-sign-in h1 { font-size: var(--fnd-size-title); margin: 0 0 12px; }
-.fnd-sign-in span { font-weight: 600; color: var(--fnd-muted); }
-.fnd-sign-in a { text-align: center; text-decoration: underline; text-underline-offset: 3px; }
-.fnd-sign-in p { color: var(--fnd-negative); margin: 0; }
+.fnd-sign-in__brand { display: flex; align-items: center; gap: 8px; font: 600 var(--fnd-size-h3) var(--fnd-font-brand); }
+.fnd-sign-in__brand img { border-radius: var(--fnd-radius-mark); }
+.fnd-sign-in h1 { font-size: var(--fnd-size-title); margin: 8px 0 0; }
+.fnd-sign-in form, .fnd-password-form { display: grid; gap: 16px; min-width: 0; }
+.fnd-sign-in label, .fnd-password-form label { display: grid; gap: 8px; font-weight: 500; min-width: 0; }
+.fnd-sign-in p, .fnd-password-form p { color: var(--fnd-muted); font-size: var(--fnd-size-small); margin: 0; }
+.fnd-sign-in [role="alert"], .fnd-password-form [role="alert"] { color: var(--fnd-warning); }
+.fnd-sign-in__alternative { border-top: 1px solid var(--fnd-line); padding-top: 12px; }
+.fnd-sign-in__alternative > button { width: 100%; }
+.fnd-sign-in__alternative [aria-expanded="true"] svg { transform: rotate(180deg); }
+.fnd-sign-in__alternative form { margin-top: 12px; }
 }

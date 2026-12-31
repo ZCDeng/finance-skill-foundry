@@ -6,6 +6,7 @@ model profile and inference are simulated. No provider or real user data is used
 from contextlib import contextmanager
 import os
 from pathlib import Path
+import secrets
 import socket
 import subprocess
 import sys
@@ -141,12 +142,15 @@ def exercise_login(origin, browser, credential):
     page.set_default_timeout(60000)
     try:
         page.goto(origin, timeout=120000)
-        login = page.get_by_role("button", name="登录", exact=True)
-        field = page.get_by_label("成员凭证")
-        expect(field).to_be_visible(timeout=60000)
-        expect(page.get_by_role("link", name="使用组织账号登录")).to_have_attribute("href", "/api/auth/login")
+        expect(page.get_by_label("用户名或邮箱")).to_be_visible()
+        expect(page.get_by_label("密码", exact=True)).to_be_visible()
+        expect(page.get_by_role("link", name="使用组织账号登录")).to_have_count(0)
+        login = page.get_by_role("button", name="凭证登录", exact=True)
+        field = page.get_by_label("成员凭证", exact=True)
+        expect(field).to_have_count(0)
         if os.environ.get("FAF_LOGIN_SCREENSHOT"):
             page.screenshot(path=os.environ["FAF_LOGIN_SCREENSHOT"])
+        page.get_by_role("button", name="使用成员凭证登录").click()
         field.fill("wrong")
         login.click()
         expect(page.get_by_role("alert")).to_have_text("成员凭证无效，请重试。", timeout=30000)
@@ -158,11 +162,115 @@ def exercise_login(origin, browser, credential):
         assert not page.evaluate("(key) => JSON.stringify([localStorage, sessionStorage]).includes(key)", credential)
         page.reload()
         expect(page.get_by_role("heading", name="还没有月结结果")).to_be_visible(timeout=60000)
-    except Exception:
-        print(page.locator("body").inner_text()[:500])
-        raise
     finally:
         page.close()
+
+
+def exercise_password(origin, browser):
+    admin = browser.new_page(viewport={"width": 1280, "height": 900})
+    member = browser.new_page(viewport={"width": 390, "height": 844})
+    other = browser.new_page()
+    for page in (admin, member, other):
+        page.set_default_timeout(20000)
+
+    def click(page, name):
+        page.get_by_role("button", name=name, exact=True).click()
+
+    def login(page, name, password):
+        page.goto(origin)
+        page.get_by_label("用户名或邮箱").fill(name)
+        page.get_by_label("密码", exact=True).fill(password)
+        click(page, "登录")
+
+    try:
+        assert admin.request.get(origin + "/api/session", headers={"Authorization": "Bearer admin-test-only"}).ok
+        admin.goto(origin + "/w/restricted/admin")
+        click(admin, "创建成员")
+        form = admin.get_by_role("form", name="创建成员")
+        form.get_by_label("用户名").fill("east")
+        form.get_by_label("邮箱").fill("east@example.test")
+        form.get_by_label("可见组织").fill("上海")
+        click(form, "创建并生成临时密码")
+        dialog = admin.get_by_role("alertdialog")
+        temporary = dialog.locator("code").inner_text()
+        assert temporary
+        click(dialog, "关闭")
+        expect(dialog).to_have_count(0)
+        row = admin.get_by_role("region", name="east", exact=True)
+        expect(row).to_contain_text("待修改密码")
+        if os.environ.get("FAF_MEMBERS_SCREENSHOT"):
+            admin.screenshot(path=os.environ["FAF_MEMBERS_SCREENSHOT"])
+        paths = set()
+        member.on("request", lambda r: paths.add(urlsplit(r.url).path) if "/api/" in r.url else None)
+        login(member, "east@example.test", temporary)
+        expect(member.get_by_label("临时密码")).to_be_visible()
+        member.reload()
+        expect(member.get_by_label("临时密码")).to_be_visible()
+        assert paths == {"/api/session", "/api/auth/options", "/api/auth/password"}, paths
+        if os.environ.get("FAF_CHANGE_SCREENSHOT"):
+            member.screenshot(path=os.environ["FAF_CHANGE_SCREENSHOT"])
+        password = secrets.token_urlsafe(24)
+        member.get_by_label("临时密码").fill(temporary)
+        member.get_by_label("新密码", exact=True).fill(password)
+        member.get_by_label("确认新密码").fill(password)
+        click(member, "保存并登录")
+        expect(member.get_by_role("heading", name="可信数字", exact=True)).to_be_visible()
+        login(other, "east", password)
+        expect(other.get_by_role("heading", name="可信数字", exact=True)).to_be_visible()
+        click(member, "个人设置")
+        expect(member.get_by_text("当前设备", exact=True)).to_be_visible()
+        if os.environ.get("FAF_DEVICES_SCREENSHOT"):
+            member.screenshot(path=os.environ["FAF_DEVICES_SCREENSHOT"])
+        click(member, "退出此设备")
+        expect(member.get_by_text("该设备已退出登录。")).to_be_visible()
+        assert other.request.get(origin + "/api/session").status == 401
+        login(other, "east", password)
+        expect(other.get_by_role("heading", name="可信数字", exact=True)).to_be_visible()
+        click(member.get_by_role("region", name="账号与安全"), "刷新")
+        click(member, "退出其他设备")
+        expect(member.get_by_text("其他设备已全部退出登录。")).to_be_visible()
+        assert other.request.get(origin + "/api/session").status == 401
+        click(member, "修改密码")
+        changed = secrets.token_urlsafe(24)
+        member.get_by_label("当前密码").fill(password)
+        member.get_by_label("新密码", exact=True).fill(changed)
+        member.get_by_label("确认新密码").fill(changed)
+        click(member, "保存新密码")
+        expect(member.get_by_text("密码已修改。")).to_be_visible()
+        assert not any(p.startswith(("/api/bridge/", "/api/admin", "/api/period-results")) for p in paths)
+        for page in (member, admin, other):
+            assert not page.evaluate("""keys => keys.some(key =>
+                JSON.stringify([localStorage,sessionStorage,location.href]).includes(key))""",
+                                     [temporary, password, changed])
+        click(row, "禁用")
+        click(admin, "确认禁用")
+        expect(row.get_by_role("button", name="启用")).to_be_visible()
+        assert member.request.get(origin + "/api/session").status == 401
+        click(row, "启用")
+        expect(row.get_by_role("button", name="禁用")).to_be_visible()
+        row.get_by_label("可见组织").fill("")
+        row.get_by_label("工作空间角色").select_option("analyst")
+        click(row, "保存权限")
+        expect(row.get_by_role("status")).to_contain_text("已保存权限")
+        click(row, "重置密码")
+        click(admin, "确认重置")
+        replacement = dialog.locator("code").inner_text()
+        assert replacement and replacement != temporary
+        click(dialog, "关闭")
+        login(other, "east", replacement)
+        other.get_by_label("临时密码").fill(replacement)
+        final_password = secrets.token_urlsafe(24)
+        other.get_by_label("新密码", exact=True).fill(final_password)
+        other.get_by_label("确认新密码").fill(final_password)
+        click(other, "保存并登录")
+        click(other, "个人设置")
+        expect(other.get_by_role("button", name="修改密码")).to_be_visible()
+        expect(other.get_by_text("当前设备", exact=True)).to_be_visible()
+        if os.environ.get("FAF_SETTINGS_SCREENSHOT"):
+            other.screenshot(path=os.environ["FAF_SETTINGS_SCREENSHOT"])
+    finally:
+        for page in (admin, member, other):
+            page.close()
 
 
 def seed_scoped(directory):
@@ -197,8 +305,9 @@ def exercise_scoped(origin, browser, denied_source):
     page.on("request", lambda r: requested.add(urlsplit(r.url).path) if "/api/" in r.url else None)
     try:
         page.goto(origin)
-        page.get_by_label("成员凭证").fill("scoped-test-only")
-        page.get_by_role("button", name="登录", exact=True).click()
+        page.get_by_role("button", name="使用成员凭证登录").click()
+        page.get_by_label("成员凭证", exact=True).fill("scoped-test-only")
+        page.get_by_role("button", name="凭证登录", exact=True).click()
         table = page.get_by_role("table")
         expect(table).to_contain_text("上海", timeout=30000)
         expect(table).to_contain_text("23")
@@ -237,7 +346,11 @@ def exercise_scoped(origin, browser, denied_source):
         expect(page.get_by_text("出处编号", exact=False)).to_be_visible()
         page.goto(origin + "/?period=2026-08&version=2&certified_source=" + denied_source)
         expect(page.get_by_role("alert")).to_contain_text("无权查看", timeout=10000)
-        assert requested == {"/api/session", "/api/scoped/periods", "/api/integrations/figures",
+        page.get_by_role("button", name="个人设置").click()
+        expect(page.get_by_text("当前设备", exact=True)).to_be_visible()
+        expect(page.get_by_role("button", name="修改密码")).to_have_count(0)
+        assert requested == {"/api/session", "/api/auth/options", "/api/account/devices",
+                             "/api/scoped/periods", "/api/integrations/figures",
                              "/api/scoped/analysis", "/api/scoped/ask", "/api/scoped/export"}, requested
     except Exception:
         print(requested, page.locator("body").inner_text()[:500])
@@ -247,7 +360,7 @@ def exercise_scoped(origin, browser, denied_source):
 
 
 if __name__ == "__main__":
-    profiles = {"providers": [{"id": "example", "label": "示例", "models": [
+    profiles = {"providers": [{"id": "example", "label": "示例", "hasKey": False, "models": [
         {"modelId": "test", "label": "测试模型"}]}]}
     with (tempfile.TemporaryDirectory() as tmp, patch.object(agent.providers, "public", return_value=profiles),
           patch.object(agent.providers, "resolve", return_value={}), patch.object(agent.Chat, "stream", stream),
@@ -258,10 +371,12 @@ if __name__ == "__main__":
             account = {"web-test-only": {"workspace": "example", "role": "manager", "id": "member"}}
             account["scoped-test-only"] = {"workspace": "restricted", "role": "analyst",
                                            "id": "limited", "organizations": ["上海"]}
+            account["admin-test-only"] = {"workspace": "restricted", "role": "admin", "id": "root"}
             denied = seed_scoped(Path(tmp) / "login")
             with servers(Path(tmp) / "login", account) as gated:
                 exercise_login(gated, browser, "web-test-only")
                 exercise_scoped(gated, browser, denied)
+                exercise_password(gated, browser)
         finally:
             browser.close()
-    print("PASS: browser upload, ZIP download, thread switching, SSE reply, fullscreen, credential login, scoped export and source isolation")
+    print("PASS: browser upload, ZIP download, thread switching, SSE reply, fullscreen, credential and password login, member and device controls, scoped export and source isolation")
