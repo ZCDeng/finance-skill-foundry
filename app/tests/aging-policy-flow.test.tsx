@@ -59,7 +59,7 @@ it('分录修改后必须保存，分析师和旧版页面均无确认入口',as
     amount:'10',note:'',source_run_id:'run123',created_at:'2026-08-31'};
   vi.stubGlobal('fetch',async()=>answer({drafts:[draft]}));
   const view=render(<ProvisionJournals w={workspace()}/>);
-  const button=await screen.findByText('确认分录草稿') as HTMLButtonElement;
+  const button=await screen.findByRole('button',{name:'确认分录草稿'}) as HTMLButtonElement;
   expect(button.disabled).toBe(false);
   fireEvent.change(screen.getByLabelText('金额（元）'),{target:{value:'11'}});
   expect(button.disabled).toBe(true);

@@ -52,8 +52,8 @@ export function ScopedCollection({period, session, initial}:{
         downloadCsv(url, '收缴-'+period.period+'-v'+period.version+'.csv', session, {...spec, export:true}))}>导出本层 CSV</Button>
     </div>
     <nav aria-label="下钻路径" className="scoped-figures__filters">
-      <button className="wa-link" onClick={()=>setPath([])}>可见组织</button>
-      {path.map((item,i)=><button key={i} className="wa-link" onClick={()=>setPath(path.slice(0,i+1))}>/ {item ?? '未归属'}</button>)}
+      <Button variant="link" onClick={()=>setPath([])}>可见组织</Button>
+      {path.map((item,i)=><Button key={i} variant="link" onClick={()=>setPath(path.slice(0,i+1))}>/ {item ?? '未归属'}</Button>)}
     </nav>
     {download.error && <p role="alert">{download.error}</p>}
     {read.error ? <p role="alert">{read.error}</p> : !result ?
@@ -63,7 +63,7 @@ export function ScopedCollection({period, session, initial}:{
         <div className="wa-table"><table aria-label={result.label}>
           <thead><tr><th>{levels[result.level]}</th><th>{result.base_label}</th><th>{result.done_label}</th><th>未收</th><th>{result.label}</th></tr></thead>
           <tbody>{result.rows.map((row,index)=><tr key={index}>
-            <td>{open ? <button className="wa-link" onClick={()=>setPath([...path,row.name])}>{row.name ?? '未归属'}</button> : row.name ?? '未归属'}</td>
+            <td>{open ? <Button variant="link" onClick={()=>setPath([...path,row.name])}>{row.name ?? '未归属'}</Button> : row.name ?? '未归属'}</td>
             <td>{row.base}</td><td>{row.done}</td><td>{row.outstanding}</td><td>{rateText(row.rate)}</td>
           </tr>)}</tbody>
           <tfoot><tr><th>合计 · 仅含你可见的组织</th><td>{result.total.base}</td><td>{result.total.done}</td>
@@ -96,8 +96,8 @@ export function ScopedAging({period,session,initial}:{
         downloadCsv(url, '小业主账龄-'+period.period+'-v'+period.version+'.csv',session,{...spec,export:true}))}>导出账龄 CSV</Button>
     </div>
     <nav aria-label="账龄下钻路径" className="scoped-figures__filters">
-      <button className="wa-link" onClick={()=>setPath([])}>可见组织</button>
-      {path.map((item,i)=><button key={i} className="wa-link" onClick={()=>setPath(path.slice(0,i+1))}>/ {item}</button>)}
+      <Button variant="link" onClick={()=>setPath([])}>可见组织</Button>
+      {path.map((item,i)=><Button key={i} variant="link" onClick={()=>setPath(path.slice(0,i+1))}>/ {item}</Button>)}
     </nav>
     {download.error && <p role="alert">{download.error}</p>}
     {read.error ? <p role="alert">{read.error}</p> : !result ? <p role="status">正在重算可见账龄…</p> :
@@ -106,7 +106,7 @@ export function ScopedAging({period,session,initial}:{
         <div className="wa-table"><table aria-label="小业主欠费">
           <thead><tr><th>{levels[result.level]}</th><th>欠费（元）</th><th>欠费户数</th><th>三年以上占比</th></tr></thead>
           <tbody>{result.rows.map((row,index)=><tr key={index}>
-            <td>{open && row.name ? <button className="wa-link" onClick={()=>setPath([...path,row.name!])}>{row.name}</button> : row.name ?? '未归属'}</td>
+            <td>{open && row.name ? <Button variant="link" onClick={()=>setPath([...path,row.name!])}>{row.name}</Button> : row.name ?? '未归属'}</td>
             <td>{row.balance}</td><td>{row.households}</td><td>{rateText(row.over_3y_ratio)}</td>
           </tr>)}</tbody>
           <tfoot><tr><th>合计 · 仅含你可见的组织</th><td>{result.summary.balance}</td>

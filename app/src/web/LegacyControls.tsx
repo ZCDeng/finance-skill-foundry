@@ -1,3 +1,7 @@
+import { Textarea } from '@/components/ui/textarea.js';
+import { Input } from '@/components/ui/input.js';
+import { NativeSelect } from '@/components/ui/native-select.js';
+import { Button as BoardButton } from '@/components/boardui/base/buttons/button.js';
 import { useState } from 'react';
 import { request, useAction, type Workspace } from './api.js';
 
@@ -39,33 +43,33 @@ export function LegacyControls({w,task,windows,changed}:{w:Workspace;task:string
   }
   return <section className="wa-stack">
     <div className="wa-actions">
-      <button className="wa-button" disabled={pending} onClick={()=>act('create')}>新建期间窗口</button>
-      {selected && <select className="wa-input" aria-label="选择期间窗口" value={selected.window_id}
+      <BoardButton variant="secondary" disabled={pending} onClick={()=>act('create')}>新建期间窗口</BoardButton>
+      {selected && <NativeSelect aria-label="选择期间窗口" value={selected.window_id}
         onChange={e=>{setId(e.target.value);setText('');}}>
         {windows.map((row,i)=><option key={row.window_id} value={row.window_id}>窗口 {i+1} · {row.state}</option>)}
-      </select>}
+      </NativeSelect>}
     </div>
     {selected && <>
       <p>文件名对应表名。科目、组织和映射表分别命名为 coa、units 和 map，业务表可用 gl 和 ar。</p>
       <div className="wa-actions">
         <input type="file" aria-label="期间表格" multiple accept=".xlsx,.csv" onChange={e=>setInput(Array.from(e.target.files??[]))}/>
-        <button className="wa-button" disabled={pending||!input.length} onClick={()=>act(ready?'re-import':'import')}>{ready?'另开窗口重新导入':'导入表格'}</button>
-        <button className="wa-button" disabled={!manager||pending||selected.state!=='Imported'} onClick={()=>act('lock')}>锁定口径</button>
+        <BoardButton variant="secondary" disabled={pending||!input.length} onClick={()=>act(ready?'re-import':'import')}>{ready?'另开窗口重新导入':'导入表格'}</BoardButton>
+        <BoardButton variant="secondary" disabled={!manager||pending||selected.state!=='Imported'} onClick={()=>act('lock')}>锁定口径</BoardButton>
       </div>
       {ready && <>
         <div className="wa-form">
-          <label>使用的表名<input value={table} onChange={e=>setTable(e.target.value)}/></label>
-          <label>本期问题<input value={question} onChange={e=>setQuestion(e.target.value)}/></label>
+          <label>使用的表名<Input value={table} onChange={e=>setTable(e.target.value)}/></label>
+          <label>本期问题<Input value={question} onChange={e=>setQuestion(e.target.value)}/></label>
         </div>
         <div className="wa-actions">
-          <button className="wa-button" disabled={pending||!question} onClick={()=>act('record-questions')}>登记问题</button>
-          <button className="wa-primary" disabled={pending||!manager} onClick={()=>act('emit-brief')}>生成结论稿</button>
-          <button className="wa-button" disabled={pending||!question} onClick={()=>act('query-locked')}>追问并重算</button>
-          <button className="wa-button" disabled={pending} onClick={()=>act('workpaper')}>读取底稿</button>
+          <BoardButton variant="secondary" disabled={pending||!question} onClick={()=>act('record-questions')}>登记问题</BoardButton>
+          <BoardButton variant="primary" disabled={pending||!manager} onClick={()=>act('emit-brief')}>生成结论稿</BoardButton>
+          <BoardButton variant="secondary" disabled={pending||!question} onClick={()=>act('query-locked')}>追问并重算</BoardButton>
+          <BoardButton variant="secondary" disabled={pending} onClick={()=>act('workpaper')}>读取底稿</BoardButton>
         </div>
       </>}
     </>}
     {error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
-    {text && <textarea readOnly rows={12} value={text} aria-label="期间结果"/>}
+    {text && <Textarea readOnly rows={12} value={text} aria-label="期间结果"/>}
   </section>;
 }

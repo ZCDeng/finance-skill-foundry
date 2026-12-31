@@ -1,3 +1,4 @@
+import { Button } from '@/components/ui/button.js';
 import { FollowPractice } from '../views/guide/FollowPractice.js';
 import { TEMPLATES } from '../views/analysis/dashboardTemplates.js';
 import { pages, sections, type PageId } from './menu.js';
@@ -29,19 +30,19 @@ export function Guide({w}:{w:Workspace}) {
   if (w.page.id==='library/skills') return <div className="wa-card">{methods.map((name,i)=>
     <button className="wa-row" key={name} disabled={!w.task || w.readOnly} onClick={()=>void w.ask('请按财务方法 '+name+' 说明适用范围、所需资料和核对步骤。')}>F{String(i+1).padStart(2,'0')}　{name}</button>)}</div>;
   if (w.page.id==='library/boards') return <div className="wa-stack">{TEMPLATES.map(t=>
-    <section key={t.id} className="wa-card"><h2>{t.title}</h2><p>{t.summary}</p><p>{t.needs}</p><button className="wa-link" onClick={()=>w.go('reports')}>打开看板</button></section>)}</div>;
+    <section key={t.id} className="wa-card"><h2>{t.title}</h2><p>{t.summary}</p><p>{t.needs}</p><Button variant="link" onClick={()=>w.go('reports')}>打开看板</Button></section>)}</div>;
   if (w.page.section==='library') return <section className="wa-card">
     {w.page.id==='library/reports' && <p>本月结论 → 财务结果 → 经营情况 → 风险与待决事项</p>}
     {data.error && <p role="alert">{data.error}</p>}
     {!data.data?.length && <p>当前没有可用的模板。</p>}
     {data.data?.map(t=><p key={t.template_id}>{t.label ?? t.name ?? t.template_id}</p>)}
-    <button className="wa-link" onClick={()=>w.go(w.page.id==='library/projects'?'ops/projects':'reports/drafts')}>打开模板管理</button>
+    <Button variant="link" onClick={()=>w.go(w.page.id==='library/projects'?'ops/projects':'reports/drafts')}>打开模板管理</Button>
   </section>;
   return <div className="wa-stack"><FollowPractice w={w}/>{lessons.map(({title,body,appliesTo},i)=>{
     const p = pages.find(row=>row.id===appliesTo)!;
     return <section key={title} className="wa-card">
       <h2>{String(i+1).padStart(2,'0')}　{title}</h2><p>{body}</p>
-      <button className="wa-link" disabled={!p.roles.includes(w.session.user.role)} onClick={()=>w.go(appliesTo)}>适用位置　{[...new Set([sections[p.section][1],p.group,p.title])].join(' › ')} →</button>
+      <Button variant="link" disabled={!p.roles.includes(w.session.user.role)} onClick={()=>w.go(appliesTo)}>适用位置　{[...new Set([sections[p.section][1],p.group,p.title])].join(' › ')} →</Button>
     </section>;
   })}</div>;
 }

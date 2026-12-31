@@ -94,7 +94,7 @@ function Button({
   VariantProps<typeof buttonVariants> & {
     asChild?: boolean;
   }) {
-  const classes = cx(buttonVariants({ variant, size }), variant === 'link' && 'h-auto p-0', className);
+  const classes = cx(buttonVariants({ variant, size }), variant === 'link' && 'h-auto whitespace-normal text-start leading-normal p-0', className);
   if (asChild) {
     return (
       <Slot data-slot="button" data-variant={variant} data-size={size} className={classes} {...props} />

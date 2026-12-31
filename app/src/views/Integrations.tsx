@@ -1,3 +1,8 @@
+import { Checkbox } from '@/components/boardui/base/checkbox/checkbox.js';
+import { NativeSelect } from '@/components/ui/native-select.js';
+import { Input } from '@/components/ui/input.js';
+import { Button as BoardButton } from '@/components/boardui/base/buttons/button.js';
+import { Button } from '@/components/ui/button.js';
 import './integrations.css';
 import { useState } from 'react';
 import { request, useAction, useRead, type Session } from '../web/api.js';
@@ -48,9 +53,9 @@ export default function Integrations() {
     <section className="wa-card wa-stack">
       <h2>可信数字与出处</h2>
       <form className="wa-form" onSubmit={e=>{e.preventDefault();setSource('');setQuery(new URLSearchParams({period,version}).toString());refresh(n=>n+1)}}>
-        <label>期间<input type="month" value={period} onChange={e=>setPeriod(e.target.value)} required/></label>
-        <label>版本<input type="number" min={1} value={version} onChange={e=>setVersion(e.target.value)} required/></label>
-        <button className="wa-button">查看已确认数字</button>
+        <label>期间<Input type="month" value={period} onChange={e=>setPeriod(e.target.value)} required/></label>
+        <label>版本<Input type="number" min={1} value={version} onChange={e=>setVersion(e.target.value)} required/></label>
+        <BoardButton type="submit" variant="secondary">查看已确认数字</BoardButton>
       </form>
       {figures.data && !figures.data.figures.length && <p>这一版本还没有可见的已确认数字。</p>}
       {figures.data && figures.data.figures.length>0 && <div style={{maxHeight:380,overflow:'auto'}}>
@@ -68,10 +73,10 @@ export default function Integrations() {
         e.preventDefault();const q=new URLSearchParams(query);
         void post('alerts',{period:q.get('period'),version:Number(q.get('version')),...Object.fromEntries(new FormData(e.currentTarget))});
       }}>
-        <label>已认可的指标<select name="source_id">{signed.map(r=><option key={r.source_id} value={r.source_id}>{r.organization} {r.metric}（{r.unit}）</option>)}</select></label>
-        <label>条件<select name="operator"><option value="lt">低于</option><option value="gt">高于</option></select></label>
-        <label>预警线<input name="threshold" required type="number" step="any"/></label>
-        <button className="wa-button" disabled={pending}>添加预警</button>
+        <label>已认可的指标<NativeSelect name="source_id">{signed.map(r=><option key={r.source_id} value={r.source_id}>{r.organization} {r.metric}（{r.unit}）</option>)}</NativeSelect></label>
+        <label>条件<NativeSelect name="operator"><option value="lt">低于</option><option value="gt">高于</option></NativeSelect></label>
+        <label>预警线<Input name="threshold" required type="number" step="any"/></label>
+        <BoardButton type="submit" variant="secondary" disabled={pending}>添加预警</BoardButton>
       </form>}
       {config.alerts.map(r=><p key={r.id}>{r.organization} {r.metric} {r.operator==='lt'?'低于':'高于'} {r.threshold} 时提醒</p>)}
     </section>
@@ -81,9 +86,9 @@ export default function Integrations() {
         void post('subscriptions',{events:form.getAll('event'),external:form.has('external')});
       }}>
         {Object.entries(config.events).filter(([key])=>!viewer || ['alert','report_published','dashboard_accepted'].includes(key))
-          .map(([key,name])=><label key={key}><input type="checkbox" name="event" value={key} defaultChecked={config.subscription.events?.includes(key)}/> {name}</label>)}
-        <label><input type="checkbox" name="external" defaultChecked={config.subscription.external}/> 同时推送至管理员配置的外部渠道</label>
-        <div><button disabled={pending} className="wa-primary">保存订阅</button></div>
+          .map(([key,name])=><Checkbox key={key} name="event" value={key} defaultSelected={config.subscription.events?.includes(key)}>{name}</Checkbox>)}
+        <Checkbox name="external" defaultSelected={config.subscription.external}>同时推送至管理员配置的外部渠道</Checkbox>
+        <div><BoardButton disabled={pending} type="submit" variant="primary">保存订阅</BoardButton></div>
       </form>
       <h3>站内通知</h3>
       {!config.inbox.length && <p>暂无通知。</p>}
@@ -94,33 +99,33 @@ export default function Integrations() {
         e.preventDefault(); const f=new FormData(e.currentTarget);
         void post('tokens',{...Object.fromEntries(f),organizations:String(f.get('organizations')).split(/[,，]/).map(x=>x.trim()).filter(Boolean)});
       }}>
-        <label>通道名称<input name="name" required/></label><label>用途<select name="scope">
-          {Object.entries(scopes).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></label>
-        <label>负责人账号<input name="owner" defaultValue={session.user.id} required/></label>
-        <label>只读令牌的组织范围<input name="organizations" placeholder="组织 ID 用逗号分隔，留空为全部"/></label>
-        <button disabled={pending} className="wa-primary">创建通道</button>
+        <label>通道名称<Input name="name" required/></label><label>用途<NativeSelect name="scope">
+          {Object.entries(scopes).map(([k,v])=><option key={k} value={k}>{v}</option>)}</NativeSelect></label>
+        <label>负责人账号<Input name="owner" defaultValue={session.user.id} required/></label>
+        <label>只读令牌的组织范围<Input name="organizations" placeholder="组织 ID 用逗号分隔，留空为全部"/></label>
+        <BoardButton disabled={pending} type="submit" variant="primary">创建通道</BoardButton>
       </form>
       {secret && <div role="status"><p>令牌仅显示一次，请复制到安全位置。</p><code>{secret}</code>
-        <button className="wa-button" onClick={()=>setSecret('')}>已保存，隐藏令牌</button></div>}
+        <BoardButton variant="secondary" onClick={()=>setSecret('')}>已保存，隐藏令牌</BoardButton></div>}
       {config.tokens.map(t=><div key={t.id}><strong>{t.name}</strong>　{scopes[t.scope]} · {t.owner}
         {t.revoked ? ' · 已撤销' : <div className="wa-actions">
           <code>{t.scope==='inbox'?'integrations/incoming/'+t.id:root+config.workspace+'/'+t.scope}</code>
-          {t.scope==='inbox' && <button className="wa-button" disabled={pending} onClick={()=>void post('scan',{id:t.id})}>扫描目录</button>}
-          <button className="wa-link" disabled={pending} onClick={()=>void post('revoke',{id:t.id})}>撤销通道</button>
+          {t.scope==='inbox' && <BoardButton variant="secondary" disabled={pending} onClick={()=>void post('scan',{id:t.id})}>扫描目录</BoardButton>}
+          <Button variant="link" disabled={pending} onClick={()=>void post('revoke',{id:t.id})}>撤销通道</Button>
         </div>}</div>)}
       <h3>配置外部推送</h3><p>接收人需先开启外部订阅，财务经理确认内容和频率后生效。</p>
       <form className="wa-form" onSubmit={e=>{e.preventDefault();const form=e.currentTarget;
         void post('channels',Object.fromEntries(new FormData(form))).then(()=>form.reset());}}>
-        <label>接收人账号<input name="recipient" required/></label>
-        <label>渠道<select name="kind"><option value="email">邮件</option><option value="wecom">企业微信</option>
-          <option value="dingtalk">钉钉</option><option value="feishu">飞书</option></select></label>
-        <label>邮箱或机器人地址<input name="address" type="password" autoComplete="off" required/></label>
-        <button className="wa-button" disabled={pending}>保存渠道</button>
+        <label>接收人账号<Input name="recipient" required/></label>
+        <label>渠道<NativeSelect name="kind"><option value="email">邮件</option><option value="wecom">企业微信</option>
+          <option value="dingtalk">钉钉</option><option value="feishu">飞书</option></NativeSelect></label>
+        <label>邮箱或机器人地址<Input name="address" type="password" autoComplete="off" required/></label>
+        <BoardButton type="submit" variant="secondary" disabled={pending}>保存渠道</BoardButton>
       </form>
     </section>}
     {config.channels.length>0 && <section className="wa-card wa-stack"><h2>推送审核</h2>
       {config.channels.map(c=><div key={c.recipient}>{c.recipient} · {c.kind} · 每次事件推送一次 · {c.events.map(k=>config.events[k]).join('、')}
-        {c.approved_by ? ' · 已确认' : config.manager && <button disabled={pending} className="wa-button" onClick={()=>void post('approve',{id:c.recipient})}>确认推送</button>}
+        {c.approved_by ? ' · 已确认' : config.manager && <BoardButton disabled={pending} variant="secondary" onClick={()=>void post('approve',{id:c.recipient})}>确认推送</BoardButton>}
       </div>)}
     </section>}
     {config.imports.length>0 && <section className="wa-card wa-stack"><h2>最近导入</h2>

@@ -1,3 +1,5 @@
+import { NativeSelect } from '@/components/ui/native-select.js';
+import { Button } from '@/components/ui/button.js';
 import { DisclosureSummary } from '../components/Disclosure.js';
 import { LegacyControls } from "./LegacyControls.js";
 import { readCopy, writeCopy } from '../views/analysis/workingCopy.js';
@@ -49,12 +51,12 @@ function PublishedDocuments({w,requested}:{w:Workspace;requested:string|null}) {
   return <section className="wa-card wa-stack">
     <h2>已发布文稿</h2>
     {error && <p role="alert">{error}</p>}
-    {draft && <select className="wa-input" aria-label="已发布版本" value={draft.id} onChange={e=>select(e.target.value)}>
+    {draft && <NativeSelect aria-label="已发布版本" value={draft.id} onChange={e=>select(e.target.value)}>
       {reports.map(d=><option key={d.id} value={d.id}>{d.title} · {new Date(d.published_at).toLocaleString()}</option>)}
-    </select>}
+    </NativeSelect>}
     {!error && (!available || (draft && !result.data)) && <p role="status">正在读取已发布文稿…</p>}
     {available && !draft && (id !== null ? <p role="alert">所选期间版本没有这份已签发文稿。
-      {reports.length > 0 && <button className="wa-link" onClick={()=>select(null)}>查看本版已签发文稿</button>}</p>
+      {reports.length > 0 && <Button variant="link" onClick={()=>select(null)}>查看本版已签发文稿</Button>}</p>
       : <p>本期还没有已发布的文稿。</p>)}
     {result.data && <>
       <p className="analysis-note">{result.data.publication.published_by} 签发 · {new Date(result.data.publication.published_at).toLocaleString()}</p>
@@ -66,7 +68,7 @@ function PublishedDocuments({w,requested}:{w:Workspace;requested:string|null}) {
 export function Review({w}:{w:Workspace}) {
   const drafts=w.state?.drafts.filter(d=>importedSources(d).length) ?? [];
   return <section className="wa-card wa-stack"><h2>外部报告复核</h2>
-    {!drafts.length && <p>请先在文稿中导入外部报告并保存。<button className="wa-link" onClick={()=>w.go('reports/drafts')}>打开文稿</button></p>}
+    {!drafts.length && <p>请先在文稿中导入外部报告并保存。<Button variant="link" onClick={()=>w.go('reports/drafts')}>打开文稿</Button></p>}
     {drafts.map(d=><ReportReviewAction key={d.id} taskId={w.task!.id} spec={{draft_id:d.id}} label={d.title}
       intro="核对文稿数字与套表、资料和计算结果，不改变原稿或审核状态。" disabled={w.readOnly}/>)}
   </section>;
@@ -123,8 +125,8 @@ export function LegacyPeriod({w}:{w:Workspace}) {
   const {data,error:readError}=useRead(selected,async()=>unwrap(await api.task(selected)),revision);
   return <section className="wa-card wa-stack">
     <h2>旧版期间流程</h2>
-    <select aria-label="任务记录" className="wa-input" value={selected} onChange={e=>{select(e.target.value);show(null);}}>
-      <option value="">选择任务记录</option>{tasks.map(t=><option key={t.id} value={t.id}>{t.title}</option>)}</select>
+    <NativeSelect aria-label="任务记录" value={selected} onChange={e=>{select(e.target.value);show(null);}}>
+      <option value="">选择任务记录</option>{tasks.map(t=><option key={t.id} value={t.id}>{t.title}</option>)}</NativeSelect>
     {readError || error ? <p role="alert">{readError || error}</p>:null}
     {data && !w.readOnly && <LegacyControls key={selected} w={w} task={selected} windows={data.windows} changed={()=>change(n=>n+1)}/>}
     {data && <TaskDetail detail={data} reading={reading} onBack={()=>select('')} busy={pending?'busy':null}

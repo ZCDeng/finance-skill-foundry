@@ -1,3 +1,4 @@
+import { Button } from '@/components/ui/button.js';
 import { useState } from 'react';
 import { when } from '../bridge.js';
 import { request, useRead } from './api.js';
@@ -13,7 +14,7 @@ export function ChannelActivity({workspace}: {workspace:string}) {
   const state=useRead(workspace,()=>request<{channels:Channel[]}>('/api/integrations/imports/latest'),revision);
   return <section className="wa-card wa-stack" aria-label="导入通道">
     <div className="wa-split"><h2>导入通道</h2>
-      <button type="button" className="wa-link" onClick={()=>refresh(n=>n+1)}>刷新通道记录</button></div>
+      <Button type="button" variant="link" onClick={()=>refresh(n=>n+1)}>刷新通道记录</Button></div>
     {state.error ? <p role="alert">{state.error}</p> : !state.data ? <p role="status">正在读取导入记录…</p> :
       !state.data.channels.length ? <p>尚未配置导入通道。管理员可以在管理中的集成页配置接口或约定目录。</p> :
       <div className="wa-table"><table><thead><tr><th>通道</th><th>负责人</th><th>最近接收</th>

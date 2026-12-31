@@ -1,3 +1,7 @@
+import { Input } from '@/components/ui/input.js';
+import { NativeSelect } from '@/components/ui/native-select.js';
+import { Button as BoardButton } from '@/components/boardui/base/buttons/button.js';
+import { Button } from '@/components/ui/button.js';
 import { CollectionBudgetMapping, type CollectionBudget } from './CollectionBudgetMapping.js';
 import { useEffect, useMemo, useState } from 'react';
 import { DisclosureSummary } from '../components/Disclosure.js';
@@ -168,11 +172,11 @@ export default function DataIssues({taskId}: {taskId:string}) {
       .di-page [aria-current="page"]{font-weight:650;text-decoration:underline;text-underline-offset:5px}
     `}</style>
     {canEdit && <nav aria-label="资料与问题" className="wa-actions">
-      <button className="wa-link" aria-current={!prepare ? 'page' : undefined} onClick={() => switchView(false)}>数据问题</button>
-      <button className="wa-link" aria-current={prepare ? 'page' : undefined} onClick={() => switchView(true)}>资料准备</button>
+      <Button variant="link" aria-current={!prepare ? 'page' : undefined} onClick={() => switchView(false)}>数据问题</Button>
+      <Button variant="link" aria-current={prepare ? 'page' : undefined} onClick={() => switchView(true)}>资料准备</Button>
     </nav>}
-    {error && <div role="alert" className="wa-error">{error} <button className="wa-link" onClick={() => setRevision(n => n + 1)}>重新读取</button>
-      {comparePeriod && <button className="wa-link" onClick={() => setComparison({taskId, period: ''})}>返回本期</button>}</div>}
+    {error && <div role="alert" className="wa-error">{error} <Button variant="link" onClick={() => setRevision(n => n + 1)}>重新读取</Button>
+      {comparePeriod && <Button variant="link" onClick={() => setComparison({taskId, period: ''})}>返回本期</Button>}</div>}
     {notice && <div role="status">{notice}</div>}
     {!report && !error && <p role="status">正在读取资料…</p>}
     {report && canEdit && <section className="wa-card">
@@ -192,15 +196,15 @@ export default function DataIssues({taskId}: {taskId:string}) {
             '，发现 ' + result.issues.length + ' 条问题记录。';
         });
       }}>
-        <select className="wa-input" aria-label="导入类型" name="kind" value={kind} onChange={e => {setKind(e.target.value);setFilename('');}}>
+        <NativeSelect aria-label="导入类型" name="kind" value={kind} onChange={e => {setKind(e.target.value);setFilename('');}}>
           {Object.entries(types).map(([id,name]) => <option value={id} key={id}>{name}</option>)}
-        </select>
-        <label className="wa-button di-file">选择文件
+        </NativeSelect>
+        <label className="wa-input di-file">选择文件
           <input required key={kind} aria-label="选择台账" name="file" type="file" accept={kind ? '.csv' : '.xlsx'}
             onChange={e => setFilename(e.target.files?.[0]?.name ?? '')}/>
         </label>
         <span aria-live="polite" style={{overflowWrap:'anywhere'}}>{filename || '未选择文件'}</span>
-        <button disabled={pending} className="wa-primary">{pending ? '正在处理…' : '导入检查'}</button>
+        <BoardButton disabled={pending} type="submit" variant="primary">{pending ? '正在处理…' : '导入检查'}</BoardButton>
         <a className="wa-link" href={menuPath('data/details', context)}>其他台账与多文件导入</a>
       </form>
       {budget?.kind && <CollectionBudgetMapping key={budget.dataset_id+'-'+budget.key}
@@ -209,8 +213,8 @@ export default function DataIssues({taskId}: {taskId:string}) {
       {budgets && Object.keys(budgets.datasets).length > 0 && <div className="wa-actions">
         <b>比较预算</b><span>{budgets.selection?.budget ?? '等待经理选定'}</span>
         {manager && Object.keys(budgets.datasets).filter(b => b !== '滚动预测').map(b =>
-          <button key={b} disabled={pending || b === budgets.selection?.budget} className="wa-button" onClick={() =>
-            void post(templates + '/budget', {budget:b}, () => '比较预算已选定为' + b)}>选择{b}</button>)}
+          <BoardButton key={b} disabled={pending || b === budgets.selection?.budget} variant="secondary" onClick={() =>
+            void post(templates + '/budget', {budget:b}, () => '比较预算已选定为' + b)}>选择{b}</BoardButton>)}
         {budgets.datasets['滚动预测'] && <small>滚动预测已单独保存</small>}
         {budgets.selection && <a className="wa-link" href={menuPath('fin/variance', context)}>按选定预算分析预实差异</a>}
       </div>}
@@ -221,27 +225,27 @@ export default function DataIssues({taskId}: {taskId:string}) {
         {canEdit && <a className="wa-link" href={issues + '/export?' + new URLSearchParams({...filters, compare_period: comparePeriod})}>导出 Excel</a>}
       </div>
       <div className="wa-actions">
-        {canEdit && !!report.comparison_periods?.length && <label>对比基准 <select className="wa-input" value={comparePeriod}
+        {canEdit && !!report.comparison_periods?.length && <label>对比基准 <NativeSelect value={comparePeriod}
           onChange={e => {setComparison({taskId, period: e.target.value}); setSelected(''); setLimit(40); setFilters(empty);}}>
           <option value="">本期上一版</option>
           {report.comparison_periods.map(month => <option key={month} value={month}>{month}</option>)}
-        </select></label>}
-        {(Object.keys(labels) as (keyof Filters)[]).map(key => <select key={key} aria-label={labels[key]} className="wa-input"
+        </NativeSelect></label>}
+        {(Object.keys(labels) as (keyof Filters)[]).map(key => <NativeSelect key={key} aria-label={labels[key]}
           value={filters[key]} onChange={e => {setFilters({...filters, [key]:e.target.value}); setSelected(''); setLimit(40);}}>
           <option value="">全部{labels[key]}</option>
           {options(key).map(value => <option key={value} value={value}>{value}</option>)}
-        </select>)}
+        </NativeSelect>)}
         <span>共 {rows.length} 条</span>
       </div>
       {comparePeriod && <p>按各期最近一次检查对比。本期没有检查的来源不计入已消失。</p>}
       {focus.size > 0 && <div className="wa-notice wa-quality-alert" role="region" aria-label="待核查异常">
         <strong>待核查异常</strong>
         <div className="wa-actions">{Array.from(focus, ([rule, group]) =>
-          <button key={rule} className="wa-link" aria-pressed={detail?.rule===rule} onClick={()=>setSelected(group.first)}>{rule}（{group.count} 处）</button>)}</div>
+          <Button key={rule} variant="link" aria-pressed={detail?.rule===rule} onClick={()=>setSelected(group.first)}>{rule}（{group.count} 处）</Button>)}</div>
       </div>}
       {detail && <aside className="di-review" aria-label="问题处理">
         <div className="wa-split"><b>{detail.table} · {detail.rule}</b>
-          <button className="wa-link" onClick={() => setSelected('')}>收起</button></div>
+          <Button variant="link" onClick={() => setSelected('')}>收起</Button></div>
         <p>{detail.change === '已消失' && '上次检查记录：'}{detail.message}　影响{detail.impact}。</p>
         {detail.rows.length > 0 && <p>{detail.rule === '无效日期'
           ? detail.rows.length < detail.count ? '单元格（前 100 处）' : '单元格'
@@ -258,19 +262,19 @@ export default function DataIssues({taskId}: {taskId:string}) {
           const form = new FormData(e.currentTarget);
           void post(issues + '/' + detail.id, Object.fromEntries(form), () => '已保存处理记录');
         }}>
-          <select name="action" aria-label="处理方式" className="wa-input">
+          <NativeSelect name="action" aria-label="处理方式">
             <option value="draft">起草说明</option>
             {manager && <option value="department">指定负责部门</option>}
             {manager && !detail.link && <option value="accept">接受并记录原因</option>}
-          </select>
-          <input name="value" className="wa-input di-reason" required maxLength={1000} aria-label="处理内容" placeholder="填写说明、负责部门或接受原因"/>
-          <button className="wa-button" disabled={pending}>保存</button>
+          </NativeSelect>
+          <Input name="value" className="di-reason" required maxLength={1000} aria-label="处理内容" placeholder="填写说明、负责部门或接受原因"/>
+          <BoardButton type="submit" variant="secondary" disabled={pending}>保存</BoardButton>
         </form>}
       </aside>}
       {!rows.length ? <p>{report.issues.length ? '没有符合筛选条件的问题。' : '暂无问题记录。导入台账后可在这里查看检查结果。'}</p> :
         <div className="wa-table"><table><thead><tr>{['规则','来源表','级别','处数','金额或差额','位置','影响分析','负责部门','版本对比',...(comparePeriod ? ['对比期处数','对比期金额'] : []),'处理'].map(l => <th key={l}>{l}</th>)}</tr></thead>
           <tbody>{rows.slice(0,limit).map(r => <tr key={r.id}>
-            <td><button className="wa-link" aria-expanded={r.id === selected} onClick={() => setSelected(selected === r.id ? '' : r.id)}>{r.rule}</button></td>
+            <td><Button variant="link" aria-expanded={r.id === selected} onClick={() => setSelected(selected === r.id ? '' : r.id)}>{r.rule}</Button></td>
             <td>{r.table}</td><td>{r.level}</td><td className="di-num">{comparePeriod && r.change === '已消失' ? 0 : r.count}</td>
             <td className="di-num">{r.amount == null || (comparePeriod && r.change === '已消失') ? '—' : displayMoney.format(Number(r.amount)) + ' ' + r.unit}</td>
             <td>{r.rows.slice(0,2).map(line => place(r, line)).join('、') || '—'}{r.rows.length > 2 && '…'}</td><td>{r.impact}</td>
@@ -280,7 +284,7 @@ export default function DataIssues({taskId}: {taskId:string}) {
             <td>{r.change === '已消失' ? '—' : r.reason ? '已接受' : r.draft ? '已起草' : '待处理'}</td>
           </tr>)}</tbody>
         </table></div>}
-      {rows.length > limit && <button className="wa-button" onClick={() => setLimit(n => n + 80)}>显示更多</button>}
+      {rows.length > limit && <BoardButton variant="secondary" onClick={() => setLimit(n => n + 80)}>显示更多</BoardButton>}
     </section>}
   </div>;
 }

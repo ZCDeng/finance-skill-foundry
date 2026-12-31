@@ -1,3 +1,7 @@
+import { NativeSelect } from '@/components/ui/native-select.js';
+import { Input } from '@/components/ui/input.js';
+import { Button as BoardButton } from '@/components/boardui/base/buttons/button.js';
+import { Button } from '@/components/ui/button.js';
 import { ChannelActivity } from './ChannelActivity.js';
 import { DisclosureSummary } from '../components/Disclosure.js';
 import { useState } from 'react';
@@ -25,19 +29,19 @@ export function PeriodLibrary({w}:{w:Workspace}) {
     }}><h2>导入月结结果</h2>
       <p>一次选择本期的全部文件。同一期间再次导入会生成新版本，原版本保留。</p>
       <div className="wa-form">
-        <label>期间<input required type="month" name="period" defaultValue={p?.period}/></label>
-        <label>截至日<input required type="date" name="as_of" defaultValue={p?.as_of}/></label>
-        <label>币种<input required name="currency" defaultValue={p?.currency ?? 'CNY'}/></label>
-        <label>单位<input required name="unit" defaultValue={p?.unit ?? '元'}/></label>
-        <label>结账状态<select name="close_status">{Object.entries(closeStatus).map(([key,label])=><option key={key} value={key}>{label}</option>)}</select></label>
-        <label>来源系统<input required name="source_system" defaultValue={p?.source_system} placeholder="填写套表来源"/></label>
-        <label>借贷方向<select name="direction"><option value="">按文件声明</option><option value="debit_positive">借方为正</option><option value="credit_positive">贷方为正</option></select></label>
+        <label>期间<Input required type="month" name="period" defaultValue={p?.period}/></label>
+        <label>截至日<Input required type="date" name="as_of" defaultValue={p?.as_of}/></label>
+        <label>币种<Input required name="currency" defaultValue={p?.currency ?? 'CNY'}/></label>
+        <label>单位<Input required name="unit" defaultValue={p?.unit ?? '元'}/></label>
+        <label>结账状态<NativeSelect name="close_status">{Object.entries(closeStatus).map(([key,label])=><option key={key} value={key}>{label}</option>)}</NativeSelect></label>
+        <label>来源系统<Input required name="source_system" defaultValue={p?.source_system} placeholder="填写套表来源"/></label>
+        <label>借贷方向<NativeSelect name="direction"><option value="">按文件声明</option><option value="debit_positive">借方为正</option><option value="credit_positive">贷方为正</option></NativeSelect></label>
         <label>套表文件<input type="file" multiple required name="files"/></label>
       </div>
-      <details><DisclosureSummary>指定列角色</DisclosureSummary><input className="wa-input" name="column_roles" placeholder="可选，填写 JSON 对象"/></details>
-      <div className="wa-actions"><button className="wa-primary" disabled={pending}>{pending ? '正在导入…' : p ? '重新导入' : '导入月结结果'}</button>
-        {!p && <button type="button" className="wa-button" disabled={pending} onClick={()=>go('data/prepare')}>下载空白模板</button>}
-        {session.user.role==='manager' && <button className="wa-button" type="button" disabled={pending} onClick={()=>void perform(w.sample)}>打开示例</button>}</div>
+      <details><DisclosureSummary>指定列角色</DisclosureSummary><Input name="column_roles" placeholder="可选，填写 JSON 对象"/></details>
+      <div className="wa-actions"><BoardButton type="submit" variant="primary" disabled={pending}>{pending ? '正在导入…' : p ? '重新导入' : '导入月结结果'}</BoardButton>
+        {!p && <BoardButton type="button" variant="secondary" disabled={pending} onClick={()=>go('data/prepare')}>下载空白模板</BoardButton>}
+        {session.user.role==='manager' && <BoardButton variant="secondary" type="button" disabled={pending} onClick={()=>void perform(w.sample)}>打开示例</BoardButton>}</div>
       {error && <p role="alert">{error}</p>}
     </form>}
     {session.user.role!=='viewer' && <ChannelActivity workspace={session.workspaceId}/>}
@@ -49,9 +53,9 @@ export function PeriodLibrary({w}:{w:Workspace}) {
         {row.warnings?.map((warning,i)=><p className={typeof warning!=='string' && warning.code==='invalid_calendar_date' ? 'wa-notice wa-quality-alert' : 'wa-notice'} key={i}>{typeof warning==='string'?warning:warning.message}</p>)}
         {canEdit(session.user.role) && row.warnings?.some(item=>typeof item!=='string' && item.code==='invalid_calendar_date')
           && !w.periods.windows.some(other=>other.period===row.period && other.version>row.version)
-          && <button type="button" className="wa-link" onClick={()=>go('data/issues',{period:row.period,version:String(row.version)})}>
+          && <Button type="button" variant="link" onClick={()=>go('data/issues',{period:row.period,version:String(row.version)})}>
             查看无效日期和单元格
-          </button>}
+          </Button>}
       </div>)}
     </section>
     {task && w.state?.datasets.some(d=>d.kind==='workbook' || d.source_name?.toLowerCase().endsWith('.xlsx')) && <section className="wa-card"><h2>查看原始套表</h2>
@@ -107,19 +111,19 @@ export function Topics({w}:{w:Workspace}) {
         w.refresh(); go('topics/:id',{topic:id});
       });
     }}>
-      <input className="wa-input" aria-label="专题名称" name="title" required maxLength={120} placeholder="例如，华东利润"/>
-      <button disabled={pending} className="wa-primary">新建专题</button>
+      <Input aria-label="专题名称" name="title" required maxLength={120} placeholder="例如，华东利润"/>
+      <BoardButton disabled={pending} type="submit" variant="primary">新建专题</BoardButton>
     </form>}
     <nav className="wa-tabs wa-sub" aria-label="专题状态">{(['active','archived','trashed'] as const).map((s,i)=>
       <button key={s} aria-current={status===s?'page':undefined} onClick={()=>setStatus(s)}>{['进行中','已归档','回收站'][i]}</button>)}</nav>
     {error && <p role="alert">{error}</p>}
     {!shown.length && <p>此分类还没有专题。</p>}
     {shown.map(t=><div className="wa-split" key={t.id}>
-      <button className="wa-link" onClick={()=>open(t)}>{t.title}　{t.period}</button>
+      <Button variant="link" onClick={()=>open(t)}>{t.title}　{t.period}</Button>
       {!w.readOnly && <div className="wa-actions">
-        {status==='active' && <button className="wa-button" onClick={()=>{const title=window.prompt('专题名称',t.title)?.trim();if(title)void perform(async()=>{unwrap(await api.taskRename!(t.id,title));w.refresh();});}}>重命名</button>}
-        <button className="wa-button" disabled={pending} onClick={()=>void perform(async()=>{unwrap(await (status==='active'?api.taskArchive!:api.taskRestore!)(t.id));w.refresh();})}>{status==='active'?'归档':'恢复'}</button>
-        {status==='archived' && <button className="wa-button" onClick={()=>void perform(async()=>{unwrap(await api.taskTrash!(t.id));w.refresh();})}>移入回收站</button>}
+        {status==='active' && <BoardButton variant="secondary" onClick={()=>{const title=window.prompt('专题名称',t.title)?.trim();if(title)void perform(async()=>{unwrap(await api.taskRename!(t.id,title));w.refresh();});}}>重命名</BoardButton>}
+        <BoardButton variant="secondary" disabled={pending} onClick={()=>void perform(async()=>{unwrap(await (status==='active'?api.taskArchive!:api.taskRestore!)(t.id));w.refresh();})}>{status==='active'?'归档':'恢复'}</BoardButton>
+        {status==='archived' && <BoardButton variant="secondary" onClick={()=>void perform(async()=>{unwrap(await api.taskTrash!(t.id));w.refresh();})}>移入回收站</BoardButton>}
       </div>}
     </div>)}
   </section>;
@@ -134,8 +138,8 @@ function PublishSelection({ rows, kind, disabled, reason, publish }: {
   const [index, setIndex] = useState(0);
   const [field, setField] = useState('');
   const [label, setLabel] = useState('');
-  if (disabled) return <button className="wa-button" disabled>{reason}</button>;
-  if (kind==='card') return <button className="wa-button" onClick={()=>publish({})}>认可并发布到期间</button>;
+  if (disabled) return <BoardButton variant="secondary" disabled>{reason}</BoardButton>;
+  if (kind==='card') return <BoardButton variant="secondary" onClick={()=>publish({})}>认可并发布到期间</BoardButton>;
   const row = rows[index] ?? {};
   const choices = Object.keys(row).filter(k=>typeof row[k]==='number' ||
     (typeof row[k]==='string' && /^[-+]?(?:\d+\.?\d*|\.\d+)$/.test(String(row[k]).trim())));
@@ -145,22 +149,22 @@ function PublishSelection({ rows, kind, disabled, reason, publish }: {
   const dimension = labels.includes(label) ? label : labels.length===1 ? labels[0] : '';
   return <div className="wa-stack">
     {rows.length>0 && <div className="wa-form">
-      {!showRank && <label>结果行<input type="number" min={1} max={rows.length} value={index+1}
+      {!showRank && <label>结果行<Input type="number" min={1} max={rows.length} value={index+1}
         onChange={e=>setIndex(Math.max(0,Math.min(rows.length-1,Math.floor(Number(e.target.value))-1)))}/></label>}
-      <label>数值列<select aria-label="数值列" value={column ?? ''} onChange={e=>setField(e.target.value)}>
+      <label>数值列<NativeSelect aria-label="数值列" value={column ?? ''} onChange={e=>setField(e.target.value)}>
         {!column && <option value="">请选择公开的数值列</option>}
         {choices.map(k=><option key={k} value={k}>{k} · {String(row[k])}</option>)}
-      </select></label>
-      {showRank && <label>分组列<select aria-label="分组列" value={dimension ?? ''} onChange={e=>setLabel(e.target.value)}>
+      </NativeSelect></label>
+      {showRank && <label>分组列<NativeSelect aria-label="分组列" value={dimension ?? ''} onChange={e=>setLabel(e.target.value)}>
         {!dimension && <option value="">请选择公开的分组列</option>}
         {labels.map(k=><option key={k} value={k}>{k}</option>)}
-      </select></label>}
+      </NativeSelect></label>}
     </div>}
     {!column ? <p>{choices.length ? '请选择一列作为期间看板的数字。' : '没有可发布的数值，请选择含数值的结果行。'}</p> :
       showRank ? <p>按所选数值列降序生成排名，最多展示前 50 项。</p> :
         <p>第 {index+1} 行　{String(row.organization ?? row.entity ?? row.city ?? '')}　{column}　{String(row[column])} {String(row.unit ?? '')}</p>}
-    <button className="wa-button" disabled={!column || (showRank && !dimension)}
-      onClick={()=>publish({row:index,column,...(showRank?{label:dimension}:{})})}>认可并发布到期间</button>
+    <BoardButton variant="secondary" disabled={!column || (showRank && !dimension)}
+      onClick={()=>publish({row:index,column,...(showRank?{label:dimension}:{})})}>认可并发布到期间</BoardButton>
   </div>;
 }
 
@@ -177,10 +181,10 @@ export function TopicSummary({w}:{w:Workspace}) {
   return <section className="wa-card wa-stack">
     <h2>{task?.title}</h2>
     <div className="wa-actions">
-      {period && !period.sample && !w.readOnly && attached!==period.id && <button className="wa-button" disabled={pending} onClick={()=>void perform(async()=>{
+      {period && !period.sample && !w.readOnly && attached!==period.id && <BoardButton variant="secondary" disabled={pending} onClick={()=>void perform(async()=>{
         await request(periodPath(period,'attach'),session,{task_id:task!.id});w.refresh();
-      },'已引用本期结果。')}>引用 {periodTitle(period)} 的月结结果</button>}
-      <button className="wa-link" onClick={()=>w.go('topics/:id/data')}>添加专题资料</button>
+      },'已引用本期结果。')}>引用 {periodTitle(period)} 的月结结果</BoardButton>}
+      <Button variant="link" onClick={()=>w.go('topics/:id/data')}>添加专题资料</Button>
     </div>
     <p>请核对即将公开的指标、分组和期间。经理认可后，所选数字会出现在期间看板及导出文件中。原记录保留在专题中。</p>
     {(error || charts.error) && <p role="alert">{error || charts.error}</p>}{notice && <p role="status">{notice}</p>}
@@ -219,7 +223,7 @@ export function Published({w}:{w:Workspace}) {
   if (!rows?.length) return null;
   return <section className="wa-card"><h2>专题发布</h2>
     {[...rows].sort((a,b)=>a.theme.localeCompare(b.theme)).map(p=><div key={p.task_id+p.kind+p.source_id} className="wa-split">
-      {!canEdit(w.session.user.role) ? <b>{p.title}</b> : <button className="wa-link" onClick={()=>w.go('topics/:id',{topic:p.task_id})}>{p.title}</button>}
+      {!canEdit(w.session.user.role) ? <b>{p.title}</b> : <Button variant="link" onClick={()=>w.go('topics/:id',{topic:p.task_id})}>{p.title}</Button>}
       <span>{p.published_by} · {when(p.published_at)}</span>
       {p.basis_outdated && <span>基于旧财务基数，请在专题重算后发布。</span>}
       {p.projection && w.page.section!=='reports' && <div className="wa-table">

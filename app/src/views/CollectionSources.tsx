@@ -1,3 +1,6 @@
+import { Input } from '@/components/ui/input.js';
+import { Button as BoardButton } from '@/components/boardui/base/buttons/button.js';
+import { Button } from '@/components/ui/button.js';
 import { useEffect, useRef, useState } from 'react';
 import { DisclosureSummary } from '../components/Disclosure.js';
 
@@ -48,7 +51,7 @@ export function CollectionSources({source,path,tool,close}:{
     style={{width:'min(96vw, 1250px)',maxHeight:'90vh',margin:'auto',color:'inherit'}}>
     <div className="wa-split">
       <h2>{source.title}</h2>
-      <button className="wa-button" onClick={close}>关闭</button>
+      <BoardButton variant="secondary" onClick={close}>关闭</BoardButton>
     </div>
     {tool==='gap' && <p>实际应收和已收仅在同一账单的第一条有效原始行显示。红冲行单列，预算不分摊到账单。</p>}
     {error && <p role="alert">{error}</p>}
@@ -56,13 +59,13 @@ export function CollectionSources({source,path,tool,close}:{
     {data && <>
       <div className="wa-actions">
         <span role="status">共 {data.total} 行 · 第 {data.page} / {pages} 页</span>
-        <button className="wa-button" disabled={page<=1} onClick={()=>go(1)}>首页</button>
-        <button className="wa-button" disabled={page<=1} onClick={()=>go(page-1)}>上一页</button>
-        <button className="wa-button" disabled={page>=pages} onClick={()=>go(page+1)}>下一页</button>
-        <button className="wa-button" disabled={page>=pages} onClick={()=>go(pages)}>末页</button>
+        <BoardButton variant="secondary" disabled={page<=1} onClick={()=>go(1)}>首页</BoardButton>
+        <BoardButton variant="secondary" disabled={page<=1} onClick={()=>go(page-1)}>上一页</BoardButton>
+        <BoardButton variant="secondary" disabled={page>=pages} onClick={()=>go(page+1)}>下一页</BoardButton>
+        <BoardButton variant="secondary" disabled={page>=pages} onClick={()=>go(pages)}>末页</BoardButton>
         {pages>2 && <form onSubmit={e=>{e.preventDefault();go(Number(new FormData(e.currentTarget).get('page')));}}>
-          <input className="wa-input" type="number" required aria-label="页码" name="page" min={1} max={pages} defaultValue={page} style={{width:'6em'}}/>
-          <button className="wa-link">跳转</button>
+          <Input type="number" required aria-label="页码" name="page" min={1} max={pages} defaultValue={page} style={{width:'6em'}}/>
+          <Button type="submit" variant="link">跳转</Button>
         </form>}
       </div>
       {data.total===0 ? <p>此项没有计入记录。</p> :

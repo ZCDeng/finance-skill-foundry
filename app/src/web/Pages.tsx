@@ -1,3 +1,9 @@
+import { Checkbox } from '@/components/boardui/base/checkbox/checkbox.js';
+import { Textarea } from '@/components/ui/textarea.js';
+import { Input } from '@/components/ui/input.js';
+import { NativeSelect } from '@/components/ui/native-select.js';
+import { Button as BoardButton } from '@/components/boardui/base/buttons/button.js';
+import { Button } from '@/components/ui/button.js';
 import { PeriodCards } from './publishedBoard.js';
 import { readCopy } from '../views/analysis/workingCopy.js';
 import { DisclosureSummary } from '../components/Disclosure.js';
@@ -38,7 +44,7 @@ function Health({w}:{w:Workspace}) {
   return <section className="wa-card"><h2>公式体检</h2>
     {!files.length && <p>请先导入包含公式的工作簿。</p>}
     {files.map(d=><div key={d.id}><div className="wa-split">{d.name}
-      <button className="wa-button" disabled={!!working} onClick={()=>void check(d)}>检查公式</button></div>
+      <BoardButton variant="secondary" disabled={!!working} onClick={()=>void check(d)}>检查公式</BoardButton></div>
       {entryOf(d)?.health && <FormulaHealthDetails taskId={w.task!.id} dataset={d} health={entryOf(d)!.health!}/>}</div>)}
     {error && <p role="alert">{error}</p>}
   </section>;
@@ -66,14 +72,14 @@ function DraftAnalysis({w}:{w:Workspace}) {
         w.refresh();w.go(theme==='finance'?'fin/custom':'ops/custom');
       });
     }}>
-      <div className="wa-form"><label>主题<select value={theme} onChange={e=>setTheme(e.target.value)}>
-        <option value="finance">财务分析</option><option disabled={w.basis?.status!=='confirmed'} value="operations">经营分析</option></select></label>
-        <label>语言<select value={language} onChange={e=>setLanguage(e.target.value)}><option value="sql">SQL</option><option value="python">Python</option></select></label>
-        <label>分析问题<input name="question" required/></label></div>
-      {w.state?.datasets.map((d,i)=><label key={d.id}><input type="checkbox" value={d.id} name={'data'+(i+1)}/> data{i+1} · {d.name}</label>)}
-      <textarea name="source" required rows={6} aria-label="分析代码" placeholder="使用勾选的资料别名编写分析"/>
-      <div className="wa-actions"><button className="wa-primary" disabled={pending}>{language==='python'?'交给助手核对并运行':'保存并运行'}</button>
-        <button type="button" className="wa-button" onClick={()=>void w.ask('请根据我的问题起草'+language+'分析，保存时指定 theme='+theme+'。')}>请助手起草</button></div>
+      <div className="wa-form"><label>主题<NativeSelect value={theme} onChange={e=>setTheme(e.target.value)}>
+        <option value="finance">财务分析</option><option disabled={w.basis?.status!=='confirmed'} value="operations">经营分析</option></NativeSelect></label>
+        <label>语言<NativeSelect value={language} onChange={e=>setLanguage(e.target.value)}><option value="sql">SQL</option><option value="python">Python</option></NativeSelect></label>
+        <label>分析问题<Input name="question" required/></label></div>
+      {w.state?.datasets.map((d,i)=><Checkbox key={d.id} value={d.id} name={'data'+(i+1)}>data{i+1} · {d.name}</Checkbox>)}
+      <Textarea name="source" required rows={6} aria-label="分析代码" placeholder="使用勾选的资料别名编写分析"/>
+      <div className="wa-actions"><BoardButton type="submit" variant="primary" disabled={pending}>{language==='python'?'交给助手核对并运行':'保存并运行'}</BoardButton>
+        <BoardButton type="button" variant="secondary" onClick={()=>void w.ask('请根据我的问题起草'+language+'分析，保存时指定 theme='+theme+'。')}>请助手起草</BoardButton></div>
       {error && <p role="alert">{error}</p>}
     </form>
   </details>;
@@ -85,8 +91,8 @@ function Commands({w}:{w:Workspace}) {
   return <>
     {page.section==='ops' && <BasisChanges w={w} run={pageRuns(w).at(-1)}/>}
     {!w.readOnly && <div className="wa-actions">
-      {prompts.map(s=><button className="wa-button" key={s.id} onClick={()=>void w.ask(s.prompt)}>{s.label}</button>)}
-      {!prompts.length && ['ops','fin'].includes(page.section) && <button className="wa-button" onClick={()=>void w.ask('请在当前资料范围内做'+page.title+'，逐项列出依据、口径及缺少的输入。')}>让助手分析{page.title}</button>}
+      {prompts.map(s=><BoardButton variant="secondary" key={s.id} onClick={()=>void w.ask(s.prompt)}>{s.label}</BoardButton>)}
+      {!prompts.length && ['ops','fin'].includes(page.section) && <BoardButton variant="secondary" onClick={()=>void w.ask('请在当前资料范围内做'+page.title+'，逐项列出依据、口径及缺少的输入。')}>让助手分析{page.title}</BoardButton>}
     </div>}
   </>;
 }
@@ -109,7 +115,7 @@ function TopicPage({w}:{w:Workspace}) {
   if (w.page.id==='topics') return <Topics w={w}/>;
   if (w.page.id==='topics/:id') return <TopicSummary w={w}/>;
   if (w.page.id==='topics/:id/drafts') return <>
-    <div className="wa-actions"><button className="wa-button" onClick={()=>toggle(!board)}>{board?'返回文稿':'专题看板'}</button></div>
+    <div className="wa-actions"><BoardButton variant="secondary" onClick={()=>toggle(!board)}>{board?'返回文稿':'专题看板'}</BoardButton></div>
     <Engine w={w} section={board?'dashboard':'drafts'}/>
   </>;
   return <Engine w={w} section={w.page.id==='topics/:id/data'?'materials':'results'}/>;
@@ -131,7 +137,7 @@ export function PageContent({w}:{w:Workspace}) {
     row.period===w.period!.period && row.version>w.period!.version);
   if (historical && ['data/prepare','data/issues','data/background','close/health','close/roll','close/legacy','fin/scope'].includes(id))
     return <section className="wa-card"><h2>{page.title}</h2><p>此功能仅在当前版本可用。切换版本后可查看和处理。</p>
-      <button className="wa-link" onClick={()=>go(id,{version:undefined})}>切换到当前版本</button></section>;
+      <Button variant="link" onClick={()=>go(id,{version:undefined})}>切换到当前版本</Button></section>;
   if (historical && ['close','close/controls','close/exceptions'].includes(id)) return <section className="wa-card">
     <h2>{page.title} · 只读</h2>
     <p>{w.progress ? reconciliation(w.progress) : '正在读取本版核对结果…'}</p>
@@ -142,7 +148,7 @@ export function PageContent({w}:{w:Workspace}) {
   if (id==='reports/archive' && !w.readOnly) return <Archive w={w}/>;
   if (id==='topics' || (page.section==='topics' && id!=='topics/:id/ops')) return <TopicPage w={w}/>;
   if (id==='data/prepare' && !w.period && canEdit(role) && !w.readOnly) return <div className="wa-stack">
-    <div className="wa-actions"><button className="wa-button" onClick={()=>go('data')}>导入月结结果</button></div>
+    <div className="wa-actions"><BoardButton variant="secondary" onClick={()=>go('data')}>导入月结结果</BoardButton></div>
     <Suspense fallback={<p>正在打开资料准备…</p>}><BlankTemplates/></Suspense>
   </div>;
   if (!w.period || !task) return <EmptyPeriod w={w}/>;
@@ -159,8 +165,8 @@ export function PageContent({w}:{w:Workspace}) {
     if (w.readOnly || new URLSearchParams(window.location.search).has('report')) return <ReadReports w={w}/>;
     if (id==='reports/review') return <Review w={w}/>;
     if (id==='reports/export') return <><div className="wa-actions">
-      <button className="wa-button" onClick={()=>go('reports')}>一页纸 PDF、PPT 与 Excel</button>
-      <button className="wa-button" onClick={()=>go('reports/drafts')}>导出文稿</button></div><Engine w={w} section="workbook"/></>;
+      <BoardButton variant="secondary" onClick={()=>go('reports')}>一页纸 PDF、PPT 与 Excel</BoardButton>
+      <BoardButton variant="secondary" onClick={()=>go('reports/drafts')}>导出文稿</BoardButton></div><Engine w={w} section="workbook"/></>;
     return <Engine w={w} section="drafts"/>;
   }
   if (id==='ops/aging') return <><BasisChanges w={w} run={pageRuns(w).at(-1)}/><AgingPage w={w} engine={canEdit(role)?<Engine w={w} section="results"/>:null}/></>;
@@ -176,8 +182,8 @@ export function PageContent({w}:{w:Workspace}) {
   if (tool) return <Suspense fallback={<p>正在打开收缴工具…</p>}><CollectionToolkit taskId={task.id} tool={tool} windowId={w.period.id} readOnly={w.readOnly}/></Suspense>;
   if (id==='data/background') return <Background w={w}/>;
   if (id==='data/structure' || id==='data/details') return <>
-    {!w.readOnly && <div className="wa-actions"><button className="wa-button" onClick={()=>go('data/prepare')}>下载模板</button>
-      <button className="wa-button" onClick={()=>go('data/issues')}>导入已有台账</button></div>}
+    {!w.readOnly && <div className="wa-actions"><BoardButton variant="secondary" onClick={()=>go('data/prepare')}>下载模板</BoardButton>
+      <BoardButton variant="secondary" onClick={()=>go('data/issues')}>导入已有台账</BoardButton></div>}
     {id==='data/details' && <><BillingPanel key={w.period.id} windowId={w.period.id} taskId={task.id} period={task.period} practice={!!task.sample} readOnly={w.readOnly} preparation/>
       {!w.readOnly && <BuildAging w={w}/>}</>}
     {w.readOnly ? <PeriodLibrary w={w}/> : <Engine w={w} section="materials"/>}</>;
@@ -187,7 +193,7 @@ export function PageContent({w}:{w:Workspace}) {
   // RollforwardPanel already emits fnd:task-changed. Let WebApp coalesce it with the server event.
   if (id==='close/roll') return <RollforwardPanel taskId={task.id} datasets={state?.datasets??[]} runs={state?.runs??[]} busy={w.readOnly}/>;
   if (id==='close/controls' || id==='close/exceptions') return <ControlsPanel taskId={task.id} busy={w.readOnly} onChanged={w.refresh}/>;
-  if (id==='close') return <><button className="wa-link" onClick={()=>go('fin/adjust')}>管理调整 →</button><Engine w={w} section="close"/></>;
+  if (id==='close') return <><Button variant="link" onClick={()=>go('fin/adjust')}>管理调整 →</Button><Engine w={w} section="close"/></>;
   if (id==='close/reconcile' || id==='close/journal') return <div className="wa-stack">
     {id==='close/journal' && <ProvisionJournals key={w.period.id} w={w}/>}
     <section className="wa-card wa-stack"><h2>{page.title}</h2>

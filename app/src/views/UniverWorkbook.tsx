@@ -1,3 +1,7 @@
+import { Input } from '@/components/ui/input.js';
+import { NativeSelect } from '@/components/ui/native-select.js';
+import { Button as BoardButton } from '@/components/boardui/base/buttons/button.js';
+import { Button } from '@/components/ui/button.js';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createUniver, LocaleType, LifecycleStages, type ICellData, type IRange, type IWorkbookData } from '@univerjs/presets';
 import { UniverSheetsCorePreset } from '@univerjs/preset-sheets-core';
@@ -158,14 +162,14 @@ export default function UniverWorkbook({preview,fallback}:{preview:PreviewSpec;f
         .then(({matches})=>{if(ticket!==searchTicket.current)return;setMatches(matches);warn(matches.length?'':'未找到匹配单元格');
           if(matches.length)jump.current(matches[0]);}).catch(error=>warn(message(error)));
     }}>
-      <select className="wa-input" aria-label="工作表" value={sheet} onChange={e=>select(e.target.value)}>
-        {preview.page.sheets.map(s=><option key={s}>{s}</option>)}</select>
-      <input className="wa-input" aria-label="表内搜索" placeholder="搜索当前工作表" maxLength={200} required value={query} onChange={e=>setQuery(e.target.value)}/>
-      <button className="wa-button" disabled={!ready || !query.trim()}>搜索</button>
-      {matches.length>0 && <select className="wa-input" aria-label="搜索结果" onChange={e=>jump.current(matches[Number(e.target.value)])}>
-        {matches.map((m,i)=><option key={m.address} value={i}>{m.address}</option>)}</select>}
-      <button type="button" className="wa-button" disabled={!ready} onClick={()=>freeze(!frozen)}>{frozen?'取消冻结':'冻结首行首列'}</button>
-      {preview.excel_range && <button type="button" className="wa-link" onClick={()=>sheet===preview.page.sheet?jump.current(original):select(preview.page.sheet)}>回到来源</button>}
+      <NativeSelect aria-label="工作表" value={sheet} onChange={e=>select(e.target.value)}>
+        {preview.page.sheets.map(s=><option key={s}>{s}</option>)}</NativeSelect>
+      <Input aria-label="表内搜索" placeholder="搜索当前工作表" maxLength={200} required value={query} onChange={e=>setQuery(e.target.value)}/>
+      <BoardButton type="submit" variant="secondary" disabled={!ready || !query.trim()}>搜索</BoardButton>
+      {matches.length>0 && <NativeSelect aria-label="搜索结果" onChange={e=>jump.current(matches[Number(e.target.value)])}>
+        {matches.map((m,i)=><option key={m.address} value={i}>{m.address}</option>)}</NativeSelect>}
+      <BoardButton type="button" variant="secondary" disabled={!ready} onClick={()=>freeze(!frozen)}>{frozen?'取消冻结':'冻结首行首列'}</BoardButton>
+      {preview.excel_range && <Button type="button" variant="link" onClick={()=>sheet===preview.page.sheet?jump.current(original):select(preview.page.sheet)}>回到来源</Button>}
     </form>
     <div className="workbook-inspector" role="group" aria-label="单元格检查栏">
       <strong>{selected}</strong>

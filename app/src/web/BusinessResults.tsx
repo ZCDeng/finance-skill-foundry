@@ -1,3 +1,6 @@
+import { Input } from '@/components/ui/input.js';
+import { NativeSelect } from '@/components/ui/native-select.js';
+import { Button } from '@/components/ui/button.js';
 import { useState } from 'react';
 import type { AnalysisRun } from '../bridge.js';
 import { Waterfall } from '../components/charts/Waterfall.js';
@@ -56,12 +59,12 @@ function Projection({w,run}:{w:Workspace;run:AnalysisRun}) {
   const grid=whatIfView('sensitivity',run,{match});
   const base=scenarioBase(run,match);
   return <section className="wa-card wa-stack">
-    <div className="wa-form"><label>分析主体<select value={entity} onChange={e=>choose(e.target.value)}>
-      {entities.map(name=><option key={name}>{name}</option>)}</select></label>
+    <div className="wa-form"><label>分析主体<NativeSelect value={entity} onChange={e=>choose(e.target.value)}>
+      {entities.map(name=><option key={name}>{name}</option>)}</NativeSelect></label>
       {w.page.id==='ops/targets' && <>
-        <label>倒推目标<select value={goal} onChange={e=>setGoal(e.target.value as typeof goal)}>
-          <option value="collection">收缴率</option><option value="budget">全年收入预算</option></select></label>
-        {goal==='collection' && <label>目标收缴率（%）<input value={target} onChange={e=>setTarget(e.target.value)}
+        <label>倒推目标<NativeSelect value={goal} onChange={e=>setGoal(e.target.value as typeof goal)}>
+          <option value="collection">收缴率</option><option value="budget">全年收入预算</option></NativeSelect></label>
+        {goal==='collection' && <label>目标收缴率（%）<Input value={target} onChange={e=>setTarget(e.target.value)}
           placeholder="留空按生死线倒推" inputMode="decimal"/></label>}
       </>}
     </div>
@@ -104,9 +107,9 @@ function Results({w,run}:{w:Workspace;run:AnalysisRun}) {
   if (!rows.length) return <p>本次运行未返回可用行，请核对范围和输入资料。</p>;
   if (id==='ops/health') return isCollectionHealthRun(run)?
     <CollectionHealthView run={run} technical={[['来源运行',run.id]]} actions={<div className="wa-actions">
-      <button className="wa-link" onClick={()=>w.go('ops/targets')}>目标倒推与敏感性</button>
-      <button className="wa-link" onClick={()=>w.go('ops/scenarios')}>情景测算</button>
-      <button className="wa-link" onClick={()=>w.go('ops/scale')}>经营规模</button></div>}/>:
+      <Button variant="link" onClick={()=>w.go('ops/targets')}>目标倒推与敏感性</Button>
+      <Button variant="link" onClick={()=>w.go('ops/scenarios')}>情景测算</Button>
+      <Button variant="link" onClick={()=>w.go('ops/scale')}>经营规模</Button></div>}/>:
       <p>脚本草稿不能作为正式回款健康结果。请用财务引擎运行。</p>;
   if (id==='fin/waterfall') {
     const bridges=profitBridges(run);
@@ -154,14 +157,14 @@ export function BusinessPage({w}:{w:Workspace}) {
   return <div className="wa-stack">
     {!projection && id!=='fin/waterfall' && !w.readOnly && <FinanceCalculations w={w} onRun={show}/>}
     {run ? <>
-      <div className="wa-form"><label>{projection?'回款健康来源运行':'查看运行'}<select value={run.id} onChange={e=>select(e.target.value)}>
+      <div className="wa-form"><label>{projection?'回款健康来源运行':'查看运行'}<NativeSelect value={run.id} onChange={e=>select(e.target.value)}>
         {runs.map(r=><option key={r.id} value={r.id}>{w.state?.analyses.find(a=>a.id===r.analysis_id)?.question} · {r.created_at} · {r.id}</option>)}
-      </select></label></div>
+      </NativeSelect></label></div>
       <BasisChanges w={w} run={run} onRun={show}/>
       {projection ? <Projection key={run.id} w={w} run={run}/> : <Results w={w} run={run}/>}
     </> : <section className="wa-card">
-      {projection ? <>先运行回款健康，再按主体测算。 <button className="wa-link" onClick={()=>w.go('ops/health')}>回款健康</button></> :
-        id==='fin/waterfall'?<>先完成预实差异计算。 <button className="wa-link" onClick={()=>w.go('fin/variance')}>预实差异</button></> :
+      {projection ? <>先运行回款健康，再按主体测算。 <Button variant="link" onClick={()=>w.go('ops/health')}>回款健康</Button></> :
+        id==='fin/waterfall'?<>先完成预实差异计算。 <Button variant="link" onClick={()=>w.go('fin/variance')}>预实差异</Button></> :
           <>本期暂无{w.page.title}运行。</>}
     </section>}
   </div>;

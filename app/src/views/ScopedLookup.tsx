@@ -64,7 +64,7 @@ export function ScopedLookup({ rows, open, period, session }: {
         {turn.answers.map((row,index) => <div key={index}>
           {row.organization} · {metricName(row.metric)}　<strong className="fnd-figure">{row.value} {row.unit}</strong>
           {'　'}{row.evidence_label}　{(row.source_ids ?? (row.source_id ? [row.source_id] : [])).map((id,n)=>
-            <button key={id} className="wa-link" onClick={() => open(id)}>核对出处{row.source_ids && n+1}</button>)}
+            <Button key={id} variant="link" onClick={() => open(id)}>核对出处{row.source_ids && n+1}</Button>)}
         </div>)}
       </div>)}
       {pending && '正在核对当前授权范围…'}
