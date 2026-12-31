@@ -17,6 +17,7 @@ export function EmptyPeriod({w}: {w:Workspace}) {
     <p>导入本期套表后，就可以核对收入、成本和预算差异。</p>
     {!w.readOnly ? <div className="wa-actions">
       <button className="wa-primary" onClick={() => w.go('data')}>导入月结结果</button>
+      <button className="wa-button" onClick={() => w.go('data/prepare')}>下载空白模板</button>
       <button disabled={pending} className="wa-button" onClick={() => void perform(w.sample)}>{pending ? '正在准备示例…' : '打开示例'}</button>
     </div> : <p>请联系财务经理或分析师导入本期数据。</p>}
     {error && <p role="alert">{error}</p>}

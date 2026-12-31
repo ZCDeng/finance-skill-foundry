@@ -552,3 +552,46 @@ def test_t4_xlsx_reads_confirmed_sheet_once_and_uses_original_project_header(tmp
     diffs = [r for r in report["issues"] if r["rule"] == "实际执行与月结不符"]
     assert [(r["rows"], r["amount"]) for r in diffs] == [([6], "3"), ([7], "9")]
     assert not [r for r in report["issues"] if r["rule"] == "实际执行无法核对"]
+
+
+@pytest.mark.parametrize("role", ["manager", "analyst", "admin", "viewer", "scoped"])
+def test_blank_templates_before_any_task_are_not_a_prefill_endpoint(tmp_path, role):
+    from io import BytesIO
+    from urllib.parse import unquote
+    from zipfile import ZipFile
+
+    from fastapi.testclient import TestClient
+    from foundry.import_schema import TEMPLATES
+    from foundry.web.app import create_app
+
+    account = {"workspace": "empty", "id": "reader", "role": role}
+    if role == "scoped":
+        account.update(role="analyst", organizations=["上海"])
+    c = TestClient(create_app(tmp_path, accounts={"test": account}, local=False))
+    url = "/api/import-templates"
+    assert c.get(url).status_code == c.get(url + "/T3").status_code == 401
+    assert c.get("/api/session", headers={"Authorization": "Bearer test"}).status_code == 200
+    if role not in ("manager", "analyst"):
+        assert c.get(url).status_code == c.get(url + "/T3").status_code == 403
+        return
+    catalog = c.get(url)
+    assert catalog.status_code == 200
+    assert [item["code"] for item in catalog.json()] == list(TEMPLATES)
+    for code in TEMPLATES:
+        response = c.get(f"{url}/{code}")
+        filename, expected = data_templates.download(code)
+        assert response.status_code == 200
+        assert unquote(response.headers["content-disposition"]).endswith(filename)
+        assert response.content.startswith(b"PK")
+        if code == "T1":
+            # ZIP member timestamps may differ between requests.
+            with ZipFile(BytesIO(response.content)) as actual, ZipFile(BytesIO(expected)) as reference:
+                assert actual.namelist() == reference.namelist()
+                for member in reference.namelist():
+                    assert actual.read(member) == reference.read(member)
+        else:
+            assert response.content == expected
+    assert c.get(url + "/T3?prefill=true").status_code == 422
+    assert c.get(url + "/unknown").status_code == 404
+    assert c.get("/api/tasks").json() == []
+    assert c.get("/api/period-results").json()["windows"] == []

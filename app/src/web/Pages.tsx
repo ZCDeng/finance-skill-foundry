@@ -23,6 +23,7 @@ import { reconciliation, targets } from './analysis.js';
 import { unwrap, useAction, type Workspace } from './api.js';
 import { canEdit, type PageId } from './menu.js';
 
+const BlankTemplates = lazy(async () => ({default:(await import('../views/DataIssues.js')).BlankTemplates}));
 const DataIssues = lazy(()=>import('../views/DataIssues.js'));
 const CollectionToolkit = lazy(()=>import('../views/CollectionToolkit.js'));
 const Administration = lazy(()=>import('../views/Administration.js'));
@@ -140,6 +141,10 @@ export function PageContent({w}:{w:Workspace}) {
   if (id==='close/legacy') return <LegacyPeriod w={w}/>;
   if (id==='reports/archive' && !w.readOnly) return <Archive w={w}/>;
   if (id==='topics' || (page.section==='topics' && id!=='topics/:id/ops')) return <TopicPage w={w}/>;
+  if (id==='data/prepare' && !w.period && canEdit(role) && !w.readOnly) return <div className="wa-stack">
+    <div className="wa-actions"><button className="wa-button" onClick={()=>go('data')}>导入月结结果</button></div>
+    <Suspense fallback={<p>正在打开资料准备…</p>}><BlankTemplates/></Suspense>
+  </div>;
   if (!w.period || !task) return <EmptyPeriod w={w}/>;
   if (page.section==='home') return <Home w={w}/>;
   if ((page.section==='ops' || id==='topics/:id/ops') && !w.basis && !w.basisError)
