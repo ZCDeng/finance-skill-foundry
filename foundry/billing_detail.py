@@ -28,7 +28,7 @@ import re
 import shutil
 import time
 import uuid
-from decimal import ROUND_HALF_UP, Decimal
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 from pathlib import Path
 from typing import Any
 
@@ -289,9 +289,9 @@ class BillingDetailStore:
                 if folder.is_dir() and not folder.name.startswith(".") and (folder / "meta.json").is_file()]
         return sorted(rows, key=lambda row: row["added_ns"])
 
-    def confirmed_cities(self) -> set[str]:
-        """Only use the latest confirmed property master, never a proposed mapping."""
-        master = next((m for m in reversed(self.list()) if m["kind"] == "property" and m.get("confirmation")), None)
+    def confirmed_cities(self, master=None) -> set[str]:
+        """Use a selected confirmed master, or the latest one for template prefill."""
+        master = master or next((m for m in reversed(self.list()) if m["kind"] == "property" and m.get("confirmation")), None)
         if not master or not (column := _column(master, "city", "p")):
             return set()
         with self.attach({"property": master}) as db:
@@ -477,6 +477,16 @@ class BillingDetailStore:
         finally:
             if connection is not None:
                 connection.close()
+        from foundry.period_quality import collection_reference
+
+        reference, notice = collection_reference(self, stamp, metas, params)
+        if reference:
+            figures = result["figures"]
+            figures.setdefault("reported", {})["collection_rate_current"] = _comparison(
+                figures.get("collection_rate_current"), reference["value"],
+                source=reference["source"], city=reference["city"])
+        if notice:
+            result["comparison_notice"] = notice
         run = {
             **stamp,
             "id": uuid.uuid4().hex,
@@ -496,6 +506,7 @@ class BillingDetailStore:
         runs = self.root / "runs"
         with exclusive(self.task.lock_path, timeout=10):
             runs.mkdir(parents=True, exist_ok=True)
+            run["filed_ns"] = time.time_ns()
             write_json_atomic(runs / f"{run['id']}.json", run)
         self._audit("collection-run", run_id=run["id"])
         return run
@@ -564,8 +575,10 @@ class BillingDetailStore:
         if not folder.is_dir():
             return []
         rows = []
+        order = {}
         for path in folder.glob("*.json"):
             run = json.loads(path.read_text(encoding="utf-8"))
+            order[run["id"]] = run.get("filed_ns", 0)
             figures = run["result"]["figures"]
             rows.append({"id": run["id"], "created_at": run["created_at"], "run_by": run.get("run_by"),
                          **{k: run[k] for k in ("period_result_id", "finance_basis_id") if k in run},
@@ -573,7 +586,7 @@ class BillingDetailStore:
                          "inputs": {kind: entry["name"] for kind, entry in run["inputs"].items()},
                          "figures": {key: figures.get(key) for key in
                                      ("collection_rate_current", "arrears_recovery_rate", "collection_rate_total")}})
-        return sorted(rows, key=lambda row: (row["created_at"], row["id"]))
+        return sorted(rows, key=lambda row: (row["created_at"], order[row["id"]], row["id"]))
 
 
 # --- the calculation --------------------------------------------------------------------------
@@ -627,16 +640,25 @@ def _caliber_params(spec: dict) -> dict:
 
 def _params(spec: dict) -> dict:
     as_of = str(spec.get("as_of") or "")
-    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", as_of):
-        raise FoundryError("as_of is the statistics date, YYYY-MM-DD")
+    from foundry.period_result import valid_date
+    try:
+        valid_date(as_of)
+    except FoundryError:
+        raise FoundryError("as_of 统计截止日必须是有效日期，格式为 YYYY-MM-DD") from None
     group_by = spec.get("group_by", [])
     if not isinstance(group_by, list) or any(field not in GROUP_FIELDS for field in group_by) or len(group_by) > 2:
         raise FoundryError(f"group_by takes up to two of: {', '.join(GROUP_FIELDS)}")
     reported = spec.get("reported", {})
     if not isinstance(reported, dict) or any(key not in ("collection_rate_current", "collection_rate_total") for key in reported):
         raise FoundryError("reported takes collection_rate_current and collection_rate_total, as rates (0.9214)")
+    try:
+        rates = {key: Decimal(str(value)) for key, value in reported.items()}
+    except InvalidOperation:
+        raise FoundryError("套表填报的收缴率必须是数字") from None
+    if any(not rate.is_finite() or rate < 0 for rate in rates.values()) or rates.get("collection_rate_current", 0) > 1:
+        raise FoundryError("收缴率不能为负数，本年收缴率按 0 到 1 的小数填写")
     return {"as_of": as_of, **_caliber_params(spec),
-            "group_by": list(group_by), "reported": {key: str(Decimal(str(value))) for key, value in reported.items()}}
+            "group_by": list(group_by), "reported": {key: str(value) for key, value in rates.items()}}
 
 
 def _column(meta: dict, field: str, table: str) -> str | None:
@@ -916,6 +938,12 @@ def _window(connection, params: dict) -> int:
     return start_year
 
 
+def _comparison(computed, reported, **origin):
+    delta = None if computed is None else (Decimal(computed) - Decimal(reported)) * 100
+    return {"reported": reported, "computed": computed,
+            "difference_points": None if delta is None else str(delta.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)), **origin}
+
+
 def _compute(connection, metas: dict, params: dict) -> dict:
     as_of = params["as_of"]
     start_year = _window(connection, params)
@@ -924,11 +952,7 @@ def _compute(connection, metas: dict, params: dict) -> dict:
     main = "NOT related" if params["exclude_related"] else "true"
     figures = _figures(connection, main, params, unmatched=True)[()]
     for key, value in params["reported"].items():
-        mine = figures.get(key)
-        figures.setdefault("reported", {})[key] = {
-            "reported": value, "computed": mine,
-            "difference_points": None if mine is None else str(((Decimal(mine) - Decimal(value)) * 100).quantize(Decimal("0.01"))),
-        }
+        figures.setdefault("reported", {})[key] = _comparison(figures.get(key), value)
     result: dict[str, Any] = {
         "window": {"year_start": f"{start_year}-{params['year_start_month']:02d}", "as_of": as_of, "as_of_period": as_of[:7]},
         "figures": figures,

@@ -21,6 +21,10 @@ type Filters = Pick<Issue, 'table'|'level'|'change'> & {department:string};
 const labels = { table: '来源表', level: '级别', department: '负责部门', change: '版本对比' };
 const empty = { table: '', level: '', department: '', change: '' };
 const changes = ['新出现', '仍存在', '已消失'];
+const focusRules = new Set(['无效日期', '本年收缴率不符', '本年收缴率无法核对', '年化合同额不符', '账单无对应房产', '超期预收']);
+function place(issue: Issue, line: string | number) {
+  return issue.rule === '无效日期' ? line : String(line).match(/(\d+)\s*行?$/)?.[1] ?? line;
+}
 const levels = ['不能计算', '影响结果', '提醒'];
 const types = { '': '合同、调整、预算或催收成本（Excel）', receivable: '应收明细（CSV）', receipt: '实收明细（CSV）', property: '房产主数据（CSV）' };
 const displayMoney = new Intl.NumberFormat('zh-CN', {maximumFractionDigits: 2, minimumFractionDigits: 2});
@@ -131,6 +135,13 @@ export default function DataIssues({taskId}: {taskId:string}) {
     .sort((a,b) => levels.indexOf(a.level) - levels.indexOf(b.level) || changes.indexOf(a.change) - changes.indexOf(b.change)),
   [report, filters]);
   const detail = rows.find(r => r.id === selected);
+  const focus = new Map<string, {count:number; first:string}>();
+  for (const row of rows) {
+    if (!focusRules.has(row.rule) || row.change === '已消失' || row.reason) continue;
+    const group = focus.get(row.rule);
+    if (group) group.count += row.count;
+    else focus.set(row.rule, {count:row.count, first:row.id});
+  }
   const budgets = report?.budgets;
   const budget = report?.collection_budget;
   const url = parsePath(new URL(location.href));
@@ -166,7 +177,7 @@ export default function DataIssues({taskId}: {taskId:string}) {
     {!report && !error && <p role="status">正在读取资料…</p>}
     {report && canEdit && <section className="wa-card">
       <h2>导入并检查</h2>
-      <p>收费明细请删除姓名、电话和证件号列。系统只检查表头，请自行核查备注中的个人信息。</p>
+      <p>收费明细请删除姓名、电话和证件号列。个人信息检查只覆盖表头，请自行核查备注。</p>
       <form className="wa-actions" onSubmit={e => {
         e.preventDefault();
         const form = e.currentTarget;
@@ -223,10 +234,18 @@ export default function DataIssues({taskId}: {taskId:string}) {
         <span>共 {rows.length} 条</span>
       </div>
       {comparePeriod && <p>按各期最近一次检查对比。本期没有检查的来源不计入已消失。</p>}
+      {focus.size > 0 && <div className="wa-notice wa-quality-alert" role="region" aria-label="待核查异常">
+        <strong>待核查异常</strong>
+        <div className="wa-actions">{Array.from(focus, ([rule, group]) =>
+          <button key={rule} className="wa-link" aria-pressed={detail?.rule===rule} onClick={()=>setSelected(group.first)}>{rule}（{group.count} 处）</button>)}</div>
+      </div>}
       {detail && <aside className="di-review" aria-label="问题处理">
         <div className="wa-split"><b>{detail.table} · {detail.rule}</b>
           <button className="wa-link" onClick={() => setSelected('')}>收起</button></div>
-        <p>{detail.message}　影响{detail.impact}。{detail.rows.length > 0 && '所在行 ' + detail.rows.join('、')}</p>
+        <p>{detail.change === '已消失' && '上次检查记录：'}{detail.message}　影响{detail.impact}。</p>
+        {detail.rows.length > 0 && <p>{detail.rule === '无效日期'
+          ? detail.rows.length < detail.count ? '单元格（前 100 处）' : '单元格'
+          : '所在行'} {detail.rows.join('、')}</p>}
         {detail.previous_count != null && <p>上次检查（{detail.previous_period || '上一版'}）共 {detail.previous_count} 处
           {detail.previous_amount != null && '，金额 ' + displayMoney.format(Number(detail.previous_amount)) + ' ' + detail.previous_unit}
           {detail.previous_department && '，负责部门 ' + detail.previous_department}。</p>}
@@ -249,12 +268,12 @@ export default function DataIssues({taskId}: {taskId:string}) {
         </form>}
       </aside>}
       {!rows.length ? <p>{report.issues.length ? '没有符合筛选条件的问题。' : '暂无问题记录。导入台账后可在这里查看检查结果。'}</p> :
-        <div className="wa-table"><table><thead><tr>{['规则','来源表','级别','处数','金额','所在行','影响分析','负责部门','版本对比',...(comparePeriod ? ['对比期处数','对比期金额'] : []),'处理'].map(l => <th key={l}>{l}</th>)}</tr></thead>
+        <div className="wa-table"><table><thead><tr>{['规则','来源表','级别','处数','金额或差额','位置','影响分析','负责部门','版本对比',...(comparePeriod ? ['对比期处数','对比期金额'] : []),'处理'].map(l => <th key={l}>{l}</th>)}</tr></thead>
           <tbody>{rows.slice(0,limit).map(r => <tr key={r.id}>
             <td><button className="wa-link" aria-expanded={r.id === selected} onClick={() => setSelected(selected === r.id ? '' : r.id)}>{r.rule}</button></td>
             <td>{r.table}</td><td>{r.level}</td><td className="di-num">{comparePeriod && r.change === '已消失' ? 0 : r.count}</td>
             <td className="di-num">{r.amount == null || (comparePeriod && r.change === '已消失') ? '—' : displayMoney.format(Number(r.amount)) + ' ' + r.unit}</td>
-            <td>{r.rows.slice(0,2).map(line => String(line).match(/(\d+)\s*行?$/)?.[1] ?? line).join('、') || '—'}{r.rows.length > 2 && '…'}</td><td>{r.impact}</td>
+            <td>{r.rows.slice(0,2).map(line => place(r, line)).join('、') || '—'}{r.rows.length > 2 && '…'}</td><td>{r.impact}</td>
             <td>{r.department || '—'}</td><td>{r.change}</td>
             {comparePeriod && <><td className="di-num">{r.previous_count ?? '—'}</td>
               <td className="di-num">{r.previous_amount == null ? '—' : displayMoney.format(Number(r.previous_amount)) + ' ' + r.previous_unit}</td></>}

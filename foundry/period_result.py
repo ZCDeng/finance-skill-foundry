@@ -98,7 +98,10 @@ def _prepare(task, paths, metadata, actor, roles, direction):
     from foundry.structure_templates import TemplateRegistry, apply_matching_templates, same_statement_layout, sheet_pattern
 
     service = FinanceStore(task, actor=actor)
+    from foundry.period_quality import date_notice, inspect_sheet
+
     warnings = []
+    checks = []
     confirmed = []
     unused = set(roles)
     templates = None
@@ -140,7 +143,14 @@ def _prepare(task, paths, metadata, actor, roles, direction):
         if path.suffix.lower() not in (".xlsx", ".csv"):
             raise FoundryError("期间结果只接受 .xlsx 或 .csv")
         from foundry.import_schema import check_sensitive_headers
-        check_sensitive_headers(path)
+        def inspect(sheet, filename=path.name):
+            check = inspect_sheet(sheet)
+            checks.append({**check, "file": filename})
+            if check["count"]:
+                warnings.append({"code": "invalid_calendar_date", "file": filename, "count": check["count"],
+                                 "message": f"{filename} · {date_notice(check)}"})
+
+        check_sensitive_headers(path, inspect_sheet=inspect)
         record = service.analysis.add_dataset(path, name=path.name, metadata=metadata, allow_duplicate=True, close_result=True)
         if path.suffix.lower() != ".xlsx":
             continue
@@ -163,6 +173,8 @@ def _prepare(task, paths, metadata, actor, roles, direction):
             warnings.append({"file": path.name, "code": "structure_review", "message": "请确认表结构", "count": 1})
     if unused:
         raise FoundryError("列角色指向未识别的工作表")
+    if checks:
+        write_json_atomic(task.root / "analysis" / "period_quality.json", checks)
     return warnings, confirmed
 
 

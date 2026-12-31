@@ -80,7 +80,7 @@ def reject_sensitive(columns) -> None:
             raise FoundryError("检测到姓名、电话或证件号列，已停止导入。请删除个人信息列后重新导出。")
 
 
-def check_sensitive_headers(path: Path) -> None:
+def check_sensitive_headers(path: Path, *, inspect_sheet=None) -> None:
     """Run on staged uploads before retention. The caller owns and deletes the staging file."""
     path = Path(path)
     if path.suffix.lower() == ".csv":
@@ -115,6 +115,8 @@ def check_sensitive_headers(path: Path) -> None:
                         for row in sheet.iter_rows(max_row=20, values_only=True):
                             if sum(value is not None for value in row) > 1:
                                 reject_sensitive(row)
+                        if inspect_sheet is not None:
+                            inspect_sheet(sheet)
                 finally:
                     book.close()
             except FoundryError:
