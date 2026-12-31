@@ -54,25 +54,33 @@ def search_client(config):
     return search
 
 
-def build_agent(root, session, seat, workspace, config, steering, state, slots=None, publish=None):
+def build_agent(root, session, seat, workspace, config, steering, state, slots=None, publish=None,
+                purpose="default", fallback=None):
     from foundry.tool_contracts import tools_for_seat
     from .agent import create_agent
     from .dispatcher import build_tools
     from .models import build_model
+    from .model_runtime import ModelRouting, install_meter
     from .subagents import agent_delegate
     from .token_counter import install_token_counter
     from .tool_groups import ToolPages, full_roster, roster_mode
 
-    def make_model():
-        model = install_token_counter(build_model(config))
-        model.foundry_provider = provider_identity(config)
-        return model
+    if fallback and (fallback.get("providerId"), fallback.get("modelId")) == (
+            config.get("providerId"), config.get("modelId")):
+        fallback = None
 
+    def make_model(route, role):
+        model = install_token_counter(build_model(route))
+        model.foundry_provider = provider_identity(route)
+        return install_meter(model, root, route, role, failover=bool(fallback))
+
+    routing = [ModelRouting(partial(make_model, fallback) if fallback else None)]
     mode = roster_mode(seat, config["contextWindow"])
-    delegate = agent_delegate(var_root=root, model_factory=make_model, publish=publish)
+    delegate = agent_delegate(var_root=root, model_factory=partial(make_model, config, "child"),
+                              publish=publish, middlewares=routing)
     tools = build_tools(var_root=root, session_id=session, seat=seat, workspace=workspace,
                         delegate=slots.wrap(delegate) if slots else delegate, search=search_client(config))
-    model = make_model()
+    model = make_model(config, purpose)
     pages = None
     roster = list(tools)
     if mode == "grouped":
@@ -82,7 +90,7 @@ def build_agent(root, session, seat, workspace, config, steering, state, slots=N
     elif mode == "full":
         tools = full_roster(tools, model)
     agent = create_agent(model=model, tools=tools, seat=seat, session_id=session,
-                         var_root=root, steering=steering, state=state)
+                         var_root=root, steering=steering, state=state, middlewares=routing)
     if pages:
         from agentscope.permission import PermissionBehavior, PermissionRule
         pages.toolkit = agent.toolkit
@@ -350,7 +358,8 @@ class Conversations:
                 acquired = slots
             publish = partial(self.publish, turn=_next_turn_index(saved["events"]))
             agent = await asyncio.to_thread(build_agent, self.root, ctx.session_id, seat,
-                                            workspace_for(self.root, ctx.task_id), config, steering, state, slots, publish)
+                                            workspace_for(self.root, ctx.task_id), config, steering, state, slots, publish,
+                                            data.get("purpose", "default"), data.get("fallback"))
             agent.state.session_id = ctx.session_id
             if saved["pending"]:
                 trigger = answer_input(saved["pending"], data["answers"])
@@ -372,9 +381,10 @@ class Conversations:
         except Exception as exc:
             abort_state(agent)
             # Provider exceptions may contain a request including credentials.
+            quota = getattr(getattr(agent, "model", None), "foundry_quota_error", None)
             try:
-                await emit({"type": "error", "code": type(exc).__name__,
-                            "message": "回复未完成，请检查模型配置与任务状态"})
+                await emit({"type": "error", "code": "QuotaError" if quota else type(exc).__name__,
+                            "message": quota or "回复未完成，请检查模型配置与任务状态"})
             except ConnectionError:
                 pass
         finally:

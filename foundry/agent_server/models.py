@@ -39,7 +39,7 @@ class _OllamaChatModel(model.OllamaChatModel):
         return await super()._call_api(model_name, messages, tools, tool_choice, options=options, **kwargs)
 
 
-def build_model(config: dict) -> model.ChatModelBase:
+def build_model(config: dict, *, probe: bool = False) -> model.ChatModelBase:
     """Use the selected model's explicit budget and the provider's native formatter."""
     endpoint = Endpoint.from_config(config)
     name = (config.get("modelId") or "").strip()
@@ -51,8 +51,12 @@ def build_model(config: dict) -> model.ChatModelBase:
     hooks = {} if endpoint.api_key else {"request": [remove_auth]}
     common = {"model": name, "context_size": context}
     compat = config.get("compat") or {}
+    if probe:
+        common.update(stream=False, max_retries=0)
 
     if kind == "ollama":
+        if probe:
+            common["parameters"] = _OllamaChatModel.Parameters(max_tokens=128)
         return _OllamaChatModel(
             credential=credential.OllamaCredential(host=url),
             client_kwargs={
@@ -64,6 +68,8 @@ def build_model(config: dict) -> model.ChatModelBase:
             **common,
         )
     if kind == "gemini":
+        if probe:
+            common["parameters"] = model.GeminiChatModel.Parameters(max_tokens=128)
         options = {"headers": endpoint.headers, "base_url": url}
         if not endpoint.api_key or endpoint.local:
             # Otherwise genai can prefer aiohttp and bypass HTTPX hooks.
@@ -76,18 +82,17 @@ def build_model(config: dict) -> model.ChatModelBase:
             **common,
         )
 
-    kwargs = {"default_headers": endpoint.headers}
-    if not endpoint.api_key or endpoint.local:
-        # Each SDK owns its transport type (Anthropic 2.x uses httpx2).
-        if kind in {"anthropic", "minimax"}:
-            from anthropic import DefaultAsyncHttpxClient
-        else:
-            from openai import DefaultAsyncHttpxClient
-        kwargs["http_client"] = DefaultAsyncHttpxClient(
-            event_hooks=hooks,
-            trust_env=not endpoint.local,
-            follow_redirects=False,
-        )
+    # Never let an SDK follow a redirect outside the approved endpoint.
+    # Each SDK owns its transport type (Anthropic 2.x uses httpx2).
+    if kind in {"anthropic", "minimax"}:
+        from anthropic import DefaultAsyncHttpxClient
+    else:
+        from openai import DefaultAsyncHttpxClient
+    kwargs = {"default_headers": endpoint.headers, "http_client": DefaultAsyncHttpxClient(
+        event_hooks=hooks, trust_env=not endpoint.local, follow_redirects=False,
+    )}
+    if probe:
+        kwargs["max_retries"] = 0
     if kind in COMPATIBLE:
         cls, credentials = OpenAICompatChatModel, credential.OpenAICredential
         common["formatter"] = ReasoningOpenAICompatFormatter(
@@ -95,13 +100,21 @@ def build_model(config: dict) -> model.ChatModelBase:
             input_types=["text/plain", "image/*"],
         )
         common["compat"] = compat
-        common["parameters"] = cls.Parameters(max_tokens=compat.get("maxTokens"))
     else:
         cls, credentials = _NATIVE[kind]
         if kind == "dashscope" and config.get("supportsThinking"):
             common["formatter"] = DashScopeChatFormatter(input_types=["text/plain", "application/x-thinking"])
         if kind == "openai" and compat.get("useResponses"):
             cls = model.OpenAIResponseModel
+    params = {}
+    if kind in COMPATIBLE and compat.get("maxTokens"):
+        params["max_tokens"] = compat["maxTokens"]
+    if probe:
+        params["max_tokens"] = min(128, params.get("max_tokens", 128))
+    if config.get("reasoningEffort") and "reasoning_effort" in cls.Parameters.model_fields:
+        params["reasoning_effort"] = config["reasoningEffort"]
+    if params:
+        common["parameters"] = cls.Parameters(**params)
     return cls(credential=credentials(api_key=key, base_url=url), client_kwargs=kwargs, **common)
 
 

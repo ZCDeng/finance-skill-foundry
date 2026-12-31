@@ -8,8 +8,7 @@ import { roleName, type Role } from '../web/menu.js';
 import { request, useAction, useRead, type Session } from '../web/api.js';
 
 type Settings = {approval:{version:number;require_second_review:boolean};
-  retention:{version:number;trash_retention_days:number}; selection:{provider:string;model:string}|null; members:Member[]; storage:string; oidc:boolean; organization:string;
-  models:{id:string;label:string;models:{modelId:string}[];hasKey:boolean}[]};
+  retention:{version:number;trash_retention_days:number}; members:Member[]; storage:string; oidc:boolean; organization:string};
 type Entry = {actor:string;role:Role;seq:number;user_id:string;action:string;at:string;target:string};
 
 function Policy({page,config,session,refresh}:{page:string; config:Settings; session:Session; refresh:()=>void}) {
@@ -32,21 +31,6 @@ function Policy({page,config,session,refresh}:{page:string; config:Settings; ses
       <p>开启后，单个任务不能关闭复核。关闭后保留各任务原有设置，已等待复核的处置仍需复核。</p>
       <BoardButton variant="secondary" disabled={pending || review===config.approval.require_second_review}
         onClick={()=>save({require_second_review:review,expected_version:config.approval.version})}>保存审批策略</BoardButton>
-    </>}
-    {page==='models' && <>
-      <h2>默认推理服务</h2>
-      <p>仅可选择服务器已登记的模型。地址和密钥由部署管理员维护。</p>
-      {!config.models.length && <p>尚未配置推理服务。</p>}
-      {config.models.map(model=><div key={model.id} className="wa-stack">
-        <h3>{model.label || model.id} · {model.hasKey?'密钥已配置':'无密钥'}</h3>
-        {model.models.map(m=>{
-          const selected=config.selection?.provider===model.id && config.selection.model===m.modelId;
-          return <div className="wa-split" key={m.modelId}><span>{m.modelId}</span>
-            <BoardButton variant="secondary" disabled={pending || selected}
-              onClick={()=>save({provider:model.id,model:m.modelId,expected_selection:config.selection ?? null})}>
-              {selected?'当前默认':'设为默认'}</BoardButton></div>;
-        })}
-      </div>)}
     </>}
     {page==='storage' && <>
       <h2>{config.organization} · 回收站保留期</h2>
@@ -75,7 +59,7 @@ export default function Administration({page}:{page:string}) {
     <div className="wa-table"><table><thead><tr><th>时间</th><th>操作人</th><th>操作</th><th>对象</th></tr></thead>
       <tbody>{log.data?.rows.map(r=><tr key={r.seq}><td>{new Date(r.at).toLocaleString('zh-CN')}</td>
         <td>{r.user_id} · {roleName[r.role]}{r.actor==='assistant'?'（助手）':''}</td><td>{r.action}</td><td>{r.target}</td></tr>)}</tbody></table></div></div>;
-  if (['approval','models','storage'].includes(page)) return <Policy key={page}
+  if (['approval','storage'].includes(page)) return <Policy key={page}
     page={page} config={config} session={session} refresh={()=>refresh(x=>x+1)}/>;
   if (session.user.role!=='admin') return <p role="alert">需要组织管理员权限。</p>;
   return <Members members={config.members} session={session} refresh={() => refresh(value => value + 1)} />;

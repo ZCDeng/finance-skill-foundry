@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { RiAddLine, RiSettings3Line, RiShareForwardLine, RiLock2Line, RiTeamLine, RiArrowDownLine } from '@remixicon/react';
-import type { AgentEvent, ChatRequest } from '../../types/agent.js';
+import type { AgentEvent, ChatRequest, ModelPurpose } from '../../types/agent.js';
 import type { Catalogue } from '../../types/credentials.js';
 import { bridge, isWebBridge, type Answer, type ConversationThread, type PreviewSpec } from '../../bridge.js';
 import { request as webRequest, useAction } from '../../web/api.js';
@@ -20,6 +20,7 @@ import './ConversationPane.css';
 
 type Props = SourceProps & {
   viewer?: boolean;
+  purpose?: ModelPurpose;
   expanded?: boolean;
   onThreadChange?: (id: string) => void;
   sessionId: string;
@@ -114,7 +115,7 @@ function ThreadPane(props: Props) {
   </div>;
 }
 
-function Session({sessionId, taskId, onSource, onSettings, picker, viewer}: Props & { picker: ReactNode }) {
+function Session({sessionId, taskId, onSource, onSettings, picker, viewer, purpose}: Props & { picker: ReactNode }) {
   const api = bridge();
   const [history, setHistory] = useState<ConversationHistory>();
   const [catalogue, setCatalogue] = useState<Catalogue>();
@@ -168,8 +169,14 @@ function Session({sessionId, taskId, onSource, onSettings, picker, viewer}: Prop
   const models = catalogue?.providers.flatMap(provider => provider.models.map(model => ({
     provider: provider.id, model: model.modelId, label: provider.label + ' · ' + (model.label || model.modelId),
   }))) ?? [];
-  const selected = selection ?? catalogue?.selected;
-  const active = Math.max(0, models.findIndex(row => row.provider === selected?.provider && row.model === selected.model));
+  const automatic = purpose && purpose !== 'default' ? catalogue?.routes?.[purpose] : undefined;
+  const configured = automatic ?? catalogue?.selected;
+  const preset = models.find(row => row.provider === configured?.provider && row.model === configured.model);
+  const selected = selection ?? preset;
+  const active = models.findIndex(row => row.provider === selected?.provider && row.model === selected.model);
+  const followPolicy = !!purpose && !!catalogue?.routes && !selection;
+  const effective = models[active] ?? (catalogue?.routes ? undefined : models[0]);
+  const routeName = automatic ? (purpose === 'draft' ? '文稿生成' : '财务分析') : '工作空间默认';
   const turns = useMemo(() => turnsOf(history?.events ?? []), [history?.events]);
   const waiting = history?.pending ? turns.slice().reverse().find(turn => turn.questions.length > 0) : undefined;
   useLayoutEffect(() => {
@@ -195,11 +202,14 @@ function Session({sessionId, taskId, onSource, onSettings, picker, viewer}: Prop
     try {
       const steer = input !== 'stop' && !queue && history.running && 'text' in input;
       const control = input === 'stop' || steer;
-      const model = models[active];
-      if (!control && catalogue && !model) {setError(isWebBridge() ? '请联系管理员配置对话模型。' : '请在设置中添加对话模型。'); return false;}
+      if (!control && !viewer && !effective) {
+        setError(models.length ? '请先选择对话模型。' : '请联系组织管理员配置对话模型。');
+        return false;
+      }
+      const choice = followPolicy || !effective ? {} : {provider:effective.provider, model:effective.model};
       const result = input === 'stop' ? await api?.agentControl?.(sessionId, 'stop')
         : steer && 'text' in input ? await api?.agentControl?.(sessionId, 'steer', input.text)
-        : await api?.agentSend?.(sessionId, model ? {...input, provider: model.provider, model: model.model} : input);
+        : await api?.agentSend?.(sessionId, viewer ? input : {...input, ...choice, ...(purpose && {purpose})});
       if (!result?.ok || !('submitted' in result.value ? result.value.submitted : result.value.ok)) {
         setError(result && !result.ok ? result.message : '操作未完成，请重试。');
         return false;
@@ -216,8 +226,12 @@ function Session({sessionId, taskId, onSource, onSettings, picker, viewer}: Prop
   const welcome = !!history && !turns.length && !history.running && !history.pending && !error;
   const missingModel = !viewer && !!catalogue && models.length === 0 && !history?.running;
   const modelPicker = !viewer && <div className="fa-chat-model-picker">
-      {models.length > 0 ? <NativeSelect wrapperClassName="fa-chat-model" className="border-transparent bg-transparent shadow-none text-body-2-medium" aria-label="对话模型" title={models[active]?.label}
-        value={active} disabled={history?.running || busy} onChange={event => setSelection(models[Number(event.target.value)])}>
+      {models.length > 0 ? <NativeSelect wrapperClassName="fa-chat-model" className="border-transparent bg-transparent shadow-none text-body-2-medium" aria-label="对话模型" title={effective?.label}
+        value={followPolicy ? -1 : Math.max(0, active)} disabled={history?.running || busy}
+        onChange={event => setSelection(models[Number(event.target.value)])}>
+        {purpose && catalogue?.routes && <option value={-1} disabled={!preset}>
+          {preset ? routeName + ' · ' + preset.label : '请选择对话模型'}
+        </option>}
         {models.map((model, i) => <option key={i} value={i}>{model.label}</option>)}
       </NativeSelect> : <Button variant="ghost" size="sm" onClick={onSettings}>{isWebBridge() ? '查看模型' : '配置模型'}</Button>}
       <Button type="button" variant="ghost" size="icon" aria-label="模型设置" title="模型设置" onClick={onSettings}>

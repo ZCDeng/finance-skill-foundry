@@ -27,7 +27,7 @@ python3 deploy/start.py --credential manager
 | FOUNDRY_DATABASE_URL、FOUNDRY_REDIS_URL | 使用外接服务时在单机 Compose 文件中指定。团队文件自动连接内部服务。Redis 用于会话和任务通知，财务记录存于 PostgreSQL 和文件卷 |
 | FOUNDRY_TRANSFER_KEY | 多实例共享的文件签名密钥，至少 32 字节。上传使用用户专属句柄，大文件可用短时签名 URL |
 | FOUNDRY_BLOB_URL、FOUNDRY_BLOB_TOKEN | 可选 HTTPS 对象网关。没有网关时使用本地按内容哈希寻址的存储。原始资料、部分状态、临时文件和模板仍依赖文件卷 |
-| FOUNDRY_PROFILE_KEY | 服务端使用的 Fernet 密钥。将模型目录 JSON 从标准输入传给 `python -m foundry.agent_server.providers --var <工作空间目录>`。目录包括 providers、selected，凭证加密写入 profiles.enc。管理页只显示脱敏配置 |
+| FOUNDRY_PROFILE_KEY | 服务端使用的 Fernet 密钥。所有 API 实例须使用相同的值。模型目录和凭证加密保存在工作空间的 profiles.enc 中，备份数据卷时另行保管密钥。 |
 | FOUNDRY_ALLOWED_MODEL_HOSTS | 仅列出经管理员批准的内网模型主机，以逗号分隔。默认拒绝非公网地址 |
 | FOUNDRY_DELIVERY_ENABLED | 默认 0，仅记录站内通知。外部发送还需订阅人选择并由经理批准。邮件使用 FOUNDRY_SMTP_HOST、FOUNDRY_SMTP_FROM，若需要再配 FOUNDRY_SMTP_USER 和 FOUNDRY_SMTP_PASSWORD |
 | FOUNDRY_OCR_URL | 可选文稿识别服务。未启用时保留原件并提示无法识别扫描内容 |
@@ -42,6 +42,17 @@ docker compose -f deploy/compose.single.yml -f deploy/compose.team.yml up -d --b
 ```
 
 工作空间目录为 `/data/var/workspaces/<workspace>/var`。单机开发模式不配置成员时只允许本机连接，容器里关闭此模式。没有成员配置的容器不会提供默认管理员。本机已用两个 API 容器验证重连、卡片并发、会话续读和权限撤销。企业部署仍需验证共享文件卷、文件锁、故障恢复与反向代理。
+
+### 在浏览器接入模型
+
+组织管理员打开「管理 → 模型与推理服务」。管理员也可以从助手面板或「个人设置」进入「管理模型服务」。财务经理和分析师可以在「个人设置 → 可用模型」查看已启用的模型并检测连接。只读用户查询已认可内容，不调用外部模型。
+
+1. 在「服务商管理」添加 OpenAI、Anthropic、DeepSeek、通义千问或 OpenAI 兼容服务。先核对企业批准的接口地址，再填入密钥。编辑时留空会沿用原密钥，更换地址或服务类型需要重新输入。使用受控内网服务时，由部署人员先核准主机并配置 `FOUNDRY_ALLOWED_MODEL_HOSTS`。
+2. 在「模型目录」选择服务商，使用「发现模型」或「手动添加」。按实际服务规格填写上下文窗口、能力和推理强度。输入、输出单价按每百万 Token 的人民币金额填写，免费填 0，未知留空。连接检测读取服务目录。确认「调用测试」后会发出一次固定短请求，不附加业务资料，可能计费。
+3. 在「调用策略」保存默认模型，可另选财务分析、文稿生成与备用模型。财务分析、经营分析、专题和看板使用分析策略，文稿和外部报告复核使用文稿策略。其他入口使用默认模型。手动选择优先，未指定模型时请先在对话中选择。备用切换只用于首次请求尚未产生输出时的临时故障。选择跨服务商的备用模型前，应确认该服务商也获准处理相关资料。停用或删除模型前请先解除策略引用。
+4. 在「使用情况」按北京时间自然月查看调用、失败、Token、延迟及估算费用。用量记录位于工作空间的 `model-usage.sqlite`，按调用时的价格估算，账单以服务商为准。启用任一额度后，工作空间中的模型请求依次结算，最后一笔可能超出余额，达到上限后拒绝后续调用。用量不全时暂停受额度约束的调用，费用受限时还要求单价完整。多实例必须共享支持文件锁和 SQLite 的工作空间存储。
+
+原有服务器目录仍可读取。操作人员也可在停写时通过标准输入将完整目录交给 `python -m foundry.agent_server.providers --var <工作空间目录>`。该命令会替换整个目录，包括模型分配和额度。日常调整请用管理页保留版本冲突检查和审计记录。
 
 ### 个人账号与首次登录
 

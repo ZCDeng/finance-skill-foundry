@@ -10,4 +10,7 @@ export type AgentEvent =
   | {type: 'error'; message: string; code?: string}
   | {type: 'child'; sessionId: string; turn?: number; event: AgentEvent};
 export type History = {shared?: boolean; memberId?: string; turnAuthor?: string; canManage?: boolean; taskId: string; sessionId: string; seat: string; events: AgentEvent[]; running: boolean; pending: number};
-export type ChatRequest = {text: string; provider?: string; model?: string} | {answers: unknown[]; provider?: string; model?: string};
+export type ModelPurpose = 'default' | 'analysis' | 'draft';
+export type ChatRequest = ({text: string} | {answers: unknown[]}) & {
+  provider?: string; model?: string; purpose?: ModelPurpose;
+};

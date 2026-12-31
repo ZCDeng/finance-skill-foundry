@@ -17,8 +17,10 @@ from foundry.fsutil import write_json_atomic
 from foundry.locking import exclusive
 from foundry.web import accounts, audit
 from foundry.web.deps import Principal, identity, issue, principal
+from . import model_center
 
 router = APIRouter(prefix="/admin")
+router.include_router(model_center.router)
 
 
 def membership(state, user):
@@ -100,15 +102,13 @@ class Selection(BaseModel):
 
 
 @router.post("/models")
-def models(body: Selection, user: Principal = Depends(principal)):
-    user.require("admin")
+def models(body: Selection = Depends(model_center.command(Selection)), user: Principal = Depends(model_center.admin)):
     with exclusive(user.var / ".profiles.lock"):
         catalogue = providers.profiles(user.var)
-        if catalogue.get("selected") != body.expected_selection:
+        if providers.selection(catalogue) != body.expected_selection:
             raise HTTPException(409, "默认模型已改变，请刷新后核对")
-        if not any(p["id"] == body.provider and any(m["modelId"] == body.model for m in p["models"])
-                   for p in catalogue["providers"]):
-            raise HTTPException(422, "只能选择管理员已在服务器登记的模型")
+        if not providers.available(catalogue, body.provider, body.model):
+            raise HTTPException(422, "只能选择已启用的服务商和模型")
         selection = {"provider": body.provider, "model": body.model}
         providers.install(user.var, {**catalogue, "selected": selection})
         audit.record(user, "models.default", user.workspace_id, selection)
