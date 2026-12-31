@@ -416,8 +416,11 @@ def _calendar_checks(task):
                     "rows": check["cells"], "count": check["count"], "private": True,
                     "impact": "期间归属、账龄和跨月表结构复用",
                 }))
-            records.setdefault(source, []).append({"source": source, "version": window["id"], "issues": issues,
-                                                   "dated_cells": check.get("dated_cells"), "blocked": check.get("dated_cells") == 0})
+            records.setdefault(source, []).append({
+                "source": source, "version": window["id"], "issues": issues,
+                "dated_cells": check.get("dated_cells"), "blocked": check.get("dated_cells") == 0,
+                "valid_positions": check.get("valid_positions"), "invalid_positions": check.get("invalid_positions"),
+            })
     for versions in records.values():
         if versions[-1]["version"] == current["id"]:
             yield from versions
@@ -669,6 +672,10 @@ def list_issues(
                 continue
             state = "已消失" if key not in current else "仍存在" if key in old else "新出现"
             gap = evidence_gap(latest, issue["rule"]) if state == "已消失" or latest.get("stale") else ""
+            if (state == "已消失" and not compare_period and not gap and source.startswith("套表日期:")
+                    and baseline.get("invalid_positions")):
+                from foundry.period_quality import date_repair_gap
+                gap = date_repair_gap(baseline["invalid_positions"], latest.get("valid_positions"))
             if gap:
                 state = "需重查"
             prior_row = old.get(key, {})

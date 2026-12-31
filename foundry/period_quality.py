@@ -1,6 +1,7 @@
 """Calendar and city collection checks over a single immutable monthly result."""
 from __future__ import annotations
 
+from bisect import bisect_right
 from datetime import date
 from decimal import Decimal
 import re
@@ -35,6 +36,29 @@ def _rate(value):
     return str(number / 100 if raw.endswith("%") else number)
 
 
+def _add_position(index, row, column):
+    """Store sorted, half-open row intervals per column, including cells beyond the preview."""
+    bounds = index.setdefault(get_column_letter(column), [])
+    if bounds and bounds[-1] == row:
+        bounds[-1] = row + 1
+    else:
+        bounds.extend((row, row + 1))
+
+
+def date_repair_gap(targets, valid):
+    if not targets or valid is None:
+        return "缺少完整的日期位置记录，无法核实原单元格。"
+    for column, required in targets.items():
+        bounds = valid.get(column, [])
+        for i in range(0, len(required), 2):
+            start, stop = required[i:i + 2]
+            pos = bisect_right(bounds, start)
+            if pos % 2 == 0 or bounds[pos] < stop:
+                row = start if pos % 2 == 0 else bounds[pos]
+                return f"原问题单元格 {column}{row} 未检出有效日期，请核对原位置后重新导入。"
+    return ""
+
+
 def inspect_sheet(sheet):
     # Ignore stale Excel dimensions, including sheets formatted to row 1,048,576.
     sheet.reset_dimensions()
@@ -42,14 +66,17 @@ def inspect_sheet(sheet):
     rates = {}
     count, cells, examples = 0, [], []
     dated = 0
+    valid, invalid = {}, {}
     for i, row in enumerate(sheet.iter_rows(values_only=True), 1):
         for j, value in enumerate(row, 1):
             if isinstance(value, date):
-                dated += 1
-            if not isinstance(value, str) or not _DATE.search(value):
+                bad = None
+            elif isinstance(value, str) and _DATE.search(value):
+                bad = invalid_date(value)
+            else:
                 continue
             dated += 1
-            bad = invalid_date(value)
+            _add_position(invalid if bad else valid, i, j)
             if bad:
                 count += 1
                 if len(cells) < MAX_LOCATIONS:
@@ -68,7 +95,8 @@ def inspect_sheet(sheet):
                 # Ambiguity must survive even if only one of two entries is numeric.
                 rates[name] = None if name in rates else {
                     "value": _rate(row[col]), "source": f"{sheet.title}!{get_column_letter(col + 1)}{i}"}
-    return {"sheet": sheet.title, "dated_cells": dated, "count": count, "cells": cells, "dates": examples, "rates": rates}
+    return {"sheet": sheet.title, "dated_cells": dated, "count": count, "cells": cells, "dates": examples,
+            "valid_positions": valid, "invalid_positions": invalid, "rates": rates}
 
 
 def date_notice(check):

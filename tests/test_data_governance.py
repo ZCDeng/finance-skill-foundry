@@ -347,3 +347,125 @@ def test_monetary_totals_are_confined_to_independent_rows_and_units(office):
     ):
         data_issues.record_issues(task, "ledger", name, [issue(), issue("second", **other)])
         assert group(task,c)["amount"] == expected
+
+
+def upload_calendar(client, path, *, first=False):
+    response = client.post(
+        "/api/period-results/import",
+        data={"period": "2026-08", "as_of": "2026-08-31", "currency": "CNY", "unit": "元",
+              "source_system": "总账", "close_status": "external_closed" if first else "post_close_adjusted",
+              "direction": "debit_positive"},
+        files={"files": (path.name, path.read_bytes())},
+    )
+    assert response.is_success, response.text
+    return response.json()
+
+
+def test_http_date_closure_requires_repairs_in_the_assigned_cells(office, tmp_path):
+    from datetime import date
+    from test_period_quality import pack
+
+    task, clients = office
+    manager, analyst = clients["manager"], clients["analyst"]
+    path = pack(tmp_path)
+    assert upload_calendar(analyst, path, first=True)["task_id"] == task.id
+    row = group(task, manager, "无效日期")
+    assert row["count"] == 3
+    assert post(manager, task, row, "assign").is_success
+    assert post(analyst, task, group(task, analyst, "无效日期"), "submit").is_success
+
+    book = load_workbook(path)
+    for location in ("B2", "B4", "D60"):
+        book.active[location] = None
+    book.save(path)
+    upload_calendar(manager, path)
+    reduced = group(task, manager, "无效日期")
+    assert not reduced["can_close"] and post(manager, task, reduced, "close").status_code == 409
+
+    # The same number of dates on the same sheet, but none in the assigned cells.
+    for location in ("B5", "B6", "D61"):
+        book.active[location] = "2026-09-30"
+    book.save(path)
+    for _ in range(2):
+        upload_calendar(manager, path)
+        moved = group(task, manager, "无效日期")
+        assert not moved["can_close"] and moved["status"] == "需重查"
+        assert post(manager, task, moved, "close").status_code == 409
+        assert "B2" in moved["blocker"]
+        assert "invalid_positions" not in str(moved) and "valid_positions" not in str(moved)
+
+    # Restoring typed Excel dates, slash dates and a date embedded in text is valid.
+    fixed = load_workbook(pack(tmp_path, corrected=True))
+    fixed.active["B2"] = date(2026, 9, 30)
+    fixed.active["B4"] = "2026/09/30"
+    fixed.save(path)
+    upload_calendar(manager, path)
+    ready = group(task, manager, "无效日期")
+    assert ready["can_close"] and post(manager, task, ready, "close").is_success
+
+
+def test_http_calendar_checks_all_locations_beyond_preview_limit(office, tmp_path):
+    from openpyxl import Workbook
+    from foundry.period_quality import MAX_LOCATIONS
+
+    task, clients = office
+    manager = clients["manager"]
+    path = tmp_path / "明细.xlsx"
+    book = Workbook()
+    book.active.append(["流水", "日期", "金额"])
+    for index in range(MAX_LOCATIONS + 1):
+        book.active.append([index, "2026-09-31", 10])
+    book.save(path)
+    upload_calendar(manager, path, first=True)
+    row = group(task, manager, "无效日期")
+    assert row["count"] == MAX_LOCATIONS + 1
+    assert len(manager.get(base(task)).json()["issues"][0]["rows"]) == MAX_LOCATIONS
+    assert post(manager, task, row, "assign").is_success
+    assert post(manager, task, group(task, manager, "无效日期"), "submit").is_success
+    for i in range(2, MAX_LOCATIONS + 2):
+        book.active[f"B{i}"] = "2026-09-30"
+    last = f"B{MAX_LOCATIONS + 2}"
+    book.active[last] = "日期待定"
+    book.active[f"C{MAX_LOCATIONS + 2}"] = "2026-09-30"
+    book.save(path)
+    upload_calendar(manager, path)
+    missing = group(task, manager, "无效日期")
+    assert not missing["can_close"] and last in missing["blocker"]
+    assert post(manager, task, missing, "close").status_code == 409
+    book.active[last] = "2026-09-30"
+    book.save(path)
+    upload_calendar(manager, path)
+    assert post(manager, task, group(task, manager, "无效日期"), "close").is_success
+
+
+def test_reassignment_retains_unrepaired_positions_until_close(office, tmp_path):
+    from test_period_quality import pack
+
+    task, clients = office
+    manager = clients["manager"]
+    path = pack(tmp_path)
+    upload_calendar(manager, path, first=True)
+    assert post(manager, task, group(task, manager, "无效日期"), "assign").is_success
+
+    book = load_workbook(path)
+    book.active["B2"] = None
+    book.active["C5"] = "2026-08-10"
+    book.save(path)
+    upload_calendar(manager, path)
+    row = group(task, manager, "无效日期")
+    assert row["count"] == 2
+    assert post(manager, task, row, "assign", owner="复核人乙").is_success
+    assert post(manager, task, group(task, manager, "无效日期"), "submit").is_success
+
+    book.active["B4"] = "2026-09-30"
+    book.active["D60"] = "2026年9月30日"
+    book.save(path)
+    upload_calendar(manager, path)
+    blocked = group(task, manager, "无效日期")
+    assert "B2" in blocked["blocker"]
+    assert post(manager, task, blocked, "close").status_code == 409
+
+    book.active["B2"] = "2026-09-30"
+    book.save(path)
+    upload_calendar(manager, path)
+    assert post(manager, task, group(task, manager, "无效日期"), "close").is_success

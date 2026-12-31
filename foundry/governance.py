@@ -10,6 +10,7 @@ from foundry.errors import FoundryError
 from foundry.fsutil import write_json_atomic
 from foundry.import_checks import DEPENDENCIES, KEYS, number, template_coverage
 from foundry.locking import exclusive
+from foundry.period_quality import date_repair_gap
 from foundry.task import now_iso
 
 ACTIONS = {"assign": "分派", "submit": "提交复核", "return": "退回", "close": "核销"}
@@ -84,7 +85,8 @@ def _continuity(task, versions, key, rule, assignment):
             return "缺少分派时的日期检查基准，无法核实日期是否完整。"
         if (latest.get("dated_cells") or 0) < baseline:
             return "可核对的日期单元格减少，请核实缺失的日期。"
-        return ""
+        targets = assignment.get("invalid_positions") or (start or {}).get("invalid_positions")
+        return date_repair_gap(targets, latest.get("valid_positions"))
     if rule not in DEPENDENCIES or not latest.get("dataset_id") or table not in KEYS:
         return ""
     if not start:
@@ -127,7 +129,16 @@ def _review(task, key, definition, history, events, decisions, meta, today):
             assignment = {}
     active = bool(assignment) and last.get("action") != "close"
     if active and count == 0:
-        missing = _continuity(task, versions, key, definition["rule"], assignment)
+        # Reassignment must not discard outstanding date positions from the same case.
+        missing = ""
+        for event in reversed(events):
+            if event["action"] == "close":
+                break
+            if event["action"] != "assign":
+                continue
+            missing = _continuity(task, versions, key, definition["rule"], event)
+            if missing or not source.startswith("套表日期:"):
+                break
         if missing:
             now.update(blocker=missing, count=None, checked=False)
             count = None
@@ -159,7 +170,8 @@ def _review(task, key, definition, history, events, decisions, meta, today):
             "due": due, "overdue": bool(active and status != "本版已接受" and due and due < today),
             "reopened": reopened, "accepted": accepted, "baseline_count": assignment.get("count"),
             "can_close": status == "待复核" and not reason, "blocker": reason,
-            "issue_ids": list(choices), "checks": checks[-6:], "events": events}
+            "issue_ids": list(choices), "checks": checks[-6:],
+            "events": [{k: v for k, v in e.items() if k != "invalid_positions"} for e in events]}
 
 
 def _today():
@@ -249,7 +261,9 @@ def transition(task, group_id, spec, user):
         source = definitions[group_id]["source"]
         if action == "assign" and source.startswith("套表日期:"):
             # The live calendar comparison only retains the two most recent imports.
-            event["dated_cells"] = history[source][-1].get("dated_cells")
+            latest = history[source][-1]
+            event["dated_cells"] = latest.get("dated_cells")
+            event["invalid_positions"] = latest.get("invalid_positions")
         events.append(event)
         write_json_atomic(issues._root(task) / "remediation.json", cases)
         return event
