@@ -110,6 +110,30 @@ def check_raw(d):
     return before, entries
 
 
+def stored_state(d, entries):
+    # A later compaction can legitimately add a hard link to the same archive.
+    # This changes ctime but not its inode, length or modification time.
+    state = {name: stamp(d / name) for name in set(entries) | {"SHA256SUMS"}}
+    state["data.tar.zst"] = state["data.tar.zst"][:-1]
+    return state
+
+
+def check_stored(d):
+    sums = d / "SHA256SUMS"
+    before = stamp(sums)
+    stored = manifest(sums)
+    require({"data.tar.zst", "SHA256SUMS.original"} <= stored.keys()
+            and all("/" not in name for name in stored), f"incomplete stored manifest: {d}")
+    state = stored_state(d, stored)
+    require(state["SHA256SUMS"] == before, f"manifest changed: {d}")
+    verify(d, stored)
+    original = raw_manifest(d)
+    digest = original.pop("data.tar")
+    require(original.items() <= stored.items(), f"missing or changed backup files: {d}")
+    check_compressed(d / "data.tar.zst", digest)
+    return state
+
+
 def compact(d, checked, shared, commit):
     raw = d / "data.tar"
     sums = d / "SHA256SUMS"
@@ -165,6 +189,7 @@ def compact(d, checked, shared, commit):
             raw.unlink()
             sync(d)
         shared[digest] = archive
+    return stored_state(d, stored)
 
 
 def docker(*args):
@@ -321,6 +346,12 @@ def rotate(root, apply=False):
         release_check(d)
     recent = [root / "backups" / f"pre-{v}" for v, _ in events[:2]]
     checked = {d: check_raw(d) for d in recent + pending}
+    # A dependent tag or a transfer package can outlive its release directory.
+    retiring = {d.name for d in remove}
+    retiring.update(p.relative_to(root / "incoming").parts[0] for p in uploads)
+    retiring.update(t.split(":")[1] for t in tags)
+    points = [root / "backups" / f"pre-{v}" for v in sorted(retiring)]
+    stored = {d: check_stored(d) for d in points if d not in checked}
     if not apply:
         return
 
@@ -338,10 +369,14 @@ def rotate(root, apply=False):
             yield
 
     for d in pending:
-        compact(d, checked[d], shared, commit)
+        state = compact(d, checked[d], shared, commit)
+        if d in points:
+            stored[d] = state
         print("Compacted", d.name, flush=True)
     if any(plan):
         with commit():
+            for d, state in stored.items():
+                require(stored_state(d, state) == state, f"restore point changed: {d}")
             for d in remove:
                 release_check(d)
                 shutil.rmtree(d)

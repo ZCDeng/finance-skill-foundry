@@ -194,6 +194,72 @@ def test_corrupt_shared_archive_does_not_replace_good_input(host):
     assert (second / "data.tar").read_bytes() == raw
 
 
+@pytest.fixture
+def archived(host):
+    root, mounted, _, removed = host
+    release = root / "releases/20270101.1"
+    upload = root / "incoming/20270101.1/candidate.tar.gz"
+    b = root / "backups/pre-20270101.1"
+    # A first run compacts the backups but cannot retire the mounted releases.
+    mounted.update([release, root / "releases/20270101.2"])
+    r.rotate(root, apply=True)
+    mounted.clear()
+    assert not (b / "data.tar").exists() and not removed
+    return root, removed, release, upload, b
+
+
+@needs_zstd
+@pytest.mark.parametrize("damage", ["dump", "archive", "missing-entry", "wrong-content", "tags-only"])
+def test_compacted_point_must_still_verify_before_retirement(archived, damage):
+    root, removed, release, upload, b = archived
+    if damage in ("dump", "tags-only"):
+        (b / "foundry.dump").write_bytes(b"damaged")
+        if damage == "tags-only":
+            shutil.rmtree(release)
+            upload.unlink()
+    elif damage == "archive":
+        (b / "data.tar.zst").unlink()
+        (b / "data.tar.zst").write_bytes(b"damaged")
+    elif damage == "missing-entry":
+        sums(b, ["data.tar.zst", "SHA256SUMS.original", "RESTORE.txt"])
+    else:
+        (b / "data.tar.zst").unlink()
+        shutil.copyfile(root / "backups/pre-20270101.3/data.tar.zst", b / "data.tar.zst")
+        sums(b, ["foundry.dump", "data.tar.zst", "SHA256SUMS.original", "RESTORE.txt"])
+
+    for apply in (True, False):
+        with pytest.raises(RuntimeError):
+            r.rotate(root, apply=apply)
+    assert not removed and (root / "releases/20270101.2").exists()
+    if damage != "tags-only":
+        assert release.exists() and upload.exists()
+
+
+@needs_zstd
+def test_verified_point_can_change_before_the_deployment_lock(archived, monkeypatch):
+    root, removed, release, upload, b = archived
+    lock = r.lock
+
+    @contextlib.contextmanager
+    def change_before_lock(path):
+        (b / "foundry.dump").write_bytes(b"changed")
+        with lock(path):
+            yield
+
+    monkeypatch.setattr(r, "lock", change_before_lock)
+    with pytest.raises(RuntimeError, match="restore point changed"):
+        r.rotate(root, apply=True)
+    assert not removed and release.exists() and upload.exists()
+
+
+@needs_zstd
+def test_verified_compacted_point_allows_later_cleanup(archived):
+    root, removed, release, upload, b = archived
+    r.rotate(root, apply=True)
+    assert removed and not release.exists() and not upload.exists()
+    r.verify(b, r.manifest(b / "SHA256SUMS"))
+
+
 def test_incomplete_restore_point(host, monkeypatch):
     root, _, _, _ = host
     monkeypatch.setattr(r, "inventory", lambda _: pytest.fail("must check backups first"))
