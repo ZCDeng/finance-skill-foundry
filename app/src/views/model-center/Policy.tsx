@@ -5,6 +5,7 @@ import { NativeSelect } from '@/components/ui/native-select.js';
 import { useAction } from '@/web/api.js';
 import { configured, optionalNumber, routeKeys, routes, type Center, type Choice, type Route } from './catalogue.js';
 import { Failure } from './Controls.js';
+import { useModelTarget } from './guidance.js';
 
 function choiceKey(choice?: Choice | null) {
   return choice ? JSON.stringify([choice.provider, choice.model]) : '';
@@ -14,6 +15,7 @@ export function PolicyForm({ center }: { center: Center }) {
   const { config, save } = center;
   const { pending, perform, error, notice } = useAction();
   const [edited, setEdited] = useState(false);
+  const target = useModelTarget('policy', config, edited ? '调用策略有未保存的更改，请核对后重新检查。' : undefined);
   const [titles, setTitles] = useState<Partial<Record<Route, string>>>({});
   const options = config.providers.filter(provider => provider.enabled !== false).flatMap(provider =>
     provider.models.filter(model => model.enabled !== false).map(model => ({
@@ -55,6 +57,7 @@ export function PolicyForm({ center }: { center: Center }) {
           const active = options.find(option => choiceKey(option.choice) === choiceKey(current));
           return <label key={key}>{routes[key]}
             <NativeSelect name={key} disabled={pending} defaultValue={choiceKey(current)}
+              data-guide-target={key === 'selected' ? target : undefined}
               title={titles[key] ?? active?.text ?? current?.model}
               onChange={event => setTitles({ ...titles, [key]: event.target.selectedOptions[0].text })}>
               <option value="">{key === 'selected' ? '未设置' : key === 'fallback' ? '不使用备用模型' : '跟随默认模型'}</option>

@@ -1,0 +1,14 @@
+@layer layout {
+.meeting-brief{container-type:inline-size}
+.meeting-brief-grid{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:24px}
+.meeting-brief-sources>section+section{margin-top:12px;padding-top:12px;border-top:1px solid var(--fnd-line)}
+.meeting-brief h3,.meeting-brief-editor label{font-weight:600}
+.meeting-brief-grid p,.meeting-brief-grid a{font-size:var(--fnd-size-small);line-height:1.65}
+.meeting-brief-grid p{color:var(--fnd-muted);margin-top:4px}
+.meeting-brief-grid a{color:var(--fnd-accent);text-underline-offset:3px;text-decoration:underline}
+.meeting-brief details{margin-top:6px}
+.meeting-brief-editor{display:flex;flex-direction:column;gap:8px;min-width:0}
+.meeting-brief-editor textarea{width:100%;padding:12px;resize:vertical;flex:1 0 auto;line-height:1.75;border:1px solid var(--fnd-line);border-radius:var(--fnd-radius-mark);background:var(--fnd-surface);font-variant-numeric:tabular-nums}
+.meeting-brief-editor [role=alert]{color:var(--fnd-warning)}
+@container (max-width:740px){.meeting-brief-grid{grid-template-columns:minmax(0,1fr);gap:16px}}
+}

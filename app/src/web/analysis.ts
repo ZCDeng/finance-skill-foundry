@@ -117,7 +117,7 @@ function decimal(value: unknown) {
 }
 // Runs arrive in ascending sequence order. A rerun replaces its own analysis,
 // even when the new result is empty. Failed attempts never replace a good result.
-export function topVariances(state?: AnalysisState, currency?: string) {
+export function budgetVariances(state?: AnalysisState, currency?: string) {
   if (!state) return [];
   const specs = new Map(state.analyses.filter(a => a.operation === 'variance').map(a => [a.id,a.finance_spec]));
   const latest = new Map<string,AnalysisRun>();
@@ -149,5 +149,9 @@ export function topVariances(state?: AnalysisState, currency?: string) {
       }
       return [{row,index,column,run,value}];
     });
-  }).sort((a,b) => b.value[0].length - a.value[0].length || b.value[0].localeCompare(a.value[0]) || b.value[1].localeCompare(a.value[1])).slice(0,5);
+  }).sort((a,b) => b.value[0].length - a.value[0].length || b.value[0].localeCompare(a.value[0]) || b.value[1].localeCompare(a.value[1]));
+}
+
+export function topVariances(state?: AnalysisState, currency?: string) {
+  return budgetVariances(state,currency).slice(0,5);
 }

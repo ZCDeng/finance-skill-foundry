@@ -1,4 +1,4 @@
-import { useContext, useState, type FormEvent, type ReactNode } from 'react';
+import { useContext, useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { RiFileCopyLine, RiUserAddLine } from '@remixicon/react';
 import { Checkbox } from '../components/boardui/base/checkbox/checkbox.js';
 import {
@@ -10,6 +10,7 @@ import { Input } from '../components/ui/input.js';
 import { NativeSelect } from '../components/ui/native-select.js';
 import { refreshRoles, webWrite } from '../lib/webBridge.js';
 import { useAction, type Session } from '../web/api.js';
+import { useGuidance } from '../web/guidance/contract.js';
 import { roleName, type Role } from '../web/menu.js';
 import { SessionUpdate } from './AccountSecurity.js';
 
@@ -24,8 +25,8 @@ const accounts = '/api/admin/accounts';
 
 const roles = Object.keys(roleName) as Role[];
 
-function Permissions({ member, self, disabled, children }: {
-  member?: Member; self?: boolean; disabled?: boolean; children?: ReactNode;
+function Permissions({ member, self, disabled, children, target }: {
+  member?: Member; self?: boolean; disabled?: boolean; children?: ReactNode; target?: string;
 }) {
   const [primary, setPrimary] = useState<Role>(member?.role ?? 'viewer');
   const [extra, setExtra] = useState(() => member?.roles?.filter(role => role !== member.role) ?? []);
@@ -43,7 +44,7 @@ function Permissions({ member, self, disabled, children }: {
       <label>可见组织（留空可查看全部）<Input name="organizations" disabled={self || disabled}
         defaultValue={member?.organizations.join('、')} placeholder="用顿号分隔组织编号" /></label>
     </div>
-    <fieldset className="m-0 min-w-0 border-0 p-0">
+    <fieldset className="m-0 min-w-0 border-0 p-0" data-guide-target={target}>
       <legend className="p-0 text-body-2-regular text-text-secondary">兼任角色（可多选）</legend>
       <div className="flex flex-wrap gap-x-5 gap-y-1">
         {roles.filter(role => role !== primary).map(role =>
@@ -120,11 +121,15 @@ function ShowPassword({ issued, close }: { issued: Issued; close(): void }) {
   </AlertDialog>;
 }
 
-function MemberRow({ member, session, refresh, issue }: {
-  member: Member; session: Session; refresh(): void; issue: Issue;
+function canEditSelf(member: Member) {
+  return !member.organizations.length && (member.role === 'admin' || member.roles?.includes('admin'));
+}
+
+function MemberRow({ member, session, refresh, issue, target }: {
+  member: Member; session: Session; refresh(): void; issue: Issue; target?: string;
 }) {
   const self = session.user.id === member.id;
-  const allowed = !self || (!member.organizations.length && (member.role === 'admin' || member.roles?.includes('admin')));
+  const allowed = !self || canEditSelf(member);
   const update = useContext(SessionUpdate);
   const [confirm, setConfirm] = useState<'reset' | 'disable'>();
   const { perform, pending, error, notice } = useAction();
@@ -165,7 +170,7 @@ function MemberRow({ member, session, refresh, issue }: {
     </div>
     <form className="wa-stack" onSubmit={save}>
       <Permissions key={JSON.stringify([member.role, member.roles, member.organizations])}
-        member={member} self={self} disabled={!allowed || pending} />
+        member={member} self={self} disabled={!allowed || pending} target={self && !pending ? target : undefined} />
       {allowed && <div className="wa-split">
         <Button type="submit" variant="outline" disabled={pending}>{self ? '保存兼任角色' : '保存权限'}</Button>
         {!self && <div className="flex flex-wrap gap-2">
@@ -195,7 +200,19 @@ function MemberRow({ member, session, refresh, issue }: {
 export function Members({ members, session, refresh }: { members: Member[]; session: Session; refresh(): void }) {
   const [creating, setCreating] = useState(false);
   const [issued, setIssued] = useState<Issued>();
-  if (session.user.role !== 'admin' || session.user.organizations?.length) return <p role="alert">需要组织管理员权限。</p>;
+  const { step, reject } = useGuidance() ?? {};
+  const authorized = session.user.role === 'admin' && !session.user.organizations?.length;
+  const guide = step?.kind === 'admin' && step.page === 'admin' ? step : undefined;
+  const self = guide && members.filter(member => member.id === session.user.id);
+  const reason = !authorized ? '需要组织管理员权限。'
+    : guide && Object.keys(guide.params).length ? '仅支持检查本人授权。'
+    : self && self.length !== 1 ? '无法唯一定位本人账号，请刷新成员列表。'
+    : self && (self[0].disabled || !canEditSelf(self[0])) ? '本人授权已变更，请重新核对当前身份。'
+    : issued ? '请先关闭临时密码对话框。' : undefined;
+  useEffect(() => {
+    if (guide && reason) reject?.(guide.id, reason);
+  }, [guide, reason, reject]);
+  if (!authorized) return <p role="alert">需要组织管理员权限。</p>;
   return <div className="wa-stack">
     <div className="wa-split">
       <span>共 {members.length} 位成员。登录时使用主角色，切换身份后只使用所选角色的权限。</span>
@@ -204,6 +221,7 @@ export function Members({ members, session, refresh }: { members: Member[]; sess
     {creating && <CreateAccount issue={setIssued} close={() => setCreating(false)} />}
     {issued && <ShowPassword issued={issued} close={() => { setIssued(undefined); refresh(); }} />}
     {members.map(member => <MemberRow key={member.id} member={member}
+      target={reason ? undefined : guide?.id}
       session={session} refresh={refresh} issue={setIssued} />)}
   </div>;
 }

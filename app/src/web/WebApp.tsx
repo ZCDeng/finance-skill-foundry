@@ -19,6 +19,9 @@ import type { Dashboard } from '../views/analysis/dashboardModel.js';
 import { canEdit, menuPath, modelTab, parsePath, roleName, type Go, type Location } from './menu.js';
 import { message, periodPath, request, unwrap, useRead, type Ask, type Basis, type Periods, type PeriodView, type Publication, type Session, type Source, type Workspace } from './api.js';
 import { Navigation } from './Navigation.js';
+import { GuidedWorkspace } from './guidance/Flow.js';
+import { GuidePanel } from './guidance/Panel.js';
+import { available } from './guidance/plans.js';
 import { AdminAssistant } from './AdminAssistant.js';
 import { PageContent } from './Pages.js';
 import './web.css';
@@ -136,12 +139,15 @@ function Connected({api,session}: {api: Bridge; session: Session}) {
   const [snapshot,showSnapshot]=useState<{data:Snapshot;row:number;column?:string}>();
   const [problem,setProblem] = useState('');
   const [assistant,setAssistant] = useState(false);
+  const [guideQuery,setGuideQuery] = useState<string>();
   const [chat,setChat] = useState<Chat>();
   const [chatError, setChatError] = useState<FailedAsk>();
   const [connecting,setConnecting] = useState(false);
   const pending = useRef<{controller:AbortController; source?:FailedAsk} | undefined>(undefined);
   const nextAttempt = useRef(0);
-  const identity = useMemo(() => ({}), [scope,ws,session.user.id,role,readOnly,topicPeriod,stale,mobile,limited]);
+  // Management tools belong to the workspace, even while the initial period is loading.
+  const assistantScope = role === 'admin' ? undefined : scope;
+  const identity = useMemo(() => ({}), [assistantScope,ws,session.user.id,role,readOnly,topicPeriod,stale,mobile,limited]);
   const current = useRef(identity);
   const activeThread = useRef<string | undefined>(undefined);
   const rememberThread = useCallback((id:string) => { activeThread.current = id; }, []);
@@ -149,6 +155,7 @@ function Connected({api,session}: {api: Bridge; session: Session}) {
   const wide = expanded && !mobile;
   useEffect(() => setExpanded(false), [scope, route?.page.id, mobile]);
   function closeAssistant() {
+    setGuideQuery(undefined);
     pending.current?.controller.abort();
     setConnecting(false);
     if (pending.current?.source) {
@@ -164,6 +171,7 @@ function Connected({api,session}: {api: Bridge; session: Session}) {
   const sourceTicket = useRef(0);
   useLayoutEffect(() => {
     current.current = identity;
+    setGuideQuery(undefined);
     sourceTicket.current++;
     activeThread.current = undefined;
     showSnapshot(undefined);
@@ -200,6 +208,7 @@ function Connected({api,session}: {api: Bridge; session: Session}) {
       if (options?.requireAck) throw new Error(interrupted);
       return;
     }
+    setGuideQuery(undefined);
     setAssistant(true);
     if (!scope || !taskId || (readOnly && !viewerQuery) || (viewerQuery && prefill)) {
       if (options?.requireAck) throw new Error('当前无法向助手转交问题，请检查任务、版本和权限。');
@@ -312,10 +321,17 @@ function Connected({api,session}: {api: Bridge; session: Session}) {
     go,ask,openSource,preview:showPreview,refresh,readOnly,mobile,sample};
   const loadingHome = page.id==='home' && task && (!state || board===undefined || !basis.data);
   const error = problem || index.error || list.error || monthlyView.error || topicState.error || topicBoard.error || publications.error;
+  const launchGuide = (query='') => {
+    if (!available(w)) return;
+    setExpanded(false);
+    setGuideQuery(query);
+    setAssistant(true);
+  };
   return <OpenWorkbookSource.Provider value={showPreview}>
     <BusinessAskProvider w={w}>
+    <GuidedWorkspace w={w} close={closeAssistant} launch={launchGuide}>
     <Navigation w={w} stale={stale} assistant={assistant} onAssistant={() => assistant ? closeAssistant() : chatError ? setAssistant(true) : void ask()}>
-      <main className="wa-main" key={(modelTab(page.id) ? 'admin/models' : page.id) + ':' + scope + ':' + period?.id}>
+      <main className="wa-main" data-guide-page={page.id} key={(modelTab(page.id) ? 'admin/models' : page.id) + ':' + scope + ':' + period?.id}>
         {error && <div className="wa-error" role="alert">{error} <Button variant="link" onClick={() => {setProblem('');refresh();}}>重试</Button></div>}
         {index.data && list.data ? (!certified && route.period && !period ? <p>找不到指定的期间或版本，请在上方重新选择。</p> :
           topic && !task ? <p>找不到此专题，请返回专题列表。</p> :
@@ -331,13 +347,16 @@ function Connected({api,session}: {api: Bridge; session: Session}) {
           <h2>{role === 'admin' ? '管理助手' : '财务助手'}</h2>
           {role === 'admin' ? <span className="wa-assistant-context">{roleName.admin}</span> :
             <span className="wa-assistant-context" title={task?.title}>{task?.title ?? '未选择资料'}{version && ' · v' + version.version}</span>}
+          {available(w) && <BoardButton variant="secondary" size="xs" disabled={connecting}
+            onClick={()=> guideQuery===undefined ? launchGuide() : void ask()}>{guideQuery===undefined?'带我核对':'返回对话'}</BoardButton>}
           {!mobile && <Button size="icon" variant="ghost" aria-label={wide ? '收起专注视图' : '展开专注视图'} aria-pressed={wide}
             title={wide ? '收起专注视图（Esc）' : '展开专注视图'} onClick={()=>setExpanded(!wide)}>
             {wide ? <RiCollapseDiagonalLine size={17}/> : <RiExpandDiagonalLine size={17}/>}
           </Button>}
           <Button size="icon" variant="ghost" aria-label="关闭助手" title="关闭助手" onClick={closeAssistant}><RiCloseLine size={19}/></Button>
         </header>
-        {role === 'admin' ? <AdminAssistant key={ws + ':' + session.user.id} session={session}
+        {guideQuery!==undefined && available(w) ? <GuidePanel w={w} initial={guideQuery} key={period?.id + ':' + guideQuery}/> :
+          role === 'admin' ? <AdminAssistant key={ws + ':' + session.user.id} session={session}
           open={id => { closeAssistant(); go(id); }}/>
           : readOnly && !viewerQuery ? <AssistantWelcome title="当前为只读模式" description={mobile
           ? '请在电脑端打开助手，手机上可继续查看已发布的汇报。' : stale
@@ -362,7 +381,7 @@ function Connected({api,session}: {api: Bridge; session: Session}) {
               if (typeof locator.fact_id === 'string') void openSource({fact_id:locator.fact_id});
               else if (typeof locator.run_id === 'string' && typeof locator.row === 'number') void openSource({run_id:locator.run_id,row:locator.row,column: typeof locator.column === 'string' ? locator.column : undefined});
             }} />}
-        {chatError && <div className="fa-chat-error fa-handoff-error" role="alert">
+        {guideQuery===undefined && chatError && <div className="fa-chat-error fa-handoff-error" role="alert">
           {chatError.problem}
           {chatError.question && <textarea aria-label="未转交的问题" readOnly value={chatError.question}/>}
           <BoardButton variant="secondary" size="small" onClick={() => void ask(chatError.question,chatError.draftId,
@@ -380,6 +399,7 @@ function Connected({api,session}: {api: Bridge; session: Session}) {
       {preview && <aside className="wa-source" aria-label="数字来源"><PreviewBar task={tasks.find(t => t.id === preview.task) ?? null} preview={preview}
         onClose={() => {showPreview(undefined);void api.previewClose?.();}} /><WorkbookPreviewPane key={preview.sha256} preview={preview} /></aside>}
     </Navigation>
+    </GuidedWorkspace>
     </BusinessAskProvider>
   </OpenWorkbookSource.Provider>;
 }

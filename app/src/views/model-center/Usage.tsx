@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input.js';
 import { request, useRead } from '@/web/api.js';
 import { basePath, money, number, type Catalogue, type Choice } from './catalogue.js';
 import { Failure, Loading } from './Controls.js';
+import { useModelTarget } from './guidance.js';
 
 type Stats = {
   calls: number; failures: number; inputTokens: number; outputTokens: number;
@@ -38,9 +39,9 @@ function estimated(stats: Stats) {
   return stats.calls > 0 && stats.unpriced === stats.calls ? '未计价' : money(stats.cost);
 }
 
-function UsageSummary({ totals, config, month }: Pick<MonthlyUsage, 'totals' | 'month'> & { config: Catalogue }) {
+function UsageSummary({ totals, config, month, target }: Pick<MonthlyUsage, 'totals' | 'month'> & { config: Catalogue; target?: string }) {
   const limits = month === currentMonth() ? config.policy : {};
-  return <section className="wa-card wa-stack" aria-label="月度汇总">
+  return <section className="wa-card wa-stack" aria-label="月度汇总" data-guide-target={target}>
     <dl className="mc-metrics">
       <div>
         <dt>调用次数</dt><dd>{number(totals.calls)}</dd>
@@ -109,6 +110,8 @@ export function Usage({ config }: { config: Catalogue }) {
   const refresh = () => setRevision(current => current + 1);
   const { data, error } = useRead(month ? month + '-' + revision : undefined,
     () => request<MonthlyUsage>(basePath + '/usage?month=' + encodeURIComponent(month)));
+  const target = useModelTarget('usage', config, error ? '无法读取本月使用情况，请刷新后重试。'
+    : month !== currentMonth() || (data && data.month !== month) ? '统计月份与本月不符，请切回本月后重新检查。' : undefined);
   return <>
     <div className="mc-split">
       <label className="mc-picker">统计月份<Input type="month" value={month}
@@ -117,7 +120,7 @@ export function Usage({ config }: { config: Catalogue }) {
     </div>
     {!month ? <p className="mc-note">请选择统计月份。</p> : error ? <Failure error={error} refresh={refresh} /> :
       !data ? <Loading>正在读取使用情况…</Loading> : <>
-        <UsageSummary totals={data.totals} config={config} month={data.month} />
+        <UsageSummary totals={data.totals} config={config} month={data.month} target={target} />
         {data.totals.calls ? <Details data={data} config={config} /> :
           <p className="wa-empty">所选月份暂无调用记录。</p>}
       </>}

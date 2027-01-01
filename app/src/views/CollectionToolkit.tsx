@@ -4,19 +4,21 @@ import { Input } from '@/components/ui/input.js';
 import { Button as BoardButton } from '@/components/boardui/base/buttons/button.js';
 import { Button } from '@/components/ui/button.js';
 import { useEffect, useState } from 'react';
-import type { Ask } from '../web/api.js';
+import type { Ask, Session } from '../web/api.js';
+import { gapStepProblem, type GapResult, type GapRun } from '../web/guidance/collection.js';
+import { useGuidance, type GuideStep } from '../web/guidance/contract.js';
 import { CollectionAsk, CollectionSources, type SourceSelection } from './CollectionSources.js';
 import { DisclosureSummary } from '../components/Disclosure.js';
-import { menuPath, parsePath } from '../web/menu.js';
+import { canEdit, menuPath, parsePath } from '../web/menu.js';
 import './collection-toolkit.css';
 
 type Row = Record<string, string | number | boolean | null | undefined>;
-type Result = {
+type Result = GapResult & {
   checks?:Row[]; history?:Row[]; fees?:string[]; changes?:Row[]; changes_count?:number; exclusions?:Row[];
   due_coverage?:number; receipt_id_available?:boolean; missing?:string[]; unpaid_years?:string[];
   adjustment_status?:string; reconciliation?:Row;
   current?:Row; previous_year?:Row; groups?:Row[]; trend?:Row[]; deposit_status?:string;
-  budget_source?:{sheet:string;year:string;dataset_id:string}; totals?:Row[]; details?:(Row & {components?:Row;budget_cells?:Record<string,string[]>})[];
+  totals?:Row[];
   weekly?:Row[];first_shortfall?:string; warnings?:string[]; provision_change?:string; book_provision?:string;
   window_id?:string; window_version?:number; aging_id?:string; collection_run_id?:string; cash_run_id?:string;
   caliber_version?:number; policy_version?:number; policy_id?:string; finance_basis_id?:string;
@@ -25,14 +27,13 @@ type Result = {
   backtest?:Row[]; long_debt?:Row[]; developer_share?:string; ignored_years?:string[];
   budget?:string; net?:string; spend?:string; allocation?:Row[]; evidence_label?:string;
 };
-type Run = {id:string;tool?:string;drill_available?:boolean;as_of:string;estimate:boolean;basis_outdated?:boolean;result:Result;inputs:Row;files:Record<string,string[]>};
+type Run = GapRun & {as_of:string;estimate:boolean;result:Result;inputs:Row;files:Record<string,string[]>};
 type State = {
   last?:Run; caliber:{fee_classes:Record<string,string>;ledger_tolerance:string};
   caliber_version?:number; thresholds:{version:number;status:string;values:Record<string,Row>}[];
   forecasts?:{id:string;organization:string;start:string;end:string}[];
   scenarios:Record<string,string[]>; stages:string[]; bands:string[]; budget:{message:string;confirmed?:boolean};
 };
-type Session = {csrfToken:string; workspaceId:string; user:{role:string}};
 const titles: Record<string,string> = {quality:'收费数据质量',advance:'预收健康',gap:'收缴偏差',stress:'行业压力情景',migration:'迁徙率',resources:'催收资源测算'};
 const names:Record<string,string> = {
   city:'城市公司',baseline_due:'对照应收',baseline_paid:'对照已收',budget_rows:'预算来源行',budget_cells:'预算单元格',
@@ -68,18 +69,37 @@ const display = (k:string,v:unknown) => {
   return Array.isArray(v) ? v.join('、') : String(v);
 };
 
-type SourceLink=(row:Row,index:number,key:string,value:string)=>React.ReactNode;
-type RowAction = (row:Row,index:number)=>React.ReactNode;
-function Table({rows,cols,labels={},link,action}:{
-  rows?:Row[];cols:string[];labels?:Record<string,string>;link?:SourceLink;action?:RowAction;
+type TableRow=Record<string,unknown>;
+type SourceLink=(row:TableRow,index:number,key:string,value:string)=>React.ReactNode;
+type RowAction = (row:TableRow,index:number)=>React.ReactNode;
+type Selection = {index:number; column?:string; id:string};
+function Table({rows,cols,labels={},link,action,selection}:{
+  rows?:TableRow[];cols:string[];labels?:Record<string,string>;link?:SourceLink;action?:RowAction;selection?:Selection;
 }) {
   const [max,more] = useState(30);
   if (!rows?.length) return <p>暂无记录</p>;
+  // Preserve the server's index for both the drill and the assistant after filtering.
+  const start=selection?.index ?? 0;
+  const visible=rows.slice(start,selection?start+1:max);
   return <div className="wa-table"><table><thead><tr>{action && <th>核对</th>}{cols.map(k=><th key={k}>{labels[k] ?? names[k] ?? k}</th>)}</tr></thead>
-    <tbody>{rows.slice(0,max).map((r,i)=><tr key={i}>{action && <td>{action(r,i)}</td>}{cols.map(k=><td key={k}>{Array.isArray(r[k]) ? !r[k].length ? '—' : <details><DisclosureSummary>查看 {r[k].length} 行</DisclosureSummary>
-        {r[k].map((line:unknown,index:number)=><div key={index}>{String(line)}</div>)}</details> : link?.(r,i,k,display(labels[k]==='率差（元）'?'amount':k,r[k])) ?? display(labels[k]==='率差（元）'?'amount':k,r[k])}</td>)}</tr>)}</tbody></table>
-    {rows.length>max && <BoardButton variant="secondary" onClick={()=>more(max+100)}>显示更多（共 {rows.length} 行）</BoardButton>}
+    <tbody>{visible.map((r,n)=>{
+      const i=start+n;
+      return <tr key={i}>{action && <td>{action(r,i)}</td>}{cols.map(k=>{
+        const target=selection?.column===k ? selection.id : undefined;
+        const cell=r[k];
+        const formatted=display(labels[k]==='率差（元）'?'amount':k,cell);
+        return <td key={k} data-guide-target={target}>{Array.isArray(cell) ? !cell.length ? '—' :
+          <details open={target?true:undefined}><DisclosureSummary>查看 {cell.length} 行</DisclosureSummary>
+            {cell.map((line:unknown,index:number)=><div key={index}>{String(line)}</div>)}
+          </details> : link?.(r,i,k,formatted) ?? formatted}</td>;
+      })}</tr>;
+    })}</tbody></table>
+    {!selection && rows.length>max && <BoardButton variant="secondary" onClick={()=>more(max+100)}>显示更多（共 {rows.length} 行）</BoardButton>}
   </div>;
+}
+
+function gapTitle(row:TableRow,part:string) {
+  return [row.city,row.project,row.segment,row.stage,part==='rate'?'率差':names[part],'实际账单'].filter(Boolean).join(' · ');
 }
 
 async function api<T>(url:string,init?:RequestInit):Promise<T> {
@@ -124,13 +144,16 @@ function BillChanges({path,run}:{path:string;run:Run}) {
   </>;
 }
 
-type ToolkitProps = {taskId:string;tool:string;windowId?:string;readOnly?:boolean;ask?:Ask};
+type ToolkitProps = {taskId:string;tool:string;windowId?:string;basisId?:string;readOnly?:boolean;ask?:Ask};
 export default function CollectionToolkit(props:ToolkitProps) {
   const requested=props.tool==='advance' ? new URLSearchParams(location.search).get('advance') : null;
-  return <ToolkitView key={JSON.stringify([props.taskId,props.tool,props.windowId,requested])} {...props} requested={requested}/>;
+  const current=useGuidance()?.step;
+  const step=props.tool==='gap' && current?.kind==='collection' && current.page==='ops/gap' ? current : undefined;
+  return <ToolkitView key={JSON.stringify([props.taskId,props.tool,props.windowId,requested,step?.id])} {...props} requested={requested} step={step}/>;
 }
 
-function ToolkitView({taskId,tool,windowId,readOnly,ask,requested}:ToolkitProps & {requested:string|null}) {
+function ToolkitView({taskId,tool,windowId,basisId,readOnly,ask,requested,step}:ToolkitProps & {requested:string|null;step?:GuideStep}) {
+  const reject=useGuidance()?.reject;
   const [source,setSource]=useState<SourceSelection>();
   const [auth,setAuth]=useState<Session>();
   const [state,setState]=useState<State>();
@@ -162,15 +185,29 @@ function ToolkitView({taskId,tool,windowId,readOnly,ask,requested}:ToolkitProps 
   const reference = (index?:number,part?:string,label?:string) => askResult && state?.last &&
     <CollectionAsk ask={askResult} tool={tool} run={state.last.id} index={index} part={part} label={label}/>;
   const rowAction = (part:string,label:string):RowAction|undefined => askResult && ((_,index)=>reference(index,part,label));
+  const guideError=step && (error || (state && auth && (
+    !canEdit(auth.user.role) || auth.user.organizations?.length ? '当前身份不能查看收缴明细。' :
+    gapStepProblem(state.last,{taskId,windowId,basisId},step))));
+  useEffect(()=>{
+    if (step && guideError) reject?.(step.id,guideError);
+  },[step,guideError,reject]);
+  const focus=step && state && auth && !guideError ? step : undefined;
+  const index=Number(focus?.params.index);
+  const detail=result?.details?.[index];
+  const budgetColumn=(detail ? Object.values(detail.budget_cells ?? {}).some(cells=>cells.length) :
+    result?.details?.some(r=>r.budget_cells)) ? 'budget_cells' : 'budget_rows';
+  const selection=focus && {id:focus.id,index,column:focus.params.view==='row'?focus.params.part:
+    focus.params.view==='budget'?budgetColumn:undefined};
   const linkSource:SourceLink=(row,index,part,value)=>{
     const run=state?.last;
-    if (!run?.drill_available || row[part]==null) return;
+    if (!run || row[part]==null) return;
     if (tool==='gap' && part==='budget_cells') {
       const cells=result?.details?.[index].budget_cells;
-      if (cells) return <details><DisclosureSummary>查看单元格</DisclosureSummary>
+      if (cells) return <details open={selection?.column===part?true:undefined}><DisclosureSummary>查看单元格</DisclosureSummary>
         {Object.entries(cells).map(([metric,addresses])=><div key={metric}>{metric}　{addresses.join('、')}</div>)}
       </details>;
     }
+    if (!run.drill_available) return;
     let title='';
     if (tool==='quality' && ['count','amount'].includes(part)) title=String(row.exclusion)+' · 已剔除账单';
     if (tool==='advance' && bridge.includes(part)) {
@@ -178,7 +215,7 @@ function ToolkitView({taskId,tool,windowId,readOnly,ask,requested}:ToolkitProps 
       title=String(row.segment ?? '合计')+' · '+names[part]+' · 收款明细';
     }
     if (tool==='gap' && ['due','paid','volume','rate','difference'].includes(part))
-      title=[row.city,row.project,row.segment,row.stage,part==='rate'?'率差':names[part],'实际账单'].filter(Boolean).join(' · ');
+      title=gapTitle(row,part);
     if (title) return <Button variant="link" className="whitespace-nowrap" aria-label={title+' '+value} onClick={()=>setSource({run:run.id,index,part,title})}>{value}</Button>;
   };
   const hidden=!manager && ['stress','resources'].includes(tool);
@@ -342,11 +379,14 @@ function ToolkitView({taskId,tool,windowId,readOnly,ask,requested}:ToolkitProps 
       <h2>逐项对照</h2>
       <p>已保存结果对照　{result.budget_source ? result.budget_source.year+' 年预算 · '+result.budget_source.sheet :
         savedComparison==='previous' ? '上期' : '上年同期'}。选择实际金额、量差、率差或差异可查看本项账单。</p>
-      <Table link={linkSource} action={askResult && ((r,i)=>reference(i,r.difference!=null?'difference':r.rate!=null?'rate':undefined,'解释偏差'))} rows={result.details} cols={['level','project','city','segment','stage','due','paid','baseline_due','baseline_paid',
-        ...(result.budget_source?['target',result.details?.some(r=>r.budget_cells)?'budget_cells':'budget_rows']:[]),'volume','rate','difference','reason']}
+      {detail && <p role="status">已定位到 {[detail.city,detail.project,detail.segment,detail.stage].filter(Boolean).join(' · ')}，仅显示所选行。</p>}
+      <Table selection={selection} link={linkSource} action={askResult && ((r,i)=>reference(i,r.difference!=null?'difference':r.rate!=null?'rate':undefined,'解释偏差'))} rows={result.details} cols={['level','project','city','segment','stage','due','paid','baseline_due','baseline_paid',
+        ...(result.budget_source?['target',budgetColumn]:[]),'volume','rate','difference','reason']}
         labels={{project:'组织',segment:'业态',rate:'率差（元）'}}/>
+      {focus?.params.view==='bills' && detail && <CollectionSources ask={askResult} path={path} tool={tool}
+        guideId={focus.id} source={{run:focus.params.runId,index,part:focus.params.part,title:gapTitle(detail,focus.params.part)}}/>}
       <details><DisclosureSummary>量差拆分</DisclosureSummary>
-        <Table rows={result.details?.map(r=>({project:r.project,segment:r.segment,stage:r.stage,...r.components}))} labels={{project:'组织',segment:'业态'}} cols={['project','segment','stage','减免','空置','单价','面积','其他']}/></details>
+        <Table selection={focus && {id:focus.id,index}} rows={result.details?.map(r=>({project:r.project,segment:r.segment,stage:r.stage,...r.components}))} labels={{project:'组织',segment:'业态'}} cols={['project','segment','stage','减免','空置','单价','面积','其他']}/></details>
     </section>}
     {tool==='stress' && result && <section className="wa-card"><h2>{baselineOnly?'基准':state?.last?.inputs.scenario} · {result.evidence_label}</h2>
       {result.missing?.map(m=><p key={m} className="wa-notice">{m}</p>)}

@@ -17,7 +17,8 @@ import { ControlsPanel } from '../views/analysis/ControlsPanel.js';
 import { RollforwardPanel } from '../views/analysis/RollforwardPanel.js';
 import { FormulaHealthDetails, useFormulaHealth } from '../views/analysis/FormulaHealthPanel.js';
 import type { AnalysisSection } from '../views/analysis/steps.js';
-import { BusinessPage, ViewerResults, businessPages, pageRuns } from './BusinessResults.js';
+import { BusinessPage, ViewerResults, businessPages, pageRuns, VarianceResults } from './BusinessResults.js';
+import { useGuidance } from './guidance/contract.js';
 import { BasisComparison } from './BasisComparison.js';
 import { BasisChanges, FinanceBasis, FinanceOverview, Scale, WaitForBasis } from './Finance.js';
 import { ProvisionJournals } from './ProvisionJournals.js';
@@ -31,6 +32,7 @@ import { unwrap, useAction, type Workspace } from './api.js';
 import { canEdit, modelPages, modelTab, type PageId } from './menu.js';
 
 const BlankTemplates = lazy(async () => ({default:(await import('../views/DataIssues.js')).BlankTemplates}));
+const MeetingBrief = lazy(()=>import('./guidance/MeetingBrief.js'));
 const DataIssues = lazy(()=>import('../views/DataIssues.js'));
 const CollectionToolkit = lazy(()=>import('../views/CollectionToolkit.js'));
 const ModelCenter = lazy(()=>import('../views/ModelCenter.js'));
@@ -142,6 +144,7 @@ function TopicPage({w}:{w:Workspace}) {
 }
 
 export function PageContent({w}:{w:Workspace}) {
+  const guide=useGuidance();
   const {page,task,go,session:{user:{role}},state}=w;
   const id = page.id;
   const viewer = role==='viewer';
@@ -186,6 +189,8 @@ export function PageContent({w}:{w:Workspace}) {
   if ((page.section==='ops' || id==='topics/:id/ops') && w.basis?.status!=='confirmed') return <WaitForBasis w={w}/>;
   if (id==='topics/:id/ops') return <TopicPage w={w}/>;
   if (page.section==='reports') {
+    if (id==='reports' && !w.readOnly && guide?.step?.kind==='brief')
+      return <Suspense fallback={<p role="status">正在整理经营汇报…</p>}><MeetingBrief w={w}/></Suspense>;
     if (id==='reports') return <PeriodCards.Provider value={{periodId:w.period!.id,
       items:w.publications?.flatMap(p=>p.projection && p.accepted ? [p.projection] : []) ?? []}}>
       <Published w={w}/><Engine w={w} section="dashboard"/>
@@ -207,7 +212,7 @@ export function PageContent({w}:{w:Workspace}) {
   if (id==='ops/scale') return <><BasisChanges w={w} run={pageRuns(w).at(-1)}/><Scale w={w}/></>;
   if (id==='data/prepare' || id==='data/issues') return <Suspense fallback={<p>正在读取模板和数据问题…</p>}><DataIssues ask={w.readOnly?undefined:w.ask} taskId={task.id}/></Suspense>;
   const tool=toolNames[id];
-  if (tool) return <Suspense fallback={<p>正在打开收缴工具…</p>}><CollectionToolkit ask={w.readOnly?undefined:w.ask} taskId={task.id} tool={tool} windowId={w.period.id} readOnly={w.readOnly}/></Suspense>;
+  if (tool) return <Suspense fallback={<p role="status">正在打开收缴工具…</p>}><CollectionToolkit ask={w.readOnly?undefined:w.ask} taskId={task.id} tool={tool} windowId={w.period.id} basisId={w.basis?.id} readOnly={w.readOnly}/></Suspense>;
   if (id==='data/background') return <Background w={w}/>;
   if (id==='data/structure' || id==='data/details') return <>
     {!w.readOnly && <div className="wa-actions"><BoardButton variant="secondary" onClick={()=>go('data/prepare')}>下载模板</BoardButton>
@@ -231,6 +236,7 @@ export function PageContent({w}:{w:Workspace}) {
     {id==='ops' && <Published w={w}/>}
     {(id==='fin/custom' || id==='ops/custom') && !w.readOnly && <><ChartExplorer w={w}/><DraftAnalysis w={w}/></>}
     <Commands w={w}/>
+    {id==='fin/variance' && <VarianceResults key={w.period.id} w={w}/>}
     <Engine w={w} section={['ops','ops/health','ops/contracts','ops/projects'].includes(id)?'operations':'results'}/>
   </div>;
 }

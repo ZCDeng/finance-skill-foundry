@@ -1,11 +1,12 @@
 import { RiArrowDownSLine, RiFileExcel2Line, RiRefreshLine } from '@remixicon/react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Button, ButtonLink } from '@/components/boardui/base/buttons/button.js';
 import { Input } from '@/components/ui/input.js';
 import { NativeSelect } from '@/components/ui/native-select.js';
 import { Textarea } from '@/components/ui/textarea.js';
 import { useAction, useRead, type Ask } from '../web/api.js';
 import type { FinanceRef } from '../types/financeContext.js';
+import { useGuidance } from '../web/guidance/contract.js';
 import { request, statuses, type Action, type Governance, type Group, type Observation } from './dataIssueApi.js';
 import { GovernanceReview } from './GovernanceReview.js';
 import './issue-governance.css';
@@ -59,6 +60,8 @@ export function ReviewQuestions({ask, selection, canDraft=true}: {ask:Ask; selec
 
 export function IssueGovernance({base, csrfToken, manager, locate, ask}:Props) {
   const url = base + '/governance';
+  const {step:current, reject} = useGuidance() ?? {};
+  const step = current?.page === 'data/issues' && current.kind === 'governance' ? current : undefined;
   const [revision, setRevision] = useState(0);
   const [filters, setFilters] = useState(empty);
   const [limit, setLimit] = useState(pageSize);
@@ -71,6 +74,24 @@ export function IssueGovernance({base, csrfToken, manager, locate, ask}:Props) {
     (!filters.status || filters.status === g.status) &&
     (!filters.department || filters.department === (g.department || unassigned)) &&
     matches(filters.overdue, g.overdue) && matches(filters.recurring, g.recurring)) ?? [], [data, filters]);
+
+  useEffect(() => {
+    if (!step) return;
+    if (!data) {
+      if (error) reject?.(step.id, '未能读取整改跟踪，请刷新后重试。');
+      return;
+    }
+    const index = data.groups.findIndex(g => g.id === step.params.groupId);
+    const group = data.groups[index];
+    if (!group || !group.token || group.token !== step.params.revision) {
+      setExpanded('');
+      reject?.(step.id, '这个整改组已变化或不再可见，请重新查找。');
+      return;
+    }
+    setFilters({...empty, status:group.status, department:group.department || unassigned});
+    setLimit(Math.max(pageSize, index + 1));
+    setExpanded(group.id);
+  }, [step, data, error, reject]);
 
   function filter(next:typeof empty) {
     setFilters(next);
@@ -151,7 +172,8 @@ export function IssueGovernance({base, csrfToken, manager, locate, ask}:Props) {
           </button>
           {g.issue_ids.length > 0 && <Button size="small" variant="secondary" onClick={() => locate(g)}>查看明细</Button>}
         </div>
-        {expanded === g.id && <div className="dg-detail">
+        {expanded === g.id && <div className="dg-detail"
+          data-guide-target={step && g.id === step.params.groupId && g.token && g.token === step.params.revision ? step.id : undefined}>
           <div className="dg-history">
             <h3>检查证据</h3>
             <p>{g.baseline_count != null && '分派时 ' + quantity(g.baseline_count) + ' → '}本次 {quantity(g.count)}

@@ -13,6 +13,7 @@ import { Input } from '../../components/ui/input.js';
 import { Button } from '../../components/ui/button.js';
 import { object, type ConversationHistory, type Shortcut } from './conversation.js';
 import { useConversationDraft } from './useConversationDraft.js';
+import { useGuidance } from '../../web/guidance/contract.js';
 
 function ShortcutMenu({items, filter, anchor, close}: {
   items: Shortcut[]; filter: string; anchor: RefObject<HTMLTextAreaElement | null>; close: (item?: Shortcut) => void;
@@ -72,6 +73,7 @@ export function ConversationComposer({history, busy, onSend, onStop, modelPicker
   const {running, pending, taskId, shortcuts, draftReference} = history;
   const api = bridge();
   const restricted = viewer || history.seat === 'viewer';
+  const guide = useGuidance();
   const contextual = !!api?.agentContext && !restricted;
   const {text, reference, setText, setReference, storageError, clearSent, count, nextDraft, context, setContext} = useConversationDraft(history);
   const preview = useTurnPreview(history, contextual ? context : undefined, setContext);
@@ -238,6 +240,10 @@ export function ConversationComposer({history, busy, onSend, onStop, modelPicker
         if (event.dataTransfer.files.length) void attach(Array.from(event.dataTransfer.files));
       }}>
       {error && <p role="alert">{error}</p>}
+      {guide?.launch && !restricted && !running && !pending && !selected && !reference && text.trim().length<=220 &&
+        /带我|打开|查看|定位|下钻|核对|准备经营汇报|预算差异|收缴偏差/.test(text) &&
+        <div className="wa-actions"><Button type="button" variant="outline" size="sm"
+          onClick={()=>guide.launch?.(text.trim())}>在站内定位</Button><small>保留草稿，不发送给模型</small></div>}
       {missingModel && <small role="status">暂无可用模型。可先编辑草稿，配置模型后再发送。</small>}
       {storageError && <small role="status">无法保存本地草稿，离开对话前请复制消息。</small>}
       {notice && <small role="status">{notice}</small>}

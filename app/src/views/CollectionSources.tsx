@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button.js';
 import { useEffect, useRef, useState } from 'react';
 import { DisclosureSummary } from '../components/Disclosure.js';
 import type { Ask } from '../web/api.js';
+import { useGuidance } from '../web/guidance/contract.js';
 
 export type SourceSelection = { index:number; part:string; title:string; run:string };
 type Page = {
@@ -44,9 +45,10 @@ export function CollectionAsk({ask,tool,run,index,part,label,close}:{
   }}>{label ?? action}</Button>;
 }
 
-export function CollectionSources({source,path,tool,close,ask}:{
-  source:SourceSelection;path:string;tool:string;close:()=>void;ask?:Ask;
+export function CollectionSources({source,path,tool,close,ask,guideId}:{
+  source:SourceSelection;path:string;tool:string;close?:()=>void;ask?:Ask;guideId?:string;
 }) {
+  const reject=useGuidance()?.reject;
   const dialog=useRef<HTMLDialogElement>(null);
   const [page,go]=useState(1);
   const [data,setData]=useState<Page>();
@@ -58,24 +60,35 @@ export function CollectionSources({source,path,tool,close,ask}:{
   useEffect(()=>{
     const controller=new AbortController();
     const query=new URLSearchParams({run_id:source.run,index:String(source.index),part:source.part,page:String(page)});
-    setError('');setData(undefined);
+    setError('');
+    // Keep the verified rows mounted while paging within the same guided scope.
+    if (!guideId) setData(undefined);
     void fetch(path+'/drill?'+query,{credentials:'same-origin',signal:controller.signal})
       .then(async res=>{
         const result=await res.json();
         if(!res.ok) throw new Error(typeof result.detail==='string'?result.detail:'无法读取明细');
+        if(guideId && (!result?.total || !result.rows?.length))
+          throw new Error('所选分项没有计入的实际账单。请回到「收缴偏差」核对项目和阶段。');
         if(!controller.signal.aborted) setData(result);
-      }).catch(e=>{if(!controller.signal.aborted) setError(e.message);});
+      }).catch(e=>{
+        if(!controller.signal.aborted) {
+          setData(undefined);
+          setError(e instanceof Error?e.message:'无法读取明细，请重新选择。');
+        }
+      });
     return ()=>controller.abort();
-  },[path,source,page]);
+  },[path,source.run,source.index,source.part,page,guideId]);
+  useEffect(()=>{
+    if (guideId && error) reject?.(guideId,error);
+  },[guideId,error,reject]);
   const columns=['file','line',...fields[tool]];
   const pages=data?Math.max(1,Math.ceil(data.total/data.page_size)):1;
-  return <dialog className="wa-card" ref={dialog} aria-label={source.title} onClose={close}
-    style={{width:'min(96vw, 1250px)',maxHeight:'90vh',margin:'auto',color:'inherit'}}>
+  const content=<>
     <div className="wa-split">
       <h2>{source.title}</h2>
       <div className="wa-actions">
         {data && <CollectionAsk ask={ask} tool={tool} {...source} close={close} label="核对这一分项"/>}
-        <BoardButton variant="secondary" onClick={close}>关闭</BoardButton>
+        {close && <BoardButton variant="secondary" onClick={close}>关闭</BoardButton>}
       </div>
     </div>
     {tool==='gap' && <p>实际应收和已收仅在同一账单的第一条有效原始行显示。红冲行单列，预算不分摊到账单。</p>}
@@ -94,7 +107,7 @@ export function CollectionSources({source,path,tool,close,ask}:{
         </form>}
       </div>
       {data.total===0 ? <p>此项没有计入记录。</p> :
-        <div className="wa-table" style={{maxHeight:'60vh',marginTop:12}}><table>
+        <div className="wa-table" data-guide-target={guideId} aria-busy={data.page!==page} style={{maxHeight:'60vh',marginTop:12}}><table>
           <thead><tr><th>来源</th>{columns.map(k=><th key={k}>
             {k==='amount' && tool==='advance' ? '收款金额' : k==='net' && tool==='quality' ? '账单净额' : labels[k]}
           </th>)}</tr></thead>
@@ -106,5 +119,9 @@ export function CollectionSources({source,path,tool,close,ask}:{
           </tr>)}</tbody>
         </table></div>}
     </>}
-  </dialog>;
+  </>;
+  // Keep the guide controls reachable while reviewing a bill. Manual drill-downs stay modal.
+  if (guideId) return <section aria-label={source.title}>{content}</section>;
+  return <dialog className="wa-card" ref={dialog} aria-label={source.title} onClose={close}
+    style={{width:'min(96vw, 1250px)',maxHeight:'90vh',margin:'auto',color:'inherit'}}>{content}</dialog>;
 }
