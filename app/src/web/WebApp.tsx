@@ -278,7 +278,12 @@ function Connected({api,session}: {api: Bridge; session: Session}) {
   },[api,identity,scope,taskId,periodResultId,topicPeriod,readOnly,viewerQuery,chat,chatError,purpose]);
   useEffect(() => {
     const assistant = (e:Event) => void ask(String((e as CustomEvent).detail || ''));
-    const guide = () => navigate(menuPath('guide',{ws,period:period?.period,version: period && String(period.version)}));
+    const guide = (event: Event) => {
+      const url = new URL(menuPath('guide',{ws,period:period?.period,version:period && String(period.version)}), window.location.href);
+      const article = (event as CustomEvent).detail;
+      if (typeof article === 'string' && /^[a-z][a-z0-9-]{0,63}$/.test(article)) url.searchParams.set('article',article);
+      navigate(url.pathname + url.search);
+    };
     window.addEventListener(ASK_EVENT,assistant);
     window.addEventListener(GUIDE_EVENT,guide);
     return () => { window.removeEventListener(ASK_EVENT,assistant); window.removeEventListener(GUIDE_EVENT,guide); };

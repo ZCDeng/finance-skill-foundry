@@ -25,13 +25,13 @@ import { ProvisionJournals } from './ProvisionJournals.js';
 import { BuildAging, AgingPage, ProvisionPage } from './Aging.js';
 import { EmptyPeriod, Home } from './Home.js';
 import { Topics, PeriodLibrary, TopicSummary, Published, Background } from './Period.js';
-import { Guide } from './Guide.js';
 import { Archive, LegacyPeriod, ReadReports, Review } from './Reports.js';
 import { reconciliation, targets } from './analysis.js';
 import { unwrap, useAction, type Workspace } from './api.js';
 import { canEdit, modelPages, modelTab, type PageId } from './menu.js';
 
 const BlankTemplates = lazy(async () => ({default:(await import('../views/DataIssues.js')).BlankTemplates}));
+const Guide = lazy(async () => ({default:(await import('./Guide.js')).Guide}));
 const MeetingBrief = lazy(()=>import('./guidance/MeetingBrief.js'));
 const DataIssues = lazy(()=>import('../views/DataIssues.js'));
 const CollectionToolkit = lazy(()=>import('../views/CollectionToolkit.js'));
@@ -148,7 +148,8 @@ export function PageContent({w}:{w:Workspace}) {
   const {page,task,go,session:{user:{role}},state}=w;
   const id = page.id;
   const viewer = role==='viewer';
-  if (id==='guide' || (page.section==='library' && page.slug)) return <Guide w={w}/>;
+  if (id==='guide' || (page.section==='library' && page.slug))
+    return <Suspense fallback={<p role="status">正在读取{page.title}…</p>}><Guide w={w}/></Suspense>;
   const tab = modelTab(id);
   if (tab) return <Suspense fallback={<p>正在打开模型管理…</p>}>
     <ModelCenter page={tab} onPage={next=>go(modelPages[next])}/>

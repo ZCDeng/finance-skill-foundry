@@ -65,6 +65,7 @@ export function FollowPractice({ w }: { w: Workspace }) {
       <Button type="button" size="sm" variant="outline" disabled={lesson === route.length - 1 || pending} onClick={() => choose(lesson + 1)}>下一课</Button>
     </div>
     <p>{destination.instruction}</p>
+    {!reference && !manager && <p>请财务经理先打开华宸物业 8 月示例，再选择课程。</p>}
     {lesson > 0 && expected && <details className="analysis-details" open key={article.id}>
       <DisclosureSummary>对照数字和检查结果</DisclosureSummary>
       <ul>{expected.items.map(item => <li key={item}>{item}</li>)}</ul>

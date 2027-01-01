@@ -1,5 +1,6 @@
 import { AccountSecurity } from './AccountSecurity.js';
 import { SignOut } from '../components/SignOut.js';
+import { DisclosureSummary } from '../components/Disclosure.js';
 import { RoleSwitcher } from '../components/RoleSwitcher.js';
 import { roleName } from '../web/menu.js';
 import { useState } from 'react';
@@ -94,6 +95,14 @@ export function ScopedFigures({ session }: { session: WebSession }) {
     {settings && <AccountSecurity session={session} />}
     <h1>可信数字</h1>
     <p>仅含你可见的组织　{allowed.join('、')}</p>
+    <details className="wa-card">
+      <DisclosureSummary>限定组织使用指南</DisclosureSummary>
+      <div className="wa-stack">
+        <p>先核对顶部可见组织，再选择期间和版本。可切换「财务分析」和「已认可看板」{session.user.role!=='viewer' && '，或在「经营分析」核对授权范围内的账龄与收缴情况'}。</p>
+        <p>在「查数助手」输入组织和指标，点「查数」。点「核对出处」查看证据、签发人和时间，再点「返回全部数字」继续。未匹配到可见数字时，请核对版本和指标名称。</p>
+        <p>「导出全部可信数字 CSV」包含所选版本内全部获授权的可信数字。只需要某一处来源时，先打开出处再导出。切换身份不会扩大组织范围。</p>
+      </div>
+    </details>
     {!source && <nav className="scoped-figures__filters" aria-label="授权范围分析">
       {views.map(name=><Button key={name} type="button" variant={name===view?'default':'outline'}
         aria-pressed={name===view} onClick={()=>setView(name)}>{name}</Button>)}
