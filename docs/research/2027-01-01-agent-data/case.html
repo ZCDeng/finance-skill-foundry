@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>收缴差异与收款核对 · FA Foundry 研究样例</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:var(--foreground,CanvasText);font:14px/1.55 var(--font-sans,system-ui);font-variant-numeric:tabular-nums}main{max-width:790px;margin:auto;--line:var(--border,#d2d6df);--ink:var(--foreground,CanvasText);--sub:var(--muted-foreground,#697383);--accent-ink:var(--chart-1,#2468cc);--shade:color-mix(in srgb,var(--ink) 5%,transparent);--vol:var(--chart-1,#2468cc);--rate:var(--chart-2,#108474)}button,select{font:inherit;color:inherit;cursor:pointer;background:none;border:1px solid var(--line);border-radius:7px;padding:6px 10px}button:hover,select:hover{background:var(--shade)}button[aria-pressed=true]{border-color:var(--ink);font-weight:600;background:var(--shade)}button:focus-visible,select:focus-visible{outline:2px solid var(--accent-ink);outline-offset:2px}.cap,.tabs,.labels,.nums{display:flex;align-items:center;gap:7px;flex-wrap:wrap}.cap,.labels,.nums{justify-content:space-between}.cap{margin-bottom:15px;font-size:13px}.cap span,small,.source,.labels,.minor{color:var(--sub);font-size:12px}.cap strong{font-weight:600}select{padding:4px 8px;max-width:100%}h2{font-size:20px;line-height:1.38;letter-spacing:-.02em;margin:5px 0 6px}p{margin:0}figure{margin:17px 0 14px}#bar{display:flex;gap:2px;height:36px;overflow:hidden;border-radius:6px}#bar>span{display:flex;align-items:center;justify-content:center;font-weight:650;font-size:14px;background:color-mix(in srgb,var(--col) 18%,transparent);border-bottom:4px solid var(--col)}#bar>span:first-child{flex:80;--col:var(--vol)}#bar>span:last-child{flex:45;--col:var(--rate)}.labels{margin-top:6px}.tabs{margin:16px 0 10px}.tabs button{flex:1;padding:7px 4px;font-size:13px;white-space:nowrap}.detail{padding:16px;border-radius:var(--radius,10px);background:var(--card,var(--shade));border:1px solid var(--line)}.detail h3{font-size:16px;margin:0 0 5px}.nums{gap:4px;margin:12px 0;display:grid;grid-template-columns:repeat(3,1fr)}.nums div{border-left:1px solid var(--line);padding-left:12px}.nums div:first-child{padding:0;border:0}.nums b{display:block;font-size:18px;line-height:1.28}.source{border-top:1px solid var(--line);margin-top:12px;padding-top:10px;overflow-wrap:anywhere}.action{margin-top:10px;display:flex;gap:9px;align-items:flex-start}.action strong{flex:none}.minor{margin-top:10px}.pause{min-height:175px;margin-top:20px}.pause h3{margin-bottom:8px}.pause p+p{margin-top:12px}[hidden]{display:none!important}@media(max-width:450px){h2{font-size:18px}.cap{margin-bottom:10px}.detail{padding:12px}.nums b{font-size:16px}.nums div{padding-left:7px}.tabs{gap:4px}.tabs button{font-size:12px}.action{display:block}.action strong{display:block}#bar>span{font-size:12px}.labels{gap:3px}}
+</style>
+</head>
+<body><main>
+<div class="cap"><div><strong>2026 年 8 月 · 物业费</strong>　<span>合成案例 · 元</span></div><select id="state" aria-label="切换资料状态"><option value="ready">已确认月度预算</option><option value="year">仅有全年预算</option><option value="version">同月重导 v2</option><option value="issue">异常日期被移走</option></select></div>
+<section id="ready">
+<h2>按账期少收 125 元，先核对哪一项？</h2>
+<p>预算应收 1,000 元，实际应收 900 元。实际收缴率 75%，比预算低 5 个百分点。</p>
+<figure aria-label="少收125元，其中应收规模影响80元，收缴率影响45元"><div id="bar"><span>应收规模 −80</span><span>收缴率 −45</span></div><figcaption class="labels"><span>预算已收 800</span><span>按账期已收 675</span></figcaption></figure>
+<div class="tabs" role="group" aria-label="核对来源"><button aria-pressed="true">甲 · 应收规模</button><button aria-pressed="false">乙 · 收缴率</button><button aria-pressed="false">核对到账</button></div>
+<div id="explain" class="detail" aria-live="polite"></div>
+</section>
+<section class="detail pause" id="pause" aria-live="polite" hidden></section>
+<p class="minor">交互原型 · 选项切换的是隔离实验中的资料状态。来源定位采用临时方案验证，未更改线上系统。</p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const details=[
+['甲项目的收缴率正好达到 80%','应收比预算少 100 元，按预算收缴率折算，少收 80 元。',[['预算应收','700'],['实际应收','600'],['已收','480']],'核对计费面积、起费日和减免记录。缺少合同依据，暂不判断是漏计费还是合同变化。','月度预算.xlsx · 收缴预算第 6、7 行　/　receivable.csv 第 2 行　/　receipt.csv 第 2 行'],
+['乙项目的收缴率比目标低 15 个百分点','应收规模未变。目标为 240 元，已收 195 元，距目标还差 45 元。',[['实际应收','300'],['账单未收','105'],['距目标','45']],'先核实未清账单到期日、收款匹配与争议。105 元是账单未收余额，其中多少已经逾期还需证据。','月度预算.xlsx · 收缴预算第 8、9 行　/　receivable.csv 第 3 行　/　receipt.csv 第 3、4 行'],
+['按账期已收和 8 月到账相差 45 元','8 月收到甲项目 480 元和乙项目 150 元。乙项目还有 45 元在 7 月提前收到，归入 8 月账单。',[['8 月到账','630'],['预收释放','+45'],['按账期已收','675']],'查收款流水时用 630 元，核对账期目标时用 675 元。预收释放和乙项目的目标缺口恰好同额，不能互抵。','receipt.csv 第 2、4 行为 8 月， 第 3 行为 7 月预收　/　预收释放下钻经临时方案核回']
+];
+const blocked={
+ year:['请先补齐截至 8 月的预算','当前只有全年目标。可以展示实际收款和应收，暂不把年度目标分摊到月份，也不输出 125 元的差额。','下载 T4 预算模板，按项目补充各月预算应收与预算已收，再由经理确认映射。'],
+ version:['旧对话仍指向 v1，暂停引用','同一个任务已重导 v2。旧会话只看得到 v1 的快照，这时直接运行预收桥被系统拒绝。刷新后能同时看见两版资料。','明确选择“按 v2 重算”或“比较 v1 与 v2”。按新版重查收费、预算及基数，再决定要不要修订原说明。'],
+ issue:['移走三处错误，原问题仍需重查','B2、B4、D60 的无效日期被清空，在其他位置补了三个有效日期。日期总数没变，经理关闭请求仍被拒绝。','回到原位置或核实对应的同一业务记录。此样本在原处更正后才允许经理关闭。助手可起草说明，无权自行核销。']
+};
+function show(i){const [h,p,n,a,s]=details[i];document.querySelectorAll('.tabs button').forEach((b,j)=>b.setAttribute('aria-pressed',String(i===j)));$('explain').innerHTML='<h3>'+h+'</h3><p>'+p+'</p><div class="nums">'+n.map(([l,v])=>'<div><small>'+l+'</small><b>'+v+'</b></div>').join('')+'</div><div class="action"><strong>下一步</strong><span>'+a+'</span></div><div class="source">'+s+'</div>'}
+document.querySelectorAll('.tabs button').forEach((b,i)=>b.addEventListener('click',()=>show(i)));
+$('state').onchange=e=>{const v=blocked[e.target.value];$('ready').hidden=!!v;$('pause').hidden=!v;if(v)$('pause').innerHTML='<h3>'+v[0]+'</h3><p>'+v[1]+'</p><p><strong>下一步　</strong>'+v[2]+'</p>';};
+show(0);
+</script></body></html>

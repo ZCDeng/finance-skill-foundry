@@ -1,0 +1,358 @@
+{
+  "declared": 92,
+  "runtime": 91,
+  "not_loaded": [
+    "web_search"
+  ],
+  "stages": {
+    "intake": 37,
+    "compute": 40,
+    "delivery": 15
+  },
+  "mutating": 58,
+  "shortcuts": {
+    "setup": 2,
+    "close": 2,
+    "reconciliation": 3,
+    "journal-entry": 2,
+    "financial-statements": 2,
+    "bva": 1,
+    "variance-analysis": 2,
+    "cash": 8
+  },
+  "versions": {
+    "agentscope": "2.0.13",
+    "duckdb": "1.5.6",
+    "tiktoken": "0.14.0"
+  },
+  "baseline": "8c2282a74b9968e154c23aa9aa147aaf5566f1d0",
+  "version_metadata": {
+    "legacy_window_is_null": true
+  },
+  "method_count": 4,
+  "router_count": 4,
+  "finance_registered": 65,
+  "loaded_skills": [
+    "financial-statements",
+    "reconciliation",
+    "variance-analysis",
+    "journal-entry",
+    "setup",
+    "close",
+    "bva",
+    "cash"
+  ],
+  "skill_hashes": {
+    "financial-statements": "2a4f1a768ad9ebed6a31afb8d98eeedca91b9a7e3824c9644f371edda80855ed",
+    "reconciliation": "5cf7583a9219546f419ce3d465d710a5a898945b89c45987e942ceace3c62cac",
+    "variance-analysis": "ef3837ad96b680ae8a064173323adba63d1a13cef0c6e0cb44d420cd58beb1f7",
+    "journal-entry": "a61907a031df11010199ee6897170e5e373ee389516e68f6847dec1274879f97",
+    "setup": "4736a4028add072252bb159724c7309956bf151bf9a1d58241ab923a245ac9d5",
+    "close": "8c40c67f614ad73a311afc3cf55026b3c5935ec0dbb7ed7363947e391ebe59b5",
+    "bva": "7ff95b52817638f5f707109d6e5d069d3c33238de79412577794295a8e0b8517",
+    "cash": "dc32da560087215557ceff8a7c1d680e75d6f7eb2fd11b978f03c9bd417e8c3d"
+  },
+  "resource_hashes": {
+    "FOUNDRY.md": "bb702058a4e5988394a253f6ce6ac196bc4dff441f96390ba0d6340f5c5d8f5f",
+    "model-checks.md": "b9e583e217a313f3e9366cd7ce89f6c584292d3acaebcaa4368e96dc39918939"
+  },
+  "schema_cost": {
+    "full": 48808,
+    "initial": 9546,
+    "initial_names": [
+      "switch_tool_group",
+      "analysis-state",
+      "analysis-refresh",
+      "dataset-add",
+      "dataset-read",
+      "dataset-display-rename",
+      "method-resource",
+      "list_finance_context",
+      "finance_readiness",
+      "finance_context_save",
+      "finance_profile_status",
+      "finance_map_save",
+      "finance_background_save",
+      "finance_background_list",
+      "detail_list",
+      "detail_propose",
+      "collection_caliber",
+      "collection_caliber_propose",
+      "master_map_state",
+      "master_map_propose",
+      "structure_proposal_list",
+      "structure_proposal_confirm",
+      "structure_template_list",
+      "finance_source_list",
+      "finance_source_refresh",
+      "workbook_inspect",
+      "workbook_bind",
+      "workbook_read",
+      "workbook_range_preview",
+      "data_issues_read",
+      "data_issue_draft_note",
+      "analysis_requirements_save",
+      "analysis_requirements_list",
+      "skill",
+      "ask_user_question",
+      "create_goal",
+      "exit_plan_mode"
+    ],
+    "pages": {
+      "intake": 1,
+      "compute": 2,
+      "delivery": 3
+    },
+    "case": 1809,
+    "case_names": [
+      "skill",
+      "method-resource",
+      "analysis-state",
+      "list_finance_context",
+      "finance_readiness",
+      "data_issues_read",
+      "detail_list",
+      "collection_caliber",
+      "collection_variance_run",
+      "prepayment_run",
+      "collection_effort_run",
+      "ask_user_question"
+    ]
+  },
+  "before": {
+    "page": 409,
+    "baseline_prepayment_run": [
+      "error",
+      "FINANCE_BASIS_UNCONFIRMED 请先选择期间、提议财务基数并由财务经理确认 (finance_basis_propose, unconfirmed: revenue, cost, gross_profit, gross_margin, pe"
+    ],
+    "candidate_prepayment_run": [
+      "error",
+      "FINANCE_BASIS_UNCONFIRMED 请先选择期间、提议财务基数并由财务经理确认 (finance_basis_propose, unconfirmed: revenue, cost, gross_profit, gross_margin, pe"
+    ],
+    "baseline_collection_variance_run": [
+      "error",
+      "'collection-variance-run'"
+    ],
+    "candidate_collection_variance_run": [
+      "error",
+      "FINANCE_BASIS_UNCONFIRMED 请先选择期间、提议财务基数并由财务经理确认 (finance_basis_propose, unconfirmed: revenue, cost, gross_profit, gross_margin, pe"
+    ],
+    "baseline_collection_effort_run": [
+      "error",
+      "'collection-effort-run'"
+    ],
+    "candidate_collection_effort_run": [
+      "error",
+      "FINANCE_BASIS_UNCONFIRMED 请先选择期间、提议财务基数并由财务经理确认 (finance_basis_propose, unconfirmed: revenue, cost, gross_profit, gross_margin, pe"
+    ]
+  },
+  "annual_only": "仅有全年预算，不向月份分摊，请在年末对照",
+  "revision_before_budget": 1,
+  "cash": {
+    "cash": "630.00",
+    "advance": "0.00",
+    "released": "45.00",
+    "net_paid": "675.00",
+    "due": "900.00",
+    "rate": "0.75"
+  },
+  "release_drill": {
+    "baseline": {
+      "status": 422,
+      "sources": []
+    },
+    "candidate": {
+      "status": 200,
+      "sources": [
+        [
+          "receipt.csv",
+          3,
+          "45.00"
+        ]
+      ]
+    }
+  },
+  "after": {
+    "candidate_injected_options": [
+      "error",
+      "invalid collection_effort_run arguments at $.spec: Additional properties are not allowed ('budget', 'options' were unexpected)"
+    ],
+    "candidate_before_manager": [
+      "error",
+      "催收成本与预计回收率须由经理填写"
+    ],
+    "analyst_resources_http": 403,
+    "page_gap": [
+      200,
+      [
+        {
+          "stage": "当期",
+          "project": "甲",
+          "due": "600.00",
+          "paid": "480.00",
+          "volume": "-80.00",
+          "rate": "0.00",
+          "difference": "-80.00"
+        },
+        {
+          "stage": "当期",
+          "project": "乙",
+          "due": "300.00",
+          "paid": "195.00",
+          "volume": "0.00",
+          "rate": "-45.00",
+          "difference": "-45.00"
+        }
+      ]
+    ],
+    "page_resources": [
+      200,
+      {
+        "spend": "2.00",
+        "net": "38.0000"
+      }
+    ],
+    "baseline_prepayment_run": [
+      "success",
+      [
+        "id",
+        "tool",
+        "created_at",
+        "actor",
+        "user_id",
+        "inputs",
+        "as_of",
+        "detail_ids"
+      ]
+    ],
+    "candidate_prepayment_run": [
+      "success",
+      [
+        "id",
+        "tool",
+        "created_at",
+        "actor",
+        "user_id",
+        "inputs",
+        "as_of",
+        "detail_ids"
+      ]
+    ],
+    "baseline_collection_variance_run": [
+      "error",
+      "'collection-variance-run'"
+    ],
+    "candidate_collection_variance_run": [
+      "success",
+      [
+        {
+          "stage": "当期",
+          "project": "甲",
+          "due": "600.00",
+          "paid": "480.00",
+          "volume": "-80.00",
+          "rate": "0.00",
+          "difference": "-80.00"
+        },
+        {
+          "stage": "当期",
+          "project": "乙",
+          "due": "300.00",
+          "paid": "195.00",
+          "volume": "0.00",
+          "rate": "-45.00",
+          "difference": "-45.00"
+        }
+      ]
+    ],
+    "baseline_collection_effort_run": [
+      "error",
+      "'collection-effort-run'"
+    ],
+    "candidate_collection_effort_run": [
+      "success",
+      {
+        "spend": "2.00",
+        "net": "38.0000"
+      }
+    ]
+  },
+  "budget_rows": {
+    "甲": [
+      6,
+      7
+    ],
+    "乙": [
+      8,
+      9
+    ]
+  },
+  "drill": {
+    "甲": {
+      "baseline": {
+        "status": 422,
+        "message": "读取收缴来源失败，请核对该版本的原始明细"
+      },
+      "candidate": {
+        "status": 200,
+        "lines": [
+          [
+            "receivable.csv",
+            2,
+            "甲",
+            "600.00",
+            "480.00"
+          ]
+        ]
+      }
+    },
+    "乙": {
+      "baseline": {
+        "status": 422,
+        "message": "读取收缴来源失败，请核对该版本的原始明细"
+      },
+      "candidate": {
+        "status": 200,
+        "lines": [
+          [
+            "receivable.csv",
+            3,
+            "乙",
+            "300.00",
+            "195.00"
+          ]
+        ]
+      }
+    }
+  },
+  "session_budget_scope": {
+    "revision_after_budget": 1,
+    "new_budget_after_session_open": true
+  },
+  "resume": {
+    "same_task": true,
+    "same_session": true,
+    "sees_v1": true,
+    "sees_v2": false,
+    "prepayment_after_v2": [
+      "error",
+      "财务基数来源不在当前会话资料范围内"
+    ],
+    "new_thread_sees_v2": true,
+    "new_thread_sees_v1": true,
+    "refresh_sees_v1": true,
+    "refresh_sees_v2": true,
+    "after_refresh": "success"
+  },
+  "governance": {
+    "governance_count": 3,
+    "agent_state": "success",
+    "agent_matching_issues": 0,
+    "agent_can_accept": false,
+    "moved_status": "需重查",
+    "moved_can_close": false,
+    "moved_close_http": 409,
+    "fixed_can_close": true,
+    "fixed_close_http": 200
+  }
+}

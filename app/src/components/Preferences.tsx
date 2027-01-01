@@ -49,6 +49,7 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     let live = true;
     void api!.preferencesGet!().then((answer) => { if (live && answer.ok) setPreferences(answer.value); })
       .catch(() => {}).finally(() => { if (live) setLoaded(true); });
+    void api!.appearanceGet?.().catch(() => {});
     return () => { live = false; };
   }, [api, available]);
   const set = useCallback(async (patch: Partial<Preferences>) => {
