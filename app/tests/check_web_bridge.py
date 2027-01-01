@@ -273,6 +273,51 @@ def exercise_password(origin, browser):
             page.close()
 
 
+def exercise_appearance(origin, browser):
+    page = browser.new_page(viewport={"width": 1280, "height": 800}, color_scheme="light")
+    page.add_init_script("""
+        new MutationObserver((_, seen) => {
+            if (!document.body) return;
+            window.firstTheme = document.documentElement.dataset.theme ?? null;
+            seen.disconnect();
+        }).observe(document, { childList: true, subtree: true });
+    """)
+    def choose(name):
+        with page.expect_response(lambda r: urlsplit(r.url).path == "/api/bridge/appearanceSet") as saved:
+            page.get_by_role("radio", name=name, exact=True).click()
+        assert saved.value.ok
+
+    def background():
+        return page.evaluate("getComputedStyle(document.body).backgroundColor")
+
+    def reopen():
+        # No stop at settings, where the appearance switch itself reads the saved value.
+        page.goto(origin + "/guide")
+        expect(page.get_by_role("searchbox", name="搜索指南")).to_be_visible(timeout=30000)
+
+    try:
+        page.goto(origin + "/me")
+        light = background()
+        choose("深色")
+        expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+        reopen()
+        expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+        assert background() != light
+        assert page.evaluate("firstTheme") == "dark", "the saved theme must be set before anything is painted"
+        # Another browser has no local copy, so the account setting has to restore it.
+        page.evaluate("localStorage.clear()")
+        reopen()
+        expect(page.locator("html")).to_have_attribute("data-theme", "dark")
+        page.goto(origin + "/me")
+        choose("跟随系统外观")
+        reopen()
+        expect(page.locator("html")).not_to_have_attribute("data-theme", "dark")
+        assert background() == light
+        assert page.evaluate("firstTheme") is None
+    finally:
+        page.close()
+
+
 def seed_scoped(directory):
     from foundry.finance_service import FinanceStore
     from foundry.period_result import PeriodResultStore
@@ -371,6 +416,7 @@ if __name__ == "__main__":
         browser = pw.chromium.launch(executable_path=os.environ.get("FOUNDRY_CHROMIUM_EXECUTABLE_PATH"))
         try:
             exercise(url, browser)
+            exercise_appearance(url, browser)
             account = {"web-test-only": {"workspace": "example", "role": "manager", "id": "member"}}
             account["scoped-test-only"] = {"workspace": "restricted", "role": "analyst",
                                            "id": "limited", "organizations": ["上海"]}
@@ -382,4 +428,4 @@ if __name__ == "__main__":
                 exercise_password(gated, browser)
         finally:
             browser.close()
-    print("PASS: browser upload, ZIP download, thread switching, SSE reply, fullscreen, credential and password login, member and device controls, scoped export and source isolation")
+    print("PASS: browser upload, ZIP download, thread switching, SSE reply, fullscreen, saved appearance, credential and password login, member and device controls, scoped export and source isolation")

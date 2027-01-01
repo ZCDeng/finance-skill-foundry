@@ -487,6 +487,8 @@ export function createWebBridge(): WebBridge {
       const root = document.documentElement;
       if (result.appearance === 'system') delete root.dataset.theme;
       else root.dataset.theme = result.appearance;
+      // index.html reads this copy before the first paint.
+      try { localStorage.setItem('foundry:appearance', result.appearance); } catch { /* The account setting still applies after load. */ }
       return result;
     });
   }
