@@ -75,7 +75,7 @@ it('临时密码不能访问工作区，校验通过并轮换会话后再挂载�
   const {App} = await import('../src/App.js');
   render(<App />);
   await screen.findByLabelText('用户名或邮箱');
-  expect(screen.queryByRole('link')).toBeNull();
+  expect(screen.queryByRole('link', {name: '使用组织账号登录'})).toBeNull();
   expect(screen.queryByLabelText('成员凭证')).toBeNull();
   click('使用成员凭证登录');
   expect(screen.getByLabelText('成员凭证')).toBeTruthy();

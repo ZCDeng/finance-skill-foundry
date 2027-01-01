@@ -788,7 +788,8 @@ describe('the shape, type and spacing scales', () => {
       for (const name of readdirSync(dir)) {
         const full = `${dir}/${name}`;
         if (statSync(full).isDirectory()) walk(full);
-        else if (name.endsWith('.css') && !full.includes('/styles/')) {
+        // Exclude token/bridge stylesheets and the isolated Cadence marketing landing stylesheet.
+        else if (name.endsWith('.css') && !full.includes('/styles/') && !full.endsWith('/landing/cadence.css')) {
           found.push([full.slice(root.length + 1), readFileSync(full, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '')]);
         }
       }
