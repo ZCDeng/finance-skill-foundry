@@ -1,0 +1,9 @@
+[Unit]
+Description=Observe completed FA Foundry activation logs
+
+[Path]
+PathChanged=/opt/fa-foundry/logs
+Unit=fa-foundry-rotate.service
+
+[Install]
+WantedBy=multi-user.target
