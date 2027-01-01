@@ -1,5 +1,7 @@
 import { AccountSecurity } from './AccountSecurity.js';
 import { SignOut } from '../components/SignOut.js';
+import { RoleSwitcher } from '../components/RoleSwitcher.js';
+import { roleName } from '../web/menu.js';
 import { useState } from 'react';
 import { Button } from '../components/ui/button.js';
 import { NativeSelect } from '../components/ui/native-select.js';
@@ -82,8 +84,9 @@ export function ScopedFigures({ session }: { session: WebSession }) {
   return <main className="scoped-figures wa-stack">
     <header>
       <strong>FA Foundry</strong>
-      <span>{session.workspaceId} · {session.user.id}</span>
+      <span>{session.workspaceId} · {session.user.id} · {roleName[session.user.role]}</span>
       <div className="flex flex-wrap gap-2">
+        <RoleSwitcher user={session.user} />
         <Button variant="outline" aria-expanded={settings} onClick={() => showSettings(value => !value)}>个人设置</Button>
         <SignOut />
       </div>

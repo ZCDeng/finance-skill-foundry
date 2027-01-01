@@ -295,6 +295,8 @@ function Session({sessionId, taskId, onSource, onSettings, picker, viewer, purpo
         setRetry(retry + 1);
       }}>重试</Button>}
     </div>}
+    {history && !viewer && !history.running && !!catalogue && models.length > 0 && !effective &&
+      <p className="fa-chat-scope" role="status">当前用途未指定默认模型，请在下方选择对话模型后发送。</p>}
     {history && <ConversationComposer history={history} busy={busy} modelPicker={modelPicker}
       welcome={welcome} viewer={viewer} missingModel={missingModel} periodResultId={periodResultId}
       revisions={revisions} onReady={initial?.onReady} onPurpose={setSelectionPurpose}

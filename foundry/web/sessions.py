@@ -51,6 +51,7 @@ class Sessions:
         account = obj.pop("user")
         account["var"] = Path(account["var"])
         account["organizations"] = tuple(account["organizations"])
+        account["roles"] = tuple(account.get("roles", (account["role"],)))
         return Session(Principal(**account), **obj)
 
     def pop(self, sid, default=None):

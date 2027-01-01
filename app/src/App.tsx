@@ -6,9 +6,12 @@ import { SignOut } from './components/SignOut.js';
 import { Button } from './components/ui/button.js';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './components/ui/collapsible.js';
 import { Input } from './components/ui/input.js';
-import { SESSION_EXPIRED, SignInRequired, passwordLogin, webSession, type WebSession } from './lib/webBridge.js';
+import {
+  SESSION_CHANGED, SESSION_EXPIRED, SignInRequired, passwordLogin, refreshRoles, reopenWorkspace, webSession, type WebSession,
+} from './lib/webBridge.js';
 import { PasswordForm, SessionUpdate } from './views/AccountSecurity.js';
 import { ScopedFigures } from './views/ScopedFigures.js';
+import { scopeWorkingCopies } from './views/analysis/workingCopy.js';
 import { request, useAction, useRead } from './web/api.js';
 import { WebApp } from './web/WebApp.js';
 import './styles/sign-in.css';
@@ -79,26 +82,60 @@ function Login({ expired, onSession }: { expired: boolean; onSession(session: We
 
 export function App() {
   const [session, setSession] = useState<WebSession>();
+  function activate(value: WebSession) {
+    scopeWorkingCopies(value);
+    setSession(value);
+  }
   const [status, setStatus] = useState<'loading' | 'login' | 'expired' | 'error'>('loading');
   const [attempt, retry] = useState(0);
   useEffect(() => {
     let live = true;
     const expired = () => {
+      live = false;
       setSession(undefined);
       setStatus('expired');
     };
+    const changed = () => {
+      live = false;
+      setSession(undefined);
+      setStatus('loading');
+    };
     window.addEventListener(SESSION_EXPIRED, expired);
+    window.addEventListener(SESSION_CHANGED, changed);
     void webSession().then(value => {
-      if (live) setSession(value);
+      if (live) activate(value);
     }).catch(error => {
       if (live) setStatus(error instanceof SignInRequired ? 'login' : 'error');
     });
-    return () => { live = false; window.removeEventListener(SESSION_EXPIRED, expired); };
+    return () => {
+      live = false;
+      window.removeEventListener(SESSION_EXPIRED, expired);
+      window.removeEventListener(SESSION_CHANGED, changed);
+    };
   }, [attempt]);
+  useEffect(() => {
+    if (!session) return;
+    // Cookies are shared across tabs. Storage can be disabled and bfcache can skip the signal.
+    function changed(event: StorageEvent) {
+      if (event.key === SESSION_CHANGED) reopenWorkspace();
+    }
+    function verify() {
+      void refreshRoles().then(next => setSession(current => current === session ? next : current)).catch(() => {});
+    }
+    function restored(event: PageTransitionEvent) { if (event.persisted) verify(); }
+    window.addEventListener('storage', changed);
+    window.addEventListener('focus', verify);
+    window.addEventListener('pageshow', restored);
+    return () => {
+      window.removeEventListener('storage', changed);
+      window.removeEventListener('focus', verify);
+      window.removeEventListener('pageshow', restored);
+    };
+  }, [session]);
 
   if (session) {
     // Never start preferences or workspace effects until the account is cleared for access.
-    return <SessionUpdate.Provider value={setSession}>
+    return <SessionUpdate.Provider value={activate}>
       {session.mustChangePassword ? <SignInPanel title="设置新密码">
         <p>请为 {session.user.id} 设置新密码后再进入工作空间。</p>
         <PasswordForm firstLogin />
@@ -112,5 +149,5 @@ export function App() {
     无法连接服务。
     <Button onClick={() => { setStatus('loading'); retry(attempt + 1); }}>重新连接</Button>
   </main>;
-  return <Login expired={status === 'expired'} onSession={setSession} />;
+  return <Login expired={status === 'expired'} onSession={activate} />;
 }

@@ -19,6 +19,7 @@ import type { Dashboard } from '../views/analysis/dashboardModel.js';
 import { canEdit, menuPath, modelTab, parsePath, roleName, type Go, type Location } from './menu.js';
 import { message, periodPath, request, unwrap, useRead, type Ask, type Basis, type Periods, type PeriodView, type Publication, type Session, type Source, type Workspace } from './api.js';
 import { Navigation } from './Navigation.js';
+import { AdminAssistant } from './AdminAssistant.js';
 import { PageContent } from './Pages.js';
 import './web.css';
 
@@ -327,21 +328,26 @@ function Connected({api,session}: {api: Bridge; session: Session}) {
         }}>
         <header className="wa-assistant-heading">
           <span className="wa-assistant-emblem"><RiSparkling2Fill size={17} aria-hidden/></span>
-          <h2>财务助手</h2>
-          <span className="wa-assistant-context" title={task?.title}>{task?.title ?? '未选择资料'}{version && ' · v' + version.version}</span>
+          <h2>{role === 'admin' ? '管理助手' : '财务助手'}</h2>
+          {role === 'admin' ? <span className="wa-assistant-context">{roleName.admin}</span> :
+            <span className="wa-assistant-context" title={task?.title}>{task?.title ?? '未选择资料'}{version && ' · v' + version.version}</span>}
           {!mobile && <Button size="icon" variant="ghost" aria-label={wide ? '收起专注视图' : '展开专注视图'} aria-pressed={wide}
             title={wide ? '收起专注视图（Esc）' : '展开专注视图'} onClick={()=>setExpanded(!wide)}>
             {wide ? <RiCollapseDiagonalLine size={17}/> : <RiExpandDiagonalLine size={17}/>}
           </Button>}
           <Button size="icon" variant="ghost" aria-label="关闭助手" title="关闭助手" onClick={closeAssistant}><RiCloseLine size={19}/></Button>
         </header>
-        {role === 'admin' ? <AssistantWelcome title="管理助手模型" description="连接工作空间的推理服务，选择模型并查看使用情况。">
-          <BoardButton size="small" onClick={()=>{closeAssistant();go('admin/models');}}>管理模型服务</BoardButton>
-        </AssistantWelcome>
+        {role === 'admin' ? <AdminAssistant key={ws + ':' + session.user.id} session={session}
+          open={id => { closeAssistant(); go(id); }}/>
           : readOnly && !viewerQuery ? <AssistantWelcome title="当前为只读模式" description={mobile
           ? '请在电脑端打开助手，手机上可继续查看已发布的汇报。' : stale
             ? '当前为历史版本，请切换到最新版本后使用助手。' : '此工作空间或任务仅允许查看。'}/>
-          : blocked ? <AssistantWelcome title="等待确认财务基数" description="财务基数确认后可在这里分析经营情况。"/>
+          : blocked && period ? <AssistantWelcome title={basis.error ? '财务基数读取失败' : '等待确认财务基数'}
+            description={basis.error || (role === 'manager' ? '请先核对并确认本期财务基数，再进行经营分析。' : '本期财务基数需由财务经理确认后才能进行经营分析。')}>
+            {!viewerQuery && <div className="wa-actions"><BoardButton size="small" onClick={() => {
+              closeAssistant(); go('fin/basis');
+            }}>查看财务基数</BoardButton></div>}
+          </AssistantWelcome>
           : !task ? <AssistantWelcome title="先选择分析资料" description="请先导入月结结果，或打开一个专题。">
             {!viewerQuery && <div className="wa-actions">
               <BoardButton size="small" onClick={()=>{closeAssistant();go('data');}}>导入月结结果</BoardButton>

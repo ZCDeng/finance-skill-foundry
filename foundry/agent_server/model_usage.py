@@ -207,7 +207,7 @@ class Attempt:
         cost = None
         if None not in (self.inputs, self.outputs, price_in, price_out):
             cost = str((self.inputs * Decimal(str(price_in)) + self.outputs * Decimal(str(price_out))) / 1_000_000)
-        if purpose not in ("analysis", "draft", "default", "test", "child"):
+        if purpose not in ("analysis", "draft", "default", "test", "child", "admin"):
             purpose = "default"
         provider = config.get("providerId") or config.get("type") or "unknown"
         with _ledger(root) as db:

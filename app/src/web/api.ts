@@ -5,7 +5,7 @@ import type { Dashboard } from '../views/analysis/dashboardModel.js';
 import type { Go, Page, Role } from './menu.js';
 
 export type Session = {
-  csrfToken: string; workspaceId: string; user: { id: string; role: Role; organizations?: string[] };
+  csrfToken: string; workspaceId: string; user: { id: string; role: Role; roles?: Role[]; organizations?: string[] };
   mustChangePassword?: boolean; passwordEnabled?: boolean;
 };
 export type WindowResult = {
@@ -79,13 +79,19 @@ export function message(error: unknown) {
   return error instanceof Error ? error.message : String(error);
 }
 
+// A role switch always opens a fresh document. Cancel both API and bridge work from this one.
+export const workspaceRequests = new AbortController();
+
 export async function request<T>(url: string, session?: Session, body?: unknown): Promise<T> {
   const form = body instanceof FormData;
-  const response = await fetch(url, body === undefined ? { cache: 'no-store' } : {
-    method: 'POST', headers: { 'X-CSRF-Token': session!.csrfToken, ...(!form ? { 'Content-Type': 'application/json' } : {}) },
+  const { signal } = workspaceRequests;
+  signal.throwIfAborted();
+  const response = await fetch(url, body === undefined ? { cache: 'no-store', signal } : {
+    method: 'POST', signal, headers: { 'X-CSRF-Token': session!.csrfToken, ...(!form ? { 'Content-Type': 'application/json' } : {}) },
     body: form ? body : JSON.stringify(body),
   });
   const data = await response.json().catch(() => null);
+  signal.throwIfAborted();
   if (!response.ok || data === null) {
     const detail = data?.detail ?? data;
     throw new Error((typeof detail === 'string' ? detail : detail?.message) || `请求失败（${response.status}）`);

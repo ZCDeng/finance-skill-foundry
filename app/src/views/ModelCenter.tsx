@@ -36,12 +36,14 @@ function Content({ page, onPage, initial, session, refresh }: Props & {
     async save(change) {
       const next = await request<Catalogue>(basePath, session, { revision, ...change });
       setConfig(next);
+      window.dispatchEvent(new Event('fnd:model-changed'));
       if (change.action === 'saveProvider' && !change.provider.id) {
         setProviderId(next.providers.find(p => !providers.some(old => old.id === p.id))?.id);
       }
     },
     discover: providerId => request(basePath + '/discover', session, { providerId, revision }),
-    test: (providerId, modelId) => request(basePath + '/test', session, { providerId, modelId, revision }),
+    test: (providerId, modelId) => request<{ok:true;latencyMs:number}>(basePath + '/test', session, { providerId, modelId, revision })
+      .finally(() => window.dispatchEvent(new Event('fnd:model-changed'))),
   };
   return <div className="mc-center">
     <nav className="wa-tabs" aria-label="模型管理">

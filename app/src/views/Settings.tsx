@@ -1,6 +1,8 @@
 import { AccountSecurity } from './AccountSecurity.js';
 import type { WebSession } from '../lib/webBridge.js';
 import { SignOut } from '../components/SignOut.js';
+import { RoleSwitcher } from '../components/RoleSwitcher.js';
+import { roleName } from '../web/menu.js';
 import type { Catalogue } from '../types/credentials.js';
 import { useEffect, useId, useState, type FormEvent, type ReactNode } from 'react';
 import { RiCheckLine, RiPaletteLine, RiSettings4Line, RiUserAddLine } from '@remixicon/react';
@@ -47,7 +49,14 @@ export function Settings({ onWorkspace, session, onManage }: ModelActions & {ses
     {!available ? <p className="fnd-settings__notice" role="note">暂时无法保存个人偏好。</p> : null}
     {problem ? <p className="fnd-settings__notice" role="alert">{problem}</p> : null}
 
-    {session && <AccountSecurity session={session} />}
+    {session && <>
+      <Section title="工作空间身份">
+        <Row label={roleName[session.user.role]} note={<span className="wrap-anywhere">{session.workspaceId} · {session.user.id}</span>}>
+          <RoleSwitcher user={session.user} />
+        </Row>
+      </Section>
+      <AccountSecurity session={session} />
+    </>}
     {!isWebBridge() && <Section title="使用者">
       <People available={available} people={preferences.people} current={preferences.current_person} change={change} />
     </Section>}
