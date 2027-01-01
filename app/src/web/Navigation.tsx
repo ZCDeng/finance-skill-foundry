@@ -2,6 +2,7 @@ import { CommandPalette, CommandPaletteItem } from '@/components/boardui/base/co
 import { Kbd } from '@/components/boardui/base/kbd/kbd.js';
 import { NativeSelect } from '@/components/ui/native-select.js';
 import { Button } from '@/components/ui/button.js';
+import { RoleSwitcher } from '@/components/RoleSwitcher.js';
 import { readCopy, writeCopy } from '../views/analysis/workingCopy.js';
 import { Popover, PopoverTrigger } from '@/components/boardui/base/popover/popover.js';
 import { useEffect, useState, type ReactNode } from 'react';
@@ -93,7 +94,8 @@ export function Navigation({w,children,stale,assistant,onAssistant}: {
         {inTopic && <NativeSelect aria-label="专题" value={task?.id ?? ''} onChange={e => go(page.id,{topic:e.target.value})}>
           {topics.map(t => <option key={t.id} value={t.id}>{t.title}</option>)}</NativeSelect>}
         <div className="wa-right">
-          <span className="wa-person" title={roleName[user.role]}>{user.id}</span>
+          <span className="wa-person max-w-28 truncate" title={user.id+' · '+roleName[user.role]}>{user.id}</span>
+          <RoleSwitcher user={user} compact />
           {user.role !== 'viewer' && <PopoverTrigger>
             <Button variant="ghost" size="icon" aria-label="通知"><RiNotification3Line size={18}/></Button>
             <Popover placement="bottom end" aria-label="通知" dialogClassName="grid gap-1 p-2">

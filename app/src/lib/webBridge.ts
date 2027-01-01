@@ -2,7 +2,8 @@ import type { Answer, Appearance, Bridge, ConversationThread } from '../bridge.j
 import type { AgentEvent } from '../types/agent.js';
 import type { ContextReceipt, TurnContext } from '../types/financeContext.js';
 import type { ReportImportResult } from './reports/model.js';
-import type { Session } from '../web/api.js';
+import { workspaceRequests, type Session } from '../web/api.js';
+import { menuPath, type Role } from '../web/menu.js';
 
 export type WebSession = Session;
 
@@ -39,8 +40,30 @@ async function read<T>(response: Response): Promise<T> {
 
 // The menu, preferences and conversations boot in parallel. Share their first cookie + CSRF pair.
 export const SESSION_EXPIRED = 'foundry:session-expired';
+export const SESSION_CHANGED = 'foundry:session-changed';
 export class SignInRequired extends Error {}
 let session: Promise<WebSession> | undefined;
+let switching = false;
+const { signal } = workspaceRequests;
+
+function requireCurrent(current: Promise<WebSession>) {
+  if (signal.aborted || session !== current) throw new SignInRequired('会话已变化，请重新登录。');
+}
+
+// A rotated cookie must never supply credentials to the previous page's callbacks.
+// A full navigation also tears down streams, conversations and pending form state.
+export function reopenWorkspace(ws?: string) {
+  if (signal.aborted) return;
+  workspaceRequests.abort();
+  window.dispatchEvent(new Event(SESSION_CHANGED));
+  location.replace(ws ? menuPath('home', { ws }) : '/');
+}
+
+function sameMember(a: WebSession, b: WebSession) {
+  return a.workspaceId === b.workspaceId && a.user.id === b.user.id &&
+    !!a.mustChangePassword === !!b.mustChangePassword &&
+    JSON.stringify(a.user.organizations ?? []) === JSON.stringify(b.user.organizations ?? []);
+}
 
 function validateSession(value: WebSession) {
   if (!value.csrfToken) throw new Error('未取得会话凭证，请刷新页面。');
@@ -60,12 +83,39 @@ export async function passwordLogin(login: string, password: string) {
 export async function changePassword(currentPassword: string, newPassword: string) {
   const current = webSession();
   const value = validateSession(await post<WebSession>('/api/account/password', { currentPassword, newPassword }));
-  if (session !== current) throw new SignInRequired('会话已变化，请重新登录。');
+  requireCurrent(current);
   session = Promise.resolve(value);
   return value;
 }
 
+export async function switchRole(role: Role): Promise<void> {
+  const current = webSession();
+  const previous = await current;
+  requireCurrent(current);
+  if (switching) throw new Error('正在切换身份，请稍候。');
+  if (previous.user.role === role) return;
+  if (previous.mustChangePassword || !previous.user.roles?.includes(role)) throw new Error('没有该身份的授权。');
+  switching = true;
+  try {
+    const next = validateSession(await post<WebSession>('/api/account/role', { role }));
+    requireCurrent(current);
+    if (!sameMember(previous, next) || next.user.role !== role || previous.csrfToken === next.csrfToken) {
+      throw new Error('切换后的会话不匹配。');
+    }
+    // Only a change signal crosses tabs. Never persist a token, member or role here.
+    try { localStorage.setItem(SESSION_CHANGED, String(Date.now())); } catch { /* Recheck on focus. */ }
+    reopenWorkspace(next.workspaceId);
+  } catch (error) {
+    // A network failure may have followed Set-Cookie. Do not retry or reuse uncertain credentials.
+    if (session === current && !(error instanceof RequestError && error.refused)) reopenWorkspace();
+    throw error;
+  } finally {
+    switching = false;
+  }
+}
+
 export function webSession(credential?: string): Promise<WebSession> {
+  if (signal.aborted) return Promise.reject(new SignInRequired('会话已变化，正在重新打开工作空间。'));
   if (session && !credential) return session;
   const pending = fetch('/api/session', {
     cache: 'no-store', credentials: 'same-origin', redirect: 'error',
@@ -83,14 +133,37 @@ export function webSession(credential?: string): Promise<WebSession> {
 
 export async function webRead<T>(url: string): Promise<T> {
   const current = webSession();
-  await current;
-  const response = await fetch(url, { cache: 'no-store', credentials: 'same-origin', redirect: 'error' });
+  const previous = await current;
+  requireCurrent(current);
+  const response = await fetch(url, { signal, cache: 'no-store', credentials: 'same-origin', redirect: 'error' });
   checkSession(response, current);
-  return read<T>(response);
+  const value = await read<T>(response);
+  requireCurrent(current);
+  if (url === '/api/session' && !switching) {
+    const next = validateSession(value as WebSession);
+    if (!sameMember(previous, next) || previous.user.role !== next.user.role || previous.csrfToken !== next.csrfToken) {
+      reopenWorkspace(next.workspaceId);
+      throw new SignInRequired('会话已变化。');
+    }
+  }
+  return value;
 }
 
-function checkSession(response: Response, current: Promise<WebSession>) {
-  if (response.status === 401 && session === current) {
+/** Refresh grants after self-edit without changing the active role or rotating the cookie. */
+export async function refreshRoles() {
+  const current = webSession();
+  const previous = await current;
+  requireCurrent(current);
+  const next = await webRead<WebSession>('/api/session');
+  requireCurrent(current);
+  if (switching) throw new Error('正在切换身份，请稍候。');
+  if (JSON.stringify(previous.user.roles) === JSON.stringify(next.user.roles)) return previous;
+  session = Promise.resolve(next);
+  return next;
+}
+
+function checkSession(response: Response, current: Promise<WebSession>, rotation = false) {
+  if (response.status === 401 && session === current && !signal.aborted && (!switching || rotation)) {
     session = undefined;
     window.dispatchEvent(new Event(SESSION_EXPIRED));
   }
@@ -103,16 +176,20 @@ export async function webWrite<T = void>(url: string, method: 'POST' | 'DELETE',
 async function post<T>(url: string, payload: FormData | File | Record<string, unknown> | undefined, method = 'POST'): Promise<T> {
   const current = webSession();
   const { csrfToken } = await current;
+  requireCurrent(current);
+  const rotation = url === '/api/account/role';
+  if (switching && !rotation) throw new Error('正在切换身份，请稍候。');
   const put = payload instanceof File;
   const binary = put || payload instanceof FormData;
   const response = await fetch(url, {
-    method: put ? 'PUT' : method, credentials: 'same-origin', redirect: 'error',
+    method: put ? 'PUT' : method, signal, credentials: 'same-origin', redirect: 'error',
     headers: { 'X-CSRF-Token': csrfToken, ...(!binary && payload !== undefined && { 'Content-Type': 'application/json' }) },
     body: binary ? payload : JSON.stringify(payload),
   });
-  checkSession(response, current);
-  if (response.status === 204) return undefined as T;
-  return read<T>(response);
+  checkSession(response, current, rotation);
+  const value = response.status === 204 ? undefined as T : await read<T>(response);
+  requireCurrent(current);
+  return value;
 }
 
 async function answer<T>(work: () => Promise<T>): Promise<Answer<T>> {

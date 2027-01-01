@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from datetime import datetime, timezone
 import re
 import time
 
@@ -126,23 +127,28 @@ async def discover(body=Depends(command(catalogue.Discover)), user: Principal = 
 @router.post("/test")
 async def probe(body=Depends(command(catalogue.Probe)), user: Principal = Depends(admin)):
     config = await asyncio.to_thread(_config, user.var, body)
-    details = {"providerId": body.providerId, "modelId": body.modelId, "ok": False}
+    # _config checked this revision under the catalogue lock before resolving
+    # the credentials. Never attribute a late result to the current catalogue.
+    details = {"providerId": body.providerId, "modelId": body.modelId, "revision": body.revision, "ok": False}
+    failure = None
     try:
         from foundry.agent_server.model_probe import test_model
         result = await test_model(user.var, config)
         if result.get("ok") is not True or type(result.get("latencyMs")) is not int:
             raise ValueError
         details["ok"] = True
-        return {"ok": True, "latencyMs": result["latencyMs"]}
     except FoundryError as exc:
         # The probe supplies safe domain failures (including quota denials).
-        if providers.contains_credential(config, str(exc)):
-            raise HTTPException(422, "测试调用失败，请检查模型和认证配置") from None
-        raise HTTPException(422, str(exc)) from None
+        failure = "测试调用失败，请检查模型和认证配置" if providers.contains_credential(config, str(exc)) else str(exc)
     except Exception:
-        raise HTTPException(422, "测试调用失败，请检查模型、服务地址和认证配置") from None
+        failure = "测试调用失败，请检查模型、服务地址和认证配置"
     finally:
+        details["checkedAt"] = datetime.now(timezone.utc).isoformat()
         await asyncio.to_thread(audit.record, user, "models.test", user.workspace_id, details)
+    await asyncio.to_thread(_version, user.var, body.revision)
+    if failure is not None:
+        raise HTTPException(422, failure)
+    return {"ok": True, "latencyMs": result["latencyMs"]}
 
 
 @router.get("/usage")

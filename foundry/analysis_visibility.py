@@ -18,6 +18,16 @@ class PrivateAnalysis(FoundryError):
     pass
 
 
+def owns_private(user, row):
+    # Before role switching, a private conversation belonged to the login role.
+    return user.id == row["owner"] and user.role == row.get("ownerRole", user.roles[0])
+
+
+def _private_scope(row):
+    return {"session": row["sessionId"], "owner": row["owner"],
+            **({"ownerRole": row["ownerRole"]} if "ownerRole" in row else {})}
+
+
 def stamp_thread(task, kind, record):
     if kind not in KINDS:
         return
@@ -31,7 +41,7 @@ def stamp_thread(task, kind, record):
             root = parent or sid
             scope = db.get("", "threads", root) if db else json.loads(path.read_text()).get(root)
     if scope and scope["taskId"] == task.id and not scope["shared"]:
-        record["private_thread"] = {"session": scope["sessionId"], "owner": scope["owner"]}
+        record["private_thread"] = _private_scope(scope)
 
 
 def _publication(task, run_id):
@@ -64,7 +74,7 @@ def check_access(task, kind, record):
     scope = thread.get()
     if user is None and scope is None:
         return  # trusted offline readers
-    if (user and user.id == private["owner"] and user.var == task.store.var_root
+    if (user and owns_private(user, private) and user.var == task.store.var_root
             and (scope is None or scope["sessionId"] == private["session"])):
         return
     if private_origin(task, kind, record) is not None:
@@ -73,8 +83,8 @@ def check_access(task, kind, record):
 
 def publish(task, run, row, user):
     private = run.get("private_thread")
-    if (not private or row["shared"] or row["owner"] != user.id or run["task_id"] != task.id
-            or private != {"session": row["sessionId"], "owner": user.id}):
+    if (not private or row["shared"] or not owns_private(user, row) or run["task_id"] != task.id
+            or private != _private_scope(row)):
         raise FoundryError("只能发布本人当前私有对话的运行")
     if run["execution_status"] != "succeeded" or not run.get("output_hash"):
         raise FoundryError("只能发布成功的计算")

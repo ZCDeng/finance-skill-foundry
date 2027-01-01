@@ -18,7 +18,7 @@ from fastapi.responses import StreamingResponse
 from foundry.agent_server import model_usage, providers, server
 from foundry.agent_server.endpoint_preflight import preflight
 from foundry.analysis import AnalysisStore
-from foundry.analysis_visibility import thread, publish
+from foundry.analysis_visibility import owns_private, thread, publish
 from foundry.context import web_period, web_snapshots
 from foundry.db import repository
 from foundry.errors import FoundryError, WindowBusy
@@ -27,8 +27,8 @@ from foundry.task import TaskStore, now_iso
 from foundry.fsutil import write_json_atomic
 from foundry.locking import exclusive
 from foundry.tool_contracts import finance_shortcuts
-from foundry.web.deps import Principal, principal
-from foundry.web import turn_context
+from foundry.web.deps import Principal, principal, registered_identity
+from foundry.web import accounts, turn_context
 from . import analysis, files, tasks
 from .bridge import Call
 
@@ -51,8 +51,8 @@ def threads(user, *, internal=False):
 
 def visible(user, row):
     if user.role == "viewer" or row["preset"] == "viewer":
-        return user.role == "viewer" and row["preset"] == "viewer" and row["owner"] == user.id
-    return row["owner"] == user.id or row["shared"]
+        return user.role == "viewer" and row["preset"] == "viewer" and owns_private(user, row)
+    return user.role in {"manager", "analyst"} and (row["shared"] or owns_private(user, row))
 
 
 def _turn_allowed(user):
@@ -62,11 +62,11 @@ def _turn_allowed(user):
     try:
         overrides = json.loads(path.read_text())
         account = overrides.get(user.id)
-        return account is None or (not account.get("disabled") and account["role"] == user.role
+        return account is None or (not account.get("disabled") and user.role in accounts.roles_for(account)
                                    and not account.get("organizations"))
     except FileNotFoundError:
         return True
-    except (OSError, ValueError, AttributeError, TypeError, KeyError):
+    except (OSError, ValueError, AttributeError, TypeError, KeyError, HTTPException):
         return False
 
 
@@ -144,14 +144,14 @@ def open_thread(user, task_id, *, seat="analysis", shared=False, title="", resum
         if opening:
             request_hash = hashlib.sha256(opening.encode()).hexdigest()
             for item in records.values():
-                if (item["taskId"] == task.id and item["owner"] == user.id
+                if (item["taskId"] == task.id and owns_private(user, item) and not item["shared"]
                         and item.get("_opening") == request_hash):
                     if item.get("periodResultId") != wid or item["preset"] != server.SEATS.get(seat):
                         raise WindowBusy("请求编号已用于其他对话")
                     return _public_thread(item)
         if resume:
             for item in sorted(records.values(), key=lambda r: r.get("created_at", ""), reverse=True):
-                if (item["taskId"] == task.id and item["owner"] == user.id
+                if (item["taskId"] == task.id and owns_private(user, item)
                         and item["preset"] == ("viewer" if viewer else "analysis") and not item["shared"]
                         and item.get("periodResultId") == wid):
                     if not viewer:
@@ -172,6 +172,7 @@ def open_thread(user, task_id, *, seat="analysis", shared=False, title="", resum
             raise WindowBusy("期间版本已变化，请刷新")
         sid = result["sessionId"]
         item = {"taskId": task.id, "sessionId": sid, "owner": user.id, "preset": result["seat"],
+                **({} if shared else {"ownerRole": user.role}),
                 **({"_opening": request_hash} if opening else {}),
                 **({"periodResultId": wid} if wid else {}),
                 "shared": shared, "title": title or ("团队对话" if shared else "我的对话"), "created_at": now_iso()}
@@ -300,10 +301,15 @@ class Inbox:
             else:
                 write_json_atomic(self.path, state)
 
+    @staticmethod
+    def request_key(state, user, request_id):
+        legacy = json.dumps([user.id, request_id])
+        return legacy if legacy in state["seen"] else json.dumps([user.id, user.role, request_id])
+
     def enqueue(self, user, payload, *, binding=None):
-        key = json.dumps([user.id, payload["requestId"]])
         digest = hashlib.sha256(json.dumps(payload, sort_keys=True).encode()).hexdigest()
         with self.change() as state:
+            key = self.request_key(state, user, payload["requestId"])
             if key in state["seen"]:
                 if state["seen"][key] != digest:
                     raise HTTPException(409, "请求编号已用于另一条消息")
@@ -317,7 +323,7 @@ class Inbox:
             # Keep only selectors and the signature, never model projections or raw sources.
             queued = {**payload, "context": binding} if binding else payload
             state["queue"].append({"author": user.id, "role": user.role, "workspace": user.workspace_id,
-                                   "actor": user.actor, "data": queued, "key": uuid4().hex})
+                                   "actor": "assistant", "data": queued, "key": uuid4().hex})
             return {"submitted": True, "queued": busy, "requestId": payload["requestId"]}
 
     def claim(self):
@@ -325,7 +331,7 @@ class Inbox:
             if state["current"] or not state["queue"]:
                 return None
             item = state["queue"].pop(0)
-            state["current"] = {"author": item["author"], "key": item["key"],
+            state["current"] = {"author": item["author"], "role": item["role"], "key": item["key"],
                                 "expires": time.time() + 60, "controls": []}
             return item
 
@@ -334,7 +340,7 @@ class Inbox:
             running = state["current"]
             if not running:
                 raise HTTPException(409, "当前没有正在进行的回复")
-            if user.id != running["author"]:
+            if user.id != running["author"] or user.role != running.get("role", user.roles[0]):
                 user.require("manager")
             running["controls"].append(command)
 
@@ -423,8 +429,9 @@ def _models_for_turn(root, row, data, *, include_fallback=False):
 
 
 class Chat(server.Conversations):
-    def __init__(self, root, redis=None):
+    def __init__(self, root, redis=None, *, state=None):
         super().__init__(root)
+        self.state = state
         self.redis = redis
         self.streams = {}
         self.workers = {}
@@ -478,7 +485,7 @@ class Chat(server.Conversations):
         binding = bound = None
         async with self.opening:
             state = await asyncio.to_thread(inbox.read)
-            if json.dumps([user.id, request_id]) not in state["seen"]:
+            if inbox.request_key(state, user, request_id) not in state["seen"]:
                 pending = []
                 if row["preset"] != "viewer":
                     if params.get("refs") and not params.get("fingerprint"):
@@ -504,15 +511,24 @@ class Chat(server.Conversations):
                 ack["context"] = turn_context.receipt(bound)
             return ack
 
+    def _authorize_turn(self, row, item):
+        # Browser identity is captured when enqueuing. The worker may use only
+        # that role while it remains granted, and is never a human approver.
+        user = Principal(self.root, item["author"], item["role"], item["workspace"], "assistant")
+        if self.state is not None and self.root != self.state.root:
+            active = registered_identity(self.state, user, accounts.records(self.state), queued=True)
+            user = replace(active, actor="assistant")
+        if authorize(user, row["sessionId"]) != row:
+            raise WindowBusy("对话已变化，请重新选择")
+        return user
+
     async def _turn(self, row, item, channel, steering):
-        user = Principal(self.root, item["author"], item["role"], item["workspace"], item["actor"])
+        user = await asyncio.to_thread(self._authorize_turn, row, item)
         identity_token = current.set(user)
         scope = thread.set(row)
         data = dict(item["data"])
         sid = row["sessionId"]
         try:
-            if await asyncio.to_thread(authorize, user, sid) != row:
-                raise WindowBusy("对话已变化，请重新选择")
             if row["preset"] == "viewer":
                 task = await asyncio.to_thread(accessible_task, user, row["taskId"])
                 text = await asyncio.to_thread(viewer_text, task, data["text"])
@@ -570,8 +586,7 @@ class Chat(server.Conversations):
                         run.cancel()
                         break
                     try:
-                        await asyncio.to_thread(authorize, Principal(self.root, item["author"], item["role"],
-                                                                    item["workspace"], item["actor"]), sid)
+                        await asyncio.to_thread(self._authorize_turn, row, item)
                     except (HTTPException, FoundryError):
                         run.cancel()
                         break
@@ -607,7 +622,7 @@ class Chat(server.Conversations):
 def chat(request, user):
     chats = request.app.state.chats
     if user.var not in chats:
-        chats[user.var] = Chat(user.var, request.app.state.changes.redis)
+        chats[user.var] = Chat(user.var, request.app.state.changes.redis, state=request.app.state)
     return chats[user.var]
 
 

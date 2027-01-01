@@ -8,6 +8,7 @@ import secrets
 import threading
 import time
 import unicodedata
+from typing import Literal, get_args
 
 from fastapi import HTTPException
 
@@ -18,6 +19,26 @@ TEMP_LIFETIME = 24 * 3600
 _COST = dict(n=2**15, r=8, p=3, maxmem=64 * 1024**2)
 _slots = threading.BoundedSemaphore(2)
 _log = logging.getLogger(__name__)
+Role = Literal["admin", "manager", "analyst", "viewer"]
+
+
+def roles_for(account):
+    """The login role is always first. A legacy row grants only that role."""
+    primary = account.get("role")
+    extra = account.get("roles", ())
+    if (not isinstance(extra, (list, tuple))
+            or any(role not in get_args(Role) for role in (primary, *extra))):
+        raise HTTPException(403, "成员角色无效")
+    return tuple(dict.fromkeys((primary, *extra)))
+
+
+def membership(account, override):
+    # A legacy role override must not inherit extra grants from the login record.
+    source = override if "role" in override else account
+    roles = list(roles_for(source))
+    return {"role": roles[0], "roles": roles,
+            "organizations": override.get("organizations", account.get("organizations", [])),
+            "disabled": account.get("disabled", False) or override.get("disabled", False)}
 
 
 def _directory(state):
@@ -97,7 +118,7 @@ def changed(row, password, *, temporary=False):
 
 def temporary(account):
     password = secrets.token_urlsafe(18)
-    row = {k: account[k] for k in ("workspace", "id", "role", "organizations", "email") if k in account}
+    row = {k: account[k] for k in ("workspace", "id", "role", "roles", "organizations", "email") if k in account}
     return changed(row, password, temporary=True), password
 
 

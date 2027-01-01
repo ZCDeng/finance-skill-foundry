@@ -94,7 +94,7 @@ def test_scoped_new_account_reset_disable_and_audit(site):
     assert c.post(LOGIN, json=dict(login="lin", password=PASSWORD)).status_code == 401
     assert admin.post(USERS + "/lin/status", json={"disabled": False}).is_success
     c = signin(site, "lin", PASSWORD)
-    assert c.get("/api/session").json()["user"] == dict(id="lin", role="analyst", organizations=["上海"])
+    assert c.get("/api/session").json()["user"] == dict(id="lin", role="analyst", roles=["analyst"], organizations=["上海"])
     new = admin.post(USERS + "/lin/reset").json()["temporaryPassword"]
     assert c.get("/api/session").status_code == 401
     assert c.post(LOGIN, json=dict(login="lin", password=PASSWORD)).status_code == 401

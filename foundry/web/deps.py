@@ -1,7 +1,7 @@
 """Server-owned workspace and identity. Only loopback development may auto-sign in."""
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 import json
 import os
@@ -12,7 +12,7 @@ from urllib.parse import urlsplit
 
 from fastapi import HTTPException, Request, Response
 
-from . import accounts
+from . import accounts, audit
 
 
 @dataclass(frozen=True)
@@ -23,6 +23,11 @@ class Principal:
     workspace_id: str = "default"
     actor: str = "manager"
     organizations: tuple[str, ...] = ()
+    roles: tuple[str, ...] = ()
+
+    def __post_init__(self):
+        if not self.roles:
+            object.__setattr__(self, "roles", (self.role,))
 
     def require(self, *roles: str) -> None:
         if self.role not in roles or (roles == ("manager",) and self.actor != "manager"):
@@ -42,14 +47,21 @@ class Session:
 
 def session(request: Request) -> Session:
     sid = request.cookies.get("foundry_session")
-    item = request.app.state.sessions.get(sid)
-    if item:
+    state = request.app.state
+    item = state.sessions.get(sid)
+    if item and item.user.var != state.root:
         user = item.user
-        row = accounts.records(request.app.state).get(accounts.key(user.workspace_id, user.id), {})
-        if row.get("revision", "") != item.revision:
+        rows = accounts.records(state)
+        row = rows.get(accounts.key(user.workspace_id, user.id))
+        # Local session stores on other workers may not have seen a revocation.
+        try:
+            active = registered_identity(state, user, rows)
+        except HTTPException:
+            active = None
+        if active != user or (row or {}).get("revision", "") != item.revision:
             item = None
     if not item or item.expires <= time.time():
-        request.app.state.sessions.pop(sid, None)
+        state.sessions.pop(sid, None)
         raise HTTPException(401, "请先登录")
     return item
 
@@ -68,7 +80,7 @@ async def protect(request: Request):
     if item.temporary and action not in {("POST", "/api/account/password"), ("DELETE", "/api/session")}:
         raise HTTPException(403, "请先修改临时密码")
     if item.user.organizations and action not in {
-        ("POST", "/api/account/password"), ("GET", "/api/account/devices"),
+        ("POST", "/api/account/password"), ("POST", "/api/account/role"), ("GET", "/api/account/devices"),
         ("DELETE", "/api/account/devices"),
         ("DELETE", "/api/session"), ("GET", "/api/integrations/me"),
         ("POST", "/api/integrations/subscriptions"), ("GET", "/api/integrations/figures"),
@@ -125,44 +137,77 @@ def open_session(request: Request, response: Response):
     return issue(request, response, user)
 
 
-def identity(state, account):
+def identity(state, account, *, role=None):
     workspace = account["workspace"]
     if not all(re.fullmatch(r"[A-Za-z0-9_-]{1,80}", s) for s in (workspace, account["id"])):
         raise HTTPException(403, "无效工作空间或成员")
     root = state.root / "workspaces" / workspace / "var"
     path = root / "members.json"
-    if path.exists():
-        account = {**account, **json.loads(path.read_text()).get(account["id"], {})}
-    if account.get("disabled"):
+    override = json.loads(path.read_text()).get(account["id"], {}) if path.exists() else {}
+    member = accounts.membership(account, override)
+    if member["disabled"]:
         raise HTTPException(403, "该账号已停用")
-    role = account["role"]
-    organizations = account.get("organizations", ())
-    if (role not in {"manager", "admin", "analyst", "viewer"} or not isinstance(organizations, (tuple, list))
+    role = member["role"] if role is None else role
+    organizations = member["organizations"]
+    if (role not in member["roles"] or not isinstance(organizations, (tuple, list))
             or any(not isinstance(name, str) or not name.strip() for name in organizations)):
         raise HTTPException(403, "成员角色或组织范围无效")
-    return Principal(root, account["id"], role, workspace, "manager" if role == "manager" else "assistant",
-                     tuple(dict.fromkeys(name.strip() for name in organizations)))
+    return Principal(root, account["id"], role, workspace, human_actor(role),
+                     tuple(dict.fromkeys(name.strip() for name in organizations)), tuple(member["roles"]))
+
+
+def human_actor(role):
+    return "manager" if role == "manager" else "assistant"
+
+
+def registered_identity(state, user, rows, *, queued=False):
+    # Distinct tokens for the same member may carry different organization
+    # scopes. Never collapse them into one grant by taking the last token.
+    row = rows.get(accounts.key(user.workspace_id, user.id))
+    for account in (row,) if row else state.accounts.values():
+        if account["workspace"] != user.workspace_id or account["id"] != user.id:
+            continue
+        try:
+            active = identity(state, account, role=user.role)
+        except HTTPException:
+            continue
+        if active == user or (queued and active.var == user.var and not active.organizations):
+            return active
+    raise HTTPException(403, "成员权限已改变，请重新登录")
 
 
 def issue(request, response, user, *, password=None):
-    state = request.app.state
     user.var.mkdir(mode=0o700, parents=True, exist_ok=True)
     (user.var / "period_results").mkdir(exist_ok=True)
-    sid = secrets.token_urlsafe(32)
     now = int(time.time())
     until = (password or {}).get("until")
     expires = min(now + 900, until) if until else now + 28800
     item = Session(user, secrets.token_urlsafe(32), expires, now, request.headers.get("user-agent", "")[:256],
                    (password or {}).get("revision", ""), bool(until))
+    return _install(request, response, item)
+
+
+def switch_role(request, response, item, role):
+    if role not in item.user.roles:
+        raise HTTPException(403, "未获授该身份")
+    user = replace(item.user, role=role, actor=human_actor(role))
+    audit.record(item.user, "account.role.switched", user.id, {"from": item.user.role, "to": role})
+    return _install(request, response, replace(item, user=user, csrf=secrets.token_urlsafe(32)))
+
+
+def _install(request, response, item):
+    state = request.app.state
+    sid = secrets.token_urlsafe(32)
     state.sessions.pop(request.cookies.get("foundry_session"), None)
     state.sessions[sid] = item
     response.set_cookie("foundry_session", sid, httponly=True, secure=request.url.scheme == "https" or os.getenv("FOUNDRY_PUBLIC_ORIGIN", "").startswith("https:"),
-                        samesite="strict", max_age=expires - now, path="/api")
+                        samesite="strict", max_age=max(0, int(item.expires) - int(time.time())), path="/api")
     return describe(item)
 
 
 def describe(item: Session):
     user = item.user
-    return {"csrfToken": item.csrf, "user": {"id": user.id, "role": user.role, "organizations": user.organizations},
+    return {"csrfToken": item.csrf, "user": {"id": user.id, "role": user.role, "roles": user.roles,
+                                            "organizations": user.organizations},
             "workspaceId": user.workspace_id, "mustChangePassword": item.temporary,
             "passwordEnabled": bool(item.revision)}

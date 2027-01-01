@@ -141,9 +141,24 @@ def test_oidc_authorization_code_and_logout(provider):
     response = authenticate(provider)
     assert response.status_code == 303 and response.headers["location"] == "/"
     receipt = client.get("/api/session").json()
-    assert receipt["workspaceId"] == "east" and receipt["user"] == {"id": "mei", "role": "analyst", "organizations": []}
+    assert receipt["workspaceId"] == "east"
+    assert receipt["user"] == {"id": "mei", "role": "analyst", "roles": ["analyst"], "organizations": []}
     assert client.delete("/api/session", headers={"X-CSRF-Token": receipt["csrfToken"]}).is_success
     assert client.get("/api/session").status_code == 401
+
+
+def test_oidc_member_switches_only_configured_roles(provider):
+    client, _, _ = provider
+    client.app.state.accounts["staff"]["roles"] = ["manager", "analyst"]
+    assert authenticate(provider).status_code == 303
+    session = client.get("/api/session").json()
+    assert session["user"]["roles"] == ["analyst", "manager"]
+    response = client.post("/api/account/role", json={"role": "manager"},
+                           headers={"X-CSRF-Token": session["csrfToken"]})
+    assert response.is_success and response.json()["user"]["role"] == "manager"
+    assert response.json()["user"]["id"] == "mei" and not response.json()["passwordEnabled"]
+    assert client.post("/api/account/role", json={"role": "admin"},
+                       headers={"X-CSRF-Token": response.json()["csrfToken"]}).status_code == 403
 
 
 def test_oidc_unregistered_subject(provider):

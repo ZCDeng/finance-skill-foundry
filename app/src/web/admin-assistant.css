@@ -1,0 +1,45 @@
+@layer layout {
+  .wa-admin-chat {
+    display: flex; flex: 1; flex-direction: column; min-height: 0;
+    font: var(--fnd-size-body)/1.6 var(--fnd-font-prose);
+    color: var(--fnd-ink); overflow-wrap: anywhere; align-items: center;
+  }
+  .wa-admin-chat > * { width: min(100%, 720px); min-width: 0; }
+  .wa-admin-chat small { color:var(--fnd-muted); font-size:var(--fnd-size-small); }
+  .wa-admin-health { display: grid; gap: 4px; padding: 8px 16px 12px; border-bottom: 1px solid var(--fnd-line); }
+  .wa-admin-row,.wa-admin-model { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+  .wa-admin-health > .wa-admin-row:first-child { flex-wrap:nowrap; }
+  .wa-admin-model { flex:1; min-width:0; }
+  .wa-admin-model strong { font-weight:600; }
+  .wa-admin-model span { font-size:var(--fnd-size-small); color:var(--fnd-muted); }
+  .wa-admin-model span::before {
+    content:""; display:inline-block; width:6px; height:6px; border-radius:50%;
+    background:currentColor; vertical-align:middle; margin-right:4px;
+  }
+  .wa-admin-model[data-state=connected] span { color:var(--fnd-level-ok); }
+  .wa-admin-model[data-state=error] span,.wa-admin-chat [role=alert] { color:var(--fnd-negative); }
+  .wa-admin-log { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; padding:16px; }
+  .wa-admin-log article { display:grid; gap:8px; margin-bottom:24px; }
+  .wa-admin-log p,.wa-admin-prompt { white-space:pre-wrap; overflow-wrap:anywhere; }
+  .wa-admin-prompt { max-height:25vh; overflow:auto; }
+  .wa-admin-question {
+    max-width:90%; justify-self:end; padding:8px 12px; margin-bottom:4px;
+    background:var(--fnd-surface-strong); border-radius:var(--fnd-radius-container);
+  }
+  .wa-admin-extra { padding-left:12px; border-left:2px solid var(--fnd-accent); }
+  .wa-admin-extra strong { color:var(--fnd-accent-text); font-size:var(--fnd-size-small); }
+  .wa-admin-foot {
+    margin: 0 12px 12px; width:min(calc(100% - 24px),696px); padding:8px 12px;
+    border:1px solid var(--fnd-line); border-radius:var(--fnd-radius-container); box-shadow:var(--shadow-xs);
+  }
+  .wa-admin-foot:focus-within { border-color:var(--fnd-accent); }
+  .wa-admin-foot small { flex:1; }
+  .wa-admin-foot textarea[data-slot=textarea] {
+    width:100%; min-height:52px; max-height:22vh; resize:vertical;
+    background:transparent; border:0; outline:none; box-shadow:none; padding:4px 0;
+  }
+  @media (max-height: 540px) {
+    .wa-admin-chat { overflow:auto; }
+    .wa-admin-chat .fa-chat-empty,.wa-admin-chat .wa-admin-log { min-height:180px; }
+  }
+}

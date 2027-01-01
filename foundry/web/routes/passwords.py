@@ -8,9 +8,10 @@ import time
 import unicodedata
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from pydantic import BaseModel, ConfigDict
 
 from foundry.web import accounts, audit
-from foundry.web.deps import identity, issue, session
+from foundry.web.deps import identity, issue, session, switch_role
 
 public = APIRouter(prefix="/api/auth")
 router = APIRouter(prefix="/account")
@@ -109,12 +110,23 @@ def change(request: Request, response: Response, body: dict = Depends(fields)):
         rows = accounts.records(state)
         if rows.get(member) != row or row["revision"] != item.revision:
             raise HTTPException(409, "账号已更新，请重新登录")
-        user = identity(state, row)
+        user = identity(state, row, role=user.role)
         rows[member] = updated
         accounts.store(state, rows)
         state.sessions.revoke(user.var, user.id)
         audit.record(user, "password.changed", user.id)
         return issue(request, response, user, password=updated)
+
+
+class RoleSwitch(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+    role: accounts.Role
+
+
+@router.post("/role")
+def switch(body: RoleSwitch, request: Request, response: Response):
+    with accounts.lock(request.app.state):
+        return switch_role(request, response, session(request), body.role)
 
 
 @router.get("/devices")

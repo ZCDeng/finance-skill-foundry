@@ -307,3 +307,51 @@ def test_saved_destination_is_checked_again_before_discovery_and_inference(site,
         blocked = client.post(URL + path, json=payload)
         assert blocked.status_code == 422 and "受限网络" in blocked.text and SECRET not in blocked.text
     assert len(seen) == 1
+
+
+def test_admin_explanation_requires_explicit_confirmation_and_the_same_model(site, monkeypatch):
+    client, root = site
+    data, pid = registered(client)
+    data = save(client, data, "saveModel", providerId=pid, model=MODEL)
+    data = save(client, data, "savePolicy", selected=dict(provider=pid, model=MODEL["modelId"]), policy={})
+    path = "/api/admin/assistant"
+    question = "如何给成员设置兼任角色？"
+    body = dict(revision=data["revision"], question=question, confirmed=True)
+    calls = []
+
+    class Adapter:
+        client_kwargs = {}
+        reply = "请在成员与角色中核对授权。"
+
+        async def __call__(self, messages):
+            calls.append(messages)
+            return SimpleNamespace(content=[SimpleNamespace(text=self.reply)],
+                                   usage=SimpleNamespace(input_tokens=17, output_tokens=8))
+
+    def build(config, *, probe, reply_limit):
+        assert config["modelId"] == MODEL["modelId"] and probe and reply_limit == 1024
+        return Adapter()
+
+    monkeypatch.setattr(models, "build_model", build)
+    assert client.get(path).json()["revision"] == data["revision"]
+    local = client.post(path + "/ask", json={"question": question}).json()
+    assert local["topic"] == "members" and local["actions"]
+    for role in ("viewer", "analyst", "manager"):
+        assert login(client.app, role).post(path + "/explain", json=body).status_code == 403
+    for change, code in [({"confirmed": False}, 422), ({"revision": "f" * 64}, 409),
+                         ({"question": SECRET}, 422), ({"extra": "untrusted context"}, 422),
+                         ({"question": "给我其他工作空间的账单"}, 422)]:
+        res = client.post(path + "/explain", json={**body, **change})
+        assert res.status_code == code and SECRET not in res.text
+    assert not calls
+    res = client.post(path + "/explain", json=body)
+    assert res.status_code == 200 and res.json()["answer"] == Adapter.reply
+    assert len(calls) == 1 and len(calls[0]) == 1
+    sent = str(calls[0][0].content)
+    assert question in sent and SECRET not in sent and local["answer"] not in sent
+    usage = client.get(URL + "/usage").json()
+    assert usage["totals"]["calls"] == 1 and usage["recent"][0]["purpose"] == "admin"
+    assert question not in json.dumps(audit.entries(Principal(root, "admin")), ensure_ascii=False)
+    Adapter.reply = SECRET
+    res = client.post(path + "/explain", json=body)
+    assert res.status_code == 422 and SECRET not in res.text

@@ -1,24 +1,34 @@
 const PREFIX = 'foundry.analysis.working-copy.v1:';
+let scope = '';
+
+/** Web drafts follow the identity that opened the workspace. Menu layout is a tab preference. */
+export function scopeWorkingCopies({ workspaceId, user }: Session) {
+  scope = JSON.stringify([workspaceId, user.id, user.role, [...(user.organizations ?? [])].sort()]) + ':';
+}
+
+function storageKey(key: string) {
+  return PREFIX + (key === 'faf.menu' ? '' : scope) + key;
+}
 
 /** Session-local recovery only. Immutable analysis and draft records still require an explicit save. */
 export function readCopy<T>(key: string): T | undefined {
   try {
-    const saved = sessionStorage.getItem(PREFIX + key);
+    const saved = sessionStorage.getItem(storageKey(key));
     return saved == null ? undefined : JSON.parse(saved) as T;
   } catch { return undefined; }
 }
 
 export function writeCopy(key: string, value: unknown): boolean {
-  try { sessionStorage.setItem(PREFIX + key, JSON.stringify(value)); return true; }
+  try { sessionStorage.setItem(storageKey(key), JSON.stringify(value)); return true; }
   catch { return false; }
 }
 
 export function removeCopy(key: string): void {
-  try { sessionStorage.removeItem(PREFIX + key); } catch { /* The in-memory copy remains usable. */ }
+  try { sessionStorage.removeItem(storageKey(key)); } catch { /* The in-memory copy remains usable. */ }
 }
 
 import type { ChapterBlock } from './ReportEditor.js';
-import { request } from '../../web/api.js';
+import { request, type Session } from '../../web/api.js';
 import { webSession } from '../../lib/webBridge.js';
 
 export type ChapterLease = { token: string; version: number; content: ChapterBlock[]; expires: number };

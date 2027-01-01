@@ -23,7 +23,7 @@ const dateTime = new Intl.DateTimeFormat('zh-CN', {
   timeZone, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
 });
 const purposes: Record<string, string> = {
-  default: '默认', analysis: '财务分析', draft: '文稿生成', test: '调用测试', child: '子任务',
+  default: '默认', analysis: '财务分析', draft: '文稿生成', test: '调用测试', child: '子任务', admin: '管理助手',
 };
 const failures: Record<string, string> = {
   auth: '认证失败', network: '网络异常', timeout: '请求超时', rate_limit: '请求限流', request: '请求错误',

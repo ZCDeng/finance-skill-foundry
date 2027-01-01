@@ -14,7 +14,7 @@ type Draft = {
 };
 
 function selectionKey(w:Workspace) {
-  return ['provision-journal',w.session.workspaceId,w.session.user.id,w.period!.id].join('/');
+  return ['provision-journal',w.session.workspaceId,w.session.user.id,w.session.user.role,w.period!.id].join('/');
 }
 
 export function openJournal(w:Workspace, id:string) {

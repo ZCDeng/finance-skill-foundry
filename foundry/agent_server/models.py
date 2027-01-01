@@ -39,7 +39,7 @@ class _OllamaChatModel(model.OllamaChatModel):
         return await super()._call_api(model_name, messages, tools, tool_choice, options=options, **kwargs)
 
 
-def build_model(config: dict, *, probe: bool = False) -> model.ChatModelBase:
+def build_model(config: dict, *, probe: bool = False, reply_limit: int = 128) -> model.ChatModelBase:
     """Use the selected model's explicit budget and the provider's native formatter."""
     endpoint = Endpoint.from_config(config)
     name = (config.get("modelId") or "").strip()
@@ -56,7 +56,7 @@ def build_model(config: dict, *, probe: bool = False) -> model.ChatModelBase:
 
     if kind == "ollama":
         if probe:
-            common["parameters"] = _OllamaChatModel.Parameters(max_tokens=128)
+            common["parameters"] = _OllamaChatModel.Parameters(max_tokens=reply_limit)
         return _OllamaChatModel(
             credential=credential.OllamaCredential(host=url),
             client_kwargs={
@@ -69,7 +69,7 @@ def build_model(config: dict, *, probe: bool = False) -> model.ChatModelBase:
         )
     if kind == "gemini":
         if probe:
-            common["parameters"] = model.GeminiChatModel.Parameters(max_tokens=128)
+            common["parameters"] = model.GeminiChatModel.Parameters(max_tokens=reply_limit)
         options = {"headers": endpoint.headers, "base_url": url}
         if not endpoint.api_key or endpoint.local:
             # Otherwise genai can prefer aiohttp and bypass HTTPX hooks.
@@ -110,7 +110,7 @@ def build_model(config: dict, *, probe: bool = False) -> model.ChatModelBase:
     if kind in COMPATIBLE and compat.get("maxTokens"):
         params["max_tokens"] = compat["maxTokens"]
     if probe:
-        params["max_tokens"] = min(128, params.get("max_tokens", 128))
+        params["max_tokens"] = min(reply_limit, params.get("max_tokens", reply_limit))
     if config.get("reasoningEffort") and "reasoning_effort" in cls.Parameters.model_fields:
         params["reasoning_effort"] = config["reasoningEffort"]
     if params:
