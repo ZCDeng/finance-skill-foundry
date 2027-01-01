@@ -38,6 +38,8 @@
     "vitest": "4.1.10"
   },
   "dependencies": {
+    "@fontsource-variable/geist": "^6.0.2",
+    "@fontsource-variable/geist-mono": "^6.0.2",
     "@tiptap/extension-image": "3.31.3",
     "@tiptap/extension-table": "3.31.3",
     "@tiptap/extension-text-align": "3.31.3",

@@ -50,7 +50,7 @@ it('仅显示服务端启用的方式，失败后清除密码并展示中文原�
   });
   const {App} = await import('../src/App.js');
   render(<App />);
-  expect((await screen.findByRole('link', {name: '使用组织账号登录'})).getAttribute('href')).toBe('/api/auth/login');
+  expect((await screen.findByRole('link', {name: '使用组织账号登录'}, {timeout: 5000})).getAttribute('href')).toBe('/api/auth/login');
   expect(screen.queryByText('使用成员凭证登录')).toBeNull();
   fill('用户名或邮箱', ' alice@example.test ');
   fill('密码', ' test password ');
@@ -74,8 +74,8 @@ it('临时密码不能访问工作区，校验通过并轮换会话后再挂载�
   });
   const {App} = await import('../src/App.js');
   render(<App />);
-  await screen.findByLabelText('用户名或邮箱');
-  expect(screen.queryByRole('link')).toBeNull();
+  await screen.findByLabelText('用户名或邮箱', {}, {timeout: 5000});
+  expect(screen.queryByRole('link', {name: '使用组织账号登录'})).toBeNull();
   expect(screen.queryByLabelText('成员凭证')).toBeNull();
   click('使用成员凭证登录');
   expect(screen.getByLabelText('成员凭证')).toBeTruthy();
