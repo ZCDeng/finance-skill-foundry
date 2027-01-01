@@ -9,8 +9,8 @@ export const SITE = {
   brand: 'FA Foundry',
   homeTitle: 'FA Foundry | 可追溯的 AI 财务分析工作台',
   storySlug: 'customers/huachen-property',
-  newsToast: '已登记订阅，下一期版本动态将发送至您的工作邮箱。',
-  changelogToast: '已订阅版本说明，每次重要更新后发出通知。',
+  newsToast: '当前自托管实例未开启外部邮件推送，邮箱未外发；请登录后在「个人设置 → 个人订阅」接收站内更新。',
+  changelogToast: '当前自托管实例未开启外部邮件推送，邮箱未外发；版本记录可直接在本页查阅。',
 } as const;
 
 export type FeedItem = {

@@ -88,7 +88,7 @@ export function ChangelogRoute({
             noValidate
           >
             <label className="cd-field-label" htmlFor="cd-cl-sub-email">
-              邮件接收版本更新说明
+              版本通知说明（自托管实例默认不外发邮件）
             </label>
             <div className="cd-field-row" style={{ marginTop: 8 }}>
               <input
@@ -111,7 +111,7 @@ export function ChangelogRoute({
                 type="submit"
                 disabled={submitting}
               >
-                订阅
+                查看说明
               </button>
             </div>
             {emailErr && (

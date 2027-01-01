@@ -102,7 +102,12 @@ export function CadenceLanding({
   /* Contact sales native <dialog> */
   const dialogRef = useRef<HTMLDialogElement | null>(null);
   const [contactOpen, setContactOpen] = useState(false);
-  const [contactSubmitted, setContactSubmitted] = useState<{ name: string; email: string } | null>(null);
+  const [contactSubmitted, setContactSubmitted] = useState<{
+    name: string;
+    email: string;
+    summary: string;
+  } | null>(null);
+  const [contactCopied, setContactCopied] = useState(false);
   const [contactBusy, setContactBusy] = useState(false);
   const [contactErrors, setContactErrors] = useState<Record<string, string>>({});
   const [contactValues, setContactValues] = useState({
@@ -410,6 +415,7 @@ export function CadenceLanding({
 
   const openContact = useCallback(() => {
     setContactSubmitted(null);
+    setContactCopied(false);
     setContactErrors({});
     setContactOpen(true);
   }, []);
@@ -437,11 +443,19 @@ export function CadenceLanding({
     if (Object.keys(errs).length > 0) return;
 
     setContactBusy(true);
+    const summaryLines = [
+      `联系人：${contactValues.name.trim()}`,
+      `工作邮箱：${mail}`,
+      `公司或组织：${contactValues.company.trim()}`,
+      `财务团队规模：${contactValues.size}`,
+      ...(contactValues.message.trim() ? [`分析场景：${contactValues.message.trim()}`] : []),
+    ].join('\n');
     window.setTimeout(() => {
       setContactBusy(false);
-      setContactSubmitted({ name: contactValues.name.trim(), email: mail });
+      setContactSubmitted({ name: contactValues.name.trim(), email: mail, summary: summaryLines });
+      setContactCopied(false);
       setContactValues({ name: '', email: '', company: '', size: '', message: '' });
-    }, 650);
+    }, 350);
   }
 
   function submitNewsletter(e: FormEvent) {
@@ -691,7 +705,7 @@ export function CadenceLanding({
               <p>可追溯的 AI 财务分析工作台。面向财务经理与分析团队，让每一条结论都绑定原始快照与复核留痕。</p>
               <form className="cd-f-news" onSubmit={submitNewsletter} onKeyDown={guardImeEnter} noValidate>
                 <label className="cd-field-label" htmlFor="cd-news-email">
-                  订阅产品与版本动态
+                  版本动态通知说明（自托管实例默认关闭外部邮件）
                 </label>
                 <div className="cd-field-row" style={{ marginTop: 8 }}>
                   <input
@@ -714,7 +728,7 @@ export function CadenceLanding({
                     type="submit"
                     disabled={newsBusy}
                   >
-                    订阅
+                    查看订阅方式
                   </button>
                 </div>
                 {newsErr && (
@@ -963,14 +977,44 @@ export function CadenceLanding({
               <span className="ic">
                 <CdIcon name="check" />
               </span>
-              <div>
-                <b>已收到预约，{contactSubmitted.name}</b>
+              <div style={{ minWidth: 0, flex: 1 }}>
+                <b>已生成部署沟通摘要（本机未外发）</b>
                 <p>
-                  产品与实施顾问将在一个工作日内联系 <b>{contactSubmitted.email}</b>，为您安排演示与部署方案评估。
+                  当前自托管实例不会向外部服务器发送表单数据。请复制下方摘要发送给您的实施联系人或系统管理员。
                 </p>
-                <button type="button" onClick={closeContact}>
-                  关闭
-                </button>
+                <pre
+                  style={{
+                    marginTop: 10,
+                    padding: '10px 12px',
+                    borderRadius: 8,
+                    background: '#07080a',
+                    border: '1px solid var(--cd-line)',
+                    fontSize: '0.82rem',
+                    lineHeight: 1.6,
+                    color: 'var(--cd-text)',
+                    whiteSpace: 'pre-wrap',
+                  }}
+                >
+                  {contactSubmitted.summary}
+                </pre>
+                <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginTop: 10 }}>
+                  <button
+                    type="button"
+                    className="cd-btn cd-btn-primary cd-btn-sm"
+                    style={{ marginTop: 0 }}
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(contactSubmitted.summary).then(() => {
+                        setContactCopied(true);
+                        pushToast('已复制部署沟通摘要。');
+                      }).catch(() => {});
+                    }}
+                  >
+                    {contactCopied ? '已复制摘要' : '复制评估摘要'}
+                  </button>
+                  <button type="button" onClick={closeContact}>
+                    关闭
+                  </button>
+                </div>
               </div>
             </div>
           ) : (
@@ -979,7 +1023,7 @@ export function CadenceLanding({
                 预约方案沟通
               </h2>
               <p className="cd-small" style={{ marginTop: 6 }}>
-                留下团队规模与部署需求，产品工程师将在一个工作日内回复私有化方案与账套演示安排。
+                填写团队规模与部署需求，本地生成结构化沟通摘要以便发送给实施联系人（本实例不会向外部发送数据）。
               </p>
               <form onSubmit={submitContact} onKeyDown={guardImeEnter} noValidate>
                 <div className="cd-form-grid">
@@ -1101,7 +1145,7 @@ export function CadenceLanding({
                   disabled={contactBusy}
                   style={{ marginTop: 22, width: '100%' }}
                 >
-                  提交预约
+                  生成沟通摘要
                 </button>
               </form>
             </>

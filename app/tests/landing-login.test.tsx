@@ -142,3 +142,50 @@ it('已登录用户访问 /landing 可预览落地页并一键进入工作空间
   await waitFor(() => expect(screen.getByText('已进入工作空间')).toBeTruthy());
   expect(window.location.pathname).toBe('/');
 });
+
+it('从 /landing 使用临时密码登录时立即规范化路径为 /，避免改密后停留在预览路径', async () => {
+  window.history.replaceState(null, '', '/landing');
+  stub({
+    '/api/session': unauthorized,
+    '/api/auth/options': () => Response.json({ password: true, oidc: false, credential: false }),
+    '/api/auth/password': () => Response.json({ ...user, mustChangePassword: true }),
+    '/api/account/password': () => Response.json({ ...user, csrfToken: 'rotated-csrf' }),
+  });
+  const { App } = await import('../src/App.js');
+  render(<App />);
+
+  fireEvent.change(await screen.findByLabelText('用户名或邮箱'), { target: { value: 'lin' } });
+  fireEvent.change(screen.getByLabelText('密码'), { target: { value: 'temporary-test-password' } });
+  fireEvent.click(screen.getByRole('button', { name: '登录' }));
+
+  await screen.findByLabelText('临时密码');
+  expect(window.location.pathname).toBe('/');
+  fireEvent.change(screen.getByLabelText('临时密码'), { target: { value: 'temporary-test-password' } });
+  fireEvent.change(screen.getByLabelText('新密码'), { target: { value: 'new-valid-long-password' } });
+  fireEvent.change(screen.getByLabelText('确认新密码'), { target: { value: 'new-valid-long-password' } });
+  fireEvent.click(screen.getByRole('button', { name: '保存并登录' }));
+
+  await screen.findByText('已进入工作空间');
+  expect(window.location.pathname).toBe('/');
+});
+
+it('方案沟通弹窗本地生成可复制摘要并明确提示未外发', async () => {
+  stub({
+    '/api/session': unauthorized,
+    '/api/auth/options': () => Response.json({ password: true, oidc: false, credential: false }),
+  });
+  const { App } = await import('../src/App.js');
+  render(<App />);
+  await screen.findByLabelText('用户名或邮箱');
+
+  fireEvent.click(screen.getAllByRole('button', { name: '预约方案沟通' })[0]);
+  fireEvent.change(screen.getByLabelText('姓名'), { target: { value: '林知微' } });
+  fireEvent.change(screen.getByLabelText('工作邮箱'), { target: { value: 'lin@huachen.example' } });
+  fireEvent.change(screen.getByLabelText('公司或组织'), { target: { value: '华宸物业' } });
+  fireEvent.change(screen.getByLabelText('财务团队规模'), { target: { value: '11-50' } });
+  fireEvent.click(screen.getByRole('button', { name: '生成沟通摘要' }));
+
+  await screen.findByText('已生成部署沟通摘要（本机未外发）');
+  expect(screen.getByText(/联系人：林知微/)).toBeTruthy();
+  expect(screen.getByRole('button', { name: '复制评估摘要' })).toBeTruthy();
+});

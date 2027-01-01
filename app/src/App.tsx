@@ -37,10 +37,19 @@ function isLandingPreviewPath() {
 export function App() {
   const [session, setSession] = useState<WebSession>();
   const [landingPreview, setLandingPreview] = useState(isLandingPreviewPath);
-  function activate(value: WebSession) {
+  function exitLandingPreview(replace = true) {
+    if (isLandingPreviewPath()) {
+      try {
+        if (replace) history.replaceState(null, '', '/');
+        else history.pushState(null, '', '/');
+      } catch {}
+    }
+    setLandingPreview(false);
+  }
+  function activate(value: WebSession, options?: { fromLogin?: boolean }) {
     scopeWorkingCopies(value);
     setSession(value);
-    if (landingPreview && value.mustChangePassword) setLandingPreview(false);
+    if (value.mustChangePassword || options?.fromLogin) exitLandingPreview(true);
   }
   const [status, setStatus] = useState<'loading' | 'login' | 'expired' | 'error'>('loading');
   const [attempt, retry] = useState(0);
@@ -99,11 +108,8 @@ export function App() {
       return <CadenceLanding
         expired={false}
         session={session}
-        onSession={activate}
-        onEnterWorkspace={() => {
-          try { history.pushState(null, '', '/'); } catch {}
-          setLandingPreview(false);
-        }}
+        onSession={(next) => activate(next, { fromLogin: true })}
+        onEnterWorkspace={() => exitLandingPreview(false)}
       />;
     }
     // Never start preferences or workspace effects until the account is cleared for access.
@@ -121,5 +127,5 @@ export function App() {
     无法连接服务。
     <Button onClick={() => { setStatus('loading'); retry(attempt + 1); }}>重新连接</Button>
   </main>;
-  return <CadenceLanding expired={status === 'expired'} onSession={activate} />;
+  return <CadenceLanding expired={status === 'expired'} onSession={(next) => activate(next, { fromLogin: true })} />;
 }
