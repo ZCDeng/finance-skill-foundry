@@ -23,14 +23,15 @@ function workspace() {
     {week_start:'2026-08-03',week_end:'2026-08-09',opening_cash:'20',receipts:'5',payments:'34',closing_cash:'-9'},
     {week_start:'2026-08-31',week_end:'2026-09-06',opening_cash:'20',receipts:'5',payments:'123',closing_cash:'-98'},
   ]}};
-  const variance={...base,finance_basis_id:undefined,id:'variance',result:{method:'revenue_minus_cost_minus_expense',rows:[
+  const variance={...base,finance_basis_id:undefined,id:'variance',analysis_id:'budget',result:{method:'revenue_minus_cost_minus_expense',rows:[
     {...scope,metric:'profit',actual_scope:scope,baseline_scope:scope,comparison_status:'complete',
       actual_scenario:'actual',baseline_scenario:'budget',actual:'937.01',baseline:'1000.20',amount_change:'-63.19',source_rows},
   ]}};
   return {
     task:{id:'month',period:scope.period},page:{section:'reports',id:'reports'},
     session:{workspaceId:'east',user:{id:'staff',role:'analyst'}},readOnly:false,mobile:false,period,periods:{windows:[period]},
-    state:{task_id:'month',analyses:[],runs:[health,cash,variance],datasets:[{id:'book',task_id:'month',data_hash:'hash'}]},
+    state:{task_id:'month',analyses:[{id:'budget',operation:'variance'}],runs:[health,cash,variance],
+      datasets:[{id:'book',task_id:'month',data_hash:'hash'}]},
     board:{cards:[{kind:'figure',state:'accepted',run_id:'health',accepted:{run_id:'health'},
       select:{column:'value',match:{entity:'华宸物业',metric_key:'collection_rate_current',scenario:'本期'}}}]},
     progress:{task:{id:'month',period:scope.period},todo:[{kind:'exceptions',text:'应收滚动：待外部确认，差额 1200'}]},
@@ -59,6 +60,29 @@ it('仅摘录本版结果，保留认可、预测和外部待核状态，并可�
   click('查看收缴原始来源');
   expect(w.openSource).toHaveBeenCalledWith({run_id:'health',row:1,column:'value'});
   expect(w.ask).not.toHaveBeenCalled();
+});
+
+it('预实重跑失败仍保留最近成功的差额、来源和未发送编辑',async()=>{
+  const w=workspace();
+  const {rerender}=render(show(w));
+  const run=w.state!.runs[2];
+  const failed={...run,id:'failed',execution_status:'failed',result:undefined,output_hash:undefined};
+  const text=editor().value;
+  expect(text).toContain('-63.19 万元');
+  fireEvent.change(editor(),{target:{value:text+'\n待补充说明'}});
+  w.state!.runs.push(failed);
+  rerender(show(w));
+  expect(editor().value).toBe(text+'\n待补充说明');
+  click('预填到文稿助手');
+  await screen.findByText('已预填到文稿助手，尚未发送。');
+  expect(vi.mocked(w.ask).mock.calls[0][2]?.context?.refs).toContainEqual(
+    {kind:'run',runId:'variance',row:0,column:'amount_change'});
+
+  // A newer *successful* result with invalid sources still blocks the older figures.
+  w.state!.runs.push({...run,id:'replaced',execution_status:'success',input_hashes:{kpi:'old'}});
+  rerender(show(w));
+  expect(editor().value).not.toContain('-63.19');
+  expect(editor().value).toContain('运行或来源与本版不符');
 });
 
 it('只在点击时复制或预填，带当前任务和可复核引用，失败保留编辑',async()=>{

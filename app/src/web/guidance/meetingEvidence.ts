@@ -1,7 +1,7 @@
 import type { AnalysisRun } from '../../bridge.js';
 import { decimalToFixed, groupDigits } from '../../lib/figures.js';
 import { matchingRows } from '../../views/analysis/dashboardModel.js';
-import { kindOf } from '../analysis.js';
+import { kindOf, succeeded } from '../analysis.js';
 import { currentBusinessRun } from '../BusinessAsk.js';
 import type { SignedReport, WindowResult, Workspace } from '../api.js';
 import { difference } from '../Finance.js';
@@ -108,7 +108,9 @@ export function meetingEvidence(w:Workspace) {
   const confirmed=w.basis?.status==='confirmed' && !!w.basis.id;
   const analyses=new Map(state.analyses.map(a=>[a.id,a]));
   const latest=new Map<string,Run>();
-  for (const run of state.runs) latest.set(kindOf(analyses.get(run.analysis_id),run),run);
+  for (const run of state.runs) {
+    if (succeeded(run)) latest.set(kindOf(analyses.get(run.analysis_id),run),run);
+  }
 
   function topic(title:string,page:PageId,kind:string,read:(run:Run,p:WindowResult)=>Cell[],missing:string):Topic {
     const run=latest.get(kind);
