@@ -4,7 +4,7 @@ import os
 import shutil
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 
 from cryptography.fernet import Fernet
 from check_finance_navigation import built_asset, create_reference_task
@@ -71,6 +71,19 @@ def check(origin, browser, role):
             expect(page.get_by_role("button", name="带我核对")).to_have_count(0)
             assert not events
         else:
+            page.get_by_text("关键数字", exact=True).first.wait_for(timeout=60000)
+            click("指南")
+            page.get_by_label("搜索指南", exact=True).fill("下月 副本")
+            click("月结工具箱 › 滚动到下月")
+            click("使用指南：滚动到下月")
+            expect(page.locator(".wa-guide-topics > details[open]")).to_contain_text("I7")
+            assert parse_qs(urlsplit(page.url).query) == {
+                "period": ["2026-08"], "version": ["0"], "article": ["rollforward"],
+            }
+            shot("article")
+            page.go_back()
+            expect(page.get_by_role("button", name="使用指南：滚动到下月")).to_be_visible()
+            page.goto(origin + "/w/example/home?period=2026-08&version=0")
             page.get_by_text("关键数字", exact=True).first.wait_for(timeout=60000)
             search("查看账单无对应房产")
             page.get_by_role("button", name="定位到这里").wait_for()

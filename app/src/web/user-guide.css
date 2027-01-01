@@ -1,0 +1,46 @@
+@layer layout {
+.wa-user-guide {
+  display:grid;
+  grid-template-columns: minmax(160px, 18%) minmax(0, 1fr);
+  align-items:start;
+  gap:16px 24px;
+  max-width:1200px;
+}
+.wa-guide-search {grid-column:1 / -1; position:relative}
+.wa-guide-search>svg {position:absolute; left:12px; color:var(--fnd-muted); pointer-events:none}
+.wa-guide-search input {flex:1; min-width:0; padding-left:40px}
+.wa-guide-chapters {display:flex; flex-direction:column; gap:4px; position:sticky; top:0}
+.wa-guide-chapters button {
+  display:flex; align-items:center; justify-content:space-between;
+  padding:8px 12px; gap:8px; border-radius:var(--fnd-radius-mark);
+}
+.wa-guide-chapters button:hover {background:var(--fnd-surface-strong)}
+.wa-guide-chapters button[aria-pressed=true] {
+  font-weight:600; color:var(--fnd-accent-text);
+  background:color-mix(in srgb, var(--fnd-accent) 9%, var(--fnd-surface));
+}
+.wa-guide-chapters span,.wa-guide-topics>.wa-split>span,.wa-guide-hint,.wa-guide-instructions .wa-actions>span {
+  color:var(--fnd-muted); font-size:var(--fnd-size-small);
+}
+.wa-guide-topics>.wa-split {padding-bottom:12px}
+.wa-card.wa-guide-topics>details {margin-top:0; border-top:1px solid var(--fnd-line); padding:8px 0 8px 20px}
+.wa-guide-topics>details:last-child {padding-bottom:0}
+.wa-guide-topics>details>.fnd-disclosure-summary {margin-inline-start:-20px}
+.wa-guide-instructions {display:flex; flex-direction:column; gap:12px; padding:8px 0 12px 4px}
+.wa-guide-instructions ol {list-style:decimal; padding-inline-start:20px; max-width:76ch}
+.wa-guide-instructions li+li {margin-top:8px}
+.wa-guide-instructions li::marker {font-variant-numeric:tabular-nums; color:var(--fnd-muted)}
+.wa-guide-note-text {padding:8px 12px; border-left:2px solid var(--fnd-line); color:var(--fnd-muted)}
+.wa-guide-links button {color:var(--fnd-accent-text)}
+.wa-user-guide :is(.wa-actions>*,select) {max-width:100%; min-width:0}
+.wa-guide-instructions .wa-actions button {height:auto; white-space:normal; text-align:left}
+@media (max-width: 1024px) {
+  .wa-user-guide {grid-template-columns:minmax(0,1fr); gap:12px}
+  .wa-guide-chapters {position:static; flex-direction:row; flex-wrap:wrap}
+  .wa-guide-chapters button {padding:8px; font-size:var(--fnd-size-small)}
+  .wa-guide-chapters span {display:none}
+  .wa-card.wa-guide-topics>details {padding-inline-start:0}
+  .wa-guide-topics>details>.fnd-disclosure-summary {margin-inline-start:0}
+  .wa-guide-instructions {padding-inline-start:0}
+}
+}
