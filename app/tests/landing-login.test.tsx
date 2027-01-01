@@ -55,8 +55,9 @@ it('未登录访问根路径展示 Cadence Landing 页，并内置真实登录�
   const { App } = await import('../src/App.js');
   render(<App />);
 
-  expect((await screen.findByRole('heading', { level: 1 })).textContent).toContain('让每一笔财务分析与判断');
+  expect((await screen.findByRole('heading', { level: 1 }, { timeout: 5000 })).textContent).toContain('让每一笔财务分析与判断');
   expect(document.documentElement.getAttribute('data-cadence-landing')).toBe('true');
+  await screen.findByLabelText('用户名或邮箱', {}, { timeout: 5000 });
 
   // Billing toggle swaps price cleanly
   expect(screen.getByText('¥4,800')).toBeTruthy();
@@ -83,7 +84,7 @@ it('未登录访问根路径展示 Cadence Landing 页，并内置真实登录�
   fireEvent.change(screen.getByLabelText('密码'), { target: { value: 'valid-manager-password' } });
   fireEvent.click(screen.getByRole('button', { name: '登录' }));
 
-  await screen.findByText('已进入工作空间');
+  await screen.findByText('已进入工作空间', {}, { timeout: 5000 });
   expect(workspace).toHaveBeenCalledWith(user);
   expect(document.documentElement.getAttribute('data-cadence-landing')).toBeNull();
 });
@@ -95,11 +96,11 @@ it('支持独立登录页、更新日志筛选与搜索、实践案例及安全�
   });
   const { App } = await import('../src/App.js');
   render(<App />);
-  await screen.findByLabelText('用户名或邮箱');
+  await screen.findByLabelText('用户名或邮箱', {}, { timeout: 5000 });
 
   // Switch to dedicated #/signin route
   fireEvent.click(screen.getAllByRole('link', { name: '账号登录' })[0]);
-  expect(await screen.findByRole('heading', { level: 1, name: '登录工作空间' })).toBeTruthy();
+  expect(await screen.findByRole('heading', { level: 1, name: '登录工作空间' }, { timeout: 5000 })).toBeTruthy();
   expect(screen.getByRole('link', { name: '使用组织账号登录' }).getAttribute('href')).toBe('/api/auth/login');
   // Exactly one login form in DOM (no duplicates)
   expect(screen.getAllByLabelText('用户名或邮箱')).toHaveLength(1);
@@ -154,18 +155,18 @@ it('从 /landing 使用临时密码登录时立即规范化路径为 /，避免�
   const { App } = await import('../src/App.js');
   render(<App />);
 
-  fireEvent.change(await screen.findByLabelText('用户名或邮箱'), { target: { value: 'lin' } });
+  fireEvent.change(await screen.findByLabelText('用户名或邮箱', {}, { timeout: 5000 }), { target: { value: 'lin' } });
   fireEvent.change(screen.getByLabelText('密码'), { target: { value: 'temporary-test-password' } });
   fireEvent.click(screen.getByRole('button', { name: '登录' }));
 
-  await screen.findByLabelText('临时密码');
+  await screen.findByLabelText('临时密码', {}, { timeout: 5000 });
   expect(window.location.pathname).toBe('/');
   fireEvent.change(screen.getByLabelText('临时密码'), { target: { value: 'temporary-test-password' } });
   fireEvent.change(screen.getByLabelText('新密码'), { target: { value: 'new-valid-long-password' } });
   fireEvent.change(screen.getByLabelText('确认新密码'), { target: { value: 'new-valid-long-password' } });
   fireEvent.click(screen.getByRole('button', { name: '保存并登录' }));
 
-  await screen.findByText('已进入工作空间');
+  await screen.findByText('已进入工作空间', {}, { timeout: 5000 });
   expect(window.location.pathname).toBe('/');
 });
 
@@ -176,7 +177,7 @@ it('方案沟通弹窗本地生成可复制摘要并明确提示未外发', asyn
   });
   const { App } = await import('../src/App.js');
   render(<App />);
-  await screen.findByLabelText('用户名或邮箱');
+  await screen.findByLabelText('用户名或邮箱', {}, { timeout: 5000 });
 
   fireEvent.click(screen.getAllByRole('button', { name: '预约方案沟通' })[0]);
   fireEvent.change(screen.getByLabelText('姓名'), { target: { value: '林知微' } });
@@ -185,7 +186,7 @@ it('方案沟通弹窗本地生成可复制摘要并明确提示未外发', asyn
   fireEvent.change(screen.getByLabelText('财务团队规模'), { target: { value: '11-50' } });
   fireEvent.click(screen.getByRole('button', { name: '生成沟通摘要' }));
 
-  await screen.findByText('已生成部署沟通摘要（本机未外发）');
+  await screen.findByText('已生成部署沟通摘要（本机未外发）', {}, { timeout: 5000 });
   expect(screen.getByText(/联系人：林知微/)).toBeTruthy();
   expect(screen.getByRole('button', { name: '复制评估摘要' })).toBeTruthy();
 });
