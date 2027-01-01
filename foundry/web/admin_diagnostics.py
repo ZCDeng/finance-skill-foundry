@@ -110,13 +110,14 @@ def _tests(user, revision, provider, model):
         if row["action"] == "models.check" and details.get("revision") == revision:
             yield _time(details.get("checkedAt")), details["ok"], "目录检测", details.get("reason")
         elif (row["action"] == "models.test" and details.get("providerId") == provider
-              and details.get("modelId") == model and details.get("revision", revision) == revision):
-            yield _time(row["at"]), details["ok"], "模型测试", None
+              and details.get("modelId") == model and details.get("revision") == revision):
+            yield _time(details.get("checkedAt", row["at"])), details["ok"], "模型测试", None
 
 
 def _ledger(root):
     # summary() initializes storage and only exposes the last 50 workspace
-    # calls. Read the exact pair even on a busy workspace; never fetch costs.
+    # calls. Tests count toward usage but only their revision-bound audit
+    # records can establish readiness, even if admission was delayed.
     return closing(sqlite3.connect((root / "model-usage.sqlite").as_uri() + "?mode=ro", uri=True))
 
 
@@ -125,6 +126,7 @@ def _calls(root, provider, model, since, now):
         return
     with _ledger(root) as db:
         rows = db.execute("""SELECT at, error FROM calls WHERE month IN (?,?) AND provider=? AND model=?
+                             AND (purpose IS NULL OR purpose!='test')
                              AND (error IS NULL OR error!='cancelled') ORDER BY id DESC""",
                           (since.strftime("%Y-%m"), now.strftime("%Y-%m"), provider, model))
         for at, error in rows:

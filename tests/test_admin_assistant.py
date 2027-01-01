@@ -185,6 +185,9 @@ def test_matching_audit_tests_and_disabled_selection(site):
     os.utime(root / "profiles.enc", (before, before))
     pair = dict(providerId="p", modelId="sample/model")
     audit.record(user, "models.test", user.workspace_id, dict(pair, ok=True))
+    assert c.get(URL).json()["status"] == "configured"
+    pair["revision"] = providers.revision(root)
+    audit.record(user, "models.test", user.workspace_id, dict(pair, ok=True))
     audit.record(user, "models.test", user.workspace_id, dict(pair, modelId="other-model", ok=False))
     assert c.get(URL).json()["status"] == "connected"
     audit.record(user, "models.test", user.workspace_id, dict(pair, ok=False))
@@ -195,6 +198,45 @@ def test_matching_audit_tests_and_disabled_selection(site):
     providers.install(root, data)
     info = c.get(URL).json()
     assert info["status"] == "unconfigured" and not info["model"] and info["enabledModels"] == 1
+
+
+@pytest.mark.parametrize("success", [True, False])
+def test_late_model_test_cannot_certify_replaced_credentials(site, monkeypatch, success):
+    from foundry.agent_server import model_probe
+
+    client, root = site
+    install(root, capped=False)
+    old = providers.revision(root)
+    command = dict(providerId="p", modelId="sample/model", revision=old)
+
+    async def delayed(path, config):
+        # Change credentials after resolution but before the test finishes.
+        if config["apiKey"] == SECRET:
+            changed = providers.profiles(path)
+            changed["providers"][0]["apiKey"] = "new-credential"
+            providers.install(path, changed)
+            earlier = datetime.now().timestamp() - 5
+            os.utime(path / "profiles.enc", (earlier, earlier))
+
+        async def invoke():
+            if not success:
+                raise RuntimeError("offline failure")
+            return {"ok": True, "latencyMs": 1}
+
+        return await model_usage.measured_call(path, config, "test", invoke)
+
+    monkeypatch.setattr(model_probe, "test_model", delayed)
+    endpoint = "/api/admin/model-center/test"
+    assert client.post(endpoint, json=command).status_code == 409
+    status = client.get(URL).json()
+    assert status["revision"] != old and status["status"] == "configured" and status["lastTestAt"] is None
+    rows = audit.entries(Principal(root, "admin", "admin", root.parent.name))
+    assert rows[-1]["action"] == "models.test" and rows[-1]["details"]["revision"] == old
+    assert rows[-1]["details"]["ok"] is success
+    current = client.post(endpoint, json=dict(command, revision=status["revision"]))
+    assert current.status_code == (200 if success else 422)
+    assert client.get(URL).json()["status"] == ("connected" if success else "error")
+    assert model_usage.summary(root)["totals"]["calls"] == 2
 
 
 def test_calls_are_bound_to_workspace_selection_and_freshness(site):
