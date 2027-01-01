@@ -1,0 +1,10 @@
+[Unit]
+Description=Retry deferred FA Foundry rotation and age out old releases
+
+[Timer]
+OnCalendar=*-*-* 03:35:00
+Persistent=true
+Unit=fa-foundry-rotate.service
+
+[Install]
+WantedBy=timers.target

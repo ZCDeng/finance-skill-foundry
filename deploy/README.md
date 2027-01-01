@@ -73,6 +73,27 @@ docker compose -f deploy/compose.single.yml -f deploy/compose.team.yml exec -T a
 
 所有 API 实例须共享支持原子替换和文件锁的 `FOUNDRY_VAR` 及同一 Redis。受限目录 `FOUNDRY_VAR/.auth` 含口令的独立盐和 scrypt 摘要，必须随成员配置备份并限制访问。迁移完毕后移除配置中的旧密钥，保留带 `password_only` 的成员索引。回退到不识别密码账号的旧程序时，禁止带着非密钥索引启动，先恢复对应的旧版安全配置并清除旧会话。
 
+## DevWorker 发布后轮换
+
+主机按 `/opt/fa-foundry` 的生产目录结构运行。用 root 在已核对的部署文件目录执行 `bash install-rotation.sh`，同目录需有 `rotate.py` 和三个 `fa-foundry-rotate.*` 单元。脚本先预演，保存原有的 `promote`，再为发布切换和轮换写入共用的目录锁。安装不会重启业务容器。依赖主机现有的 Python 3.11+、Docker、systemd、flock、GNU tar 和 zstd。
+
+发布流程仍需生成 `backups/pre-版本号`。成功切换并验收后才写入 `logs/activated-版本号`，使用 UTC 时间 `YYYY-MM-DDTHH:MM:SSZ`。使用自定义切换脚本时，切换期间也应锁定 `releases` 目录。监听器在日志目录发生变化后重新核对成功记录，每天服务器时间 03:35 补检，错过时开机补跑。当前链接与最新成功记录不一致时暂缓操作。
+
+- 保留最新两次成功发布前的原始 `data.tar`。更早的归档先核对 SHA-256，再压缩、回读、核对原始字节和 tar 目录。相同归档用只读硬链接共享，每个恢复点单独保留数据库、原配置和校验清单。不会按天数删除恢复点。硬链接共用磁盘数据，仍需另外保管异机备份。
+- 保留当前版和另外两个最近成功版本。其余成功版本须满 24 小时并有备份记录，才处理对应旧发布目录、校验通过的上传包及不再引用的 API 和 Web 标签。保留引导版本、容器挂载和保留版本直接使用的镜像。禁止全局清理 Docker 数据卷。
+- 校验失败时查日志，修复有问题的文件后重新预演。执行中若切版或目录锁被占用，后续触发会重试。查看日志里的 `compact`、`remove`、`untag` 确认范围。
+
+```sh
+cd /opt/fa-foundry
+python3 -I maintenance/rotate.py
+systemctl list-timers fa-foundry-rotate.timer
+journalctl -u fa-foundry-rotate.service -n 30
+# 需要立即执行已预演的轮换时
+systemctl start fa-foundry-rotate.service
+```
+
+恢复旧归档时先在对应备份目录执行 `sha256sum -c SHA256SUMS`。按同目录 `RESTORE.txt` 在新的私有目录还原 `data.tar` 并与 `SHA256SUMS.original` 核对，使用同一恢复点的数据库和配置。切勿原地改写共享归档。暂停后续触发可执行 `systemctl disable --now fa-foundry-rotate.path fa-foundry-rotate.timer`，已启动的一轮应等待其结束。安装前的发布脚本保存在 `maintenance/promote.before-rotation`，恢复前核对后续发布脚本是否还有其他更改。
+
 ## 导入原始目录
 
 1. 停止来源和目标写入，备份数据库和完整目录。保留旧目录中的文件、运行记录、对话和历次文稿。文件版 Web 还要等待排队消息处理完毕，并关闭 SQLite 写入连接。

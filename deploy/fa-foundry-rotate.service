@@ -1,0 +1,20 @@
+[Unit]
+Description=Verify and rotate FA Foundry release files and backups
+After=docker.service
+ConditionPathIsSymbolicLink=/opt/fa-foundry/current
+
+[Service]
+Type=oneshot
+WorkingDirectory=/opt/fa-foundry
+ExecStart=/usr/bin/python3 -I -u /opt/fa-foundry/maintenance/rotate.py --apply
+TimeoutStartSec=2h
+UMask=0077
+Nice=15
+IOSchedulingClass=idle
+CPUQuota=80%
+MemoryMax=512M
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectHome=yes
+ProtectSystem=strict
+ReadWritePaths=/opt/fa-foundry/backups /opt/fa-foundry/releases /opt/fa-foundry/incoming
