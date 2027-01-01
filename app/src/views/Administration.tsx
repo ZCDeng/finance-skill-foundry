@@ -6,6 +6,7 @@ import { useEffect, useState } from 'react';
 import { webSession } from '../lib/webBridge.js';
 import { roleName, type Role } from '../web/menu.js';
 import { request, useAction, useRead, type Session } from '../web/api.js';
+import { useGuidance } from '../web/guidance/contract.js';
 
 type Settings = {approval:{version:number;require_second_review:boolean};
   retention:{version:number;trash_retention_days:number}; members:Member[]; storage:string; oidc:boolean; organization:string};
@@ -50,6 +51,14 @@ export default function Administration({page}:{page:string}) {
   const [rev,refresh]=useState(0);
   const settings=useRead('settings',async()=>({session:await webSession(),config:await request<Settings>('/api/admin')}),rev);
   const log=useRead(page==='audit'?'audit':undefined,()=>request<{rows:Entry[];chain:string}>('/api/admin/audit'),rev);
+  const { step, reject } = useGuidance() ?? {};
+  const role = settings.data?.session.user.role;
+  useEffect(() => {
+    if (page === 'members' && step?.kind === 'admin' && step.page === 'admin' &&
+        (settings.error || (role && role !== 'admin'))) {
+      reject?.(step.id, '无法读取成员信息，请核对管理权限后重试。');
+    }
+  }, [page, step, reject, settings.error, role]);
   if (settings.error || log.error) return <p role="alert">{settings.error || log.error}</p>;
   if (!settings.data) return <p role="status">正在读取权限…</p>;
   const {session,config}=settings.data;

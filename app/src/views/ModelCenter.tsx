@@ -3,6 +3,7 @@ import { webSession } from '@/lib/webBridge.js';
 import { request, useRead, type Session } from '@/web/api.js';
 import { basePath, pages, type Catalogue, type Center, type Page } from './model-center/catalogue.js';
 import { Failure, Loading } from './model-center/Controls.js';
+import { useModelTarget } from './model-center/guidance.js';
 import { Providers } from './model-center/Providers.js';
 import { Models } from './model-center/Models.js';
 import { PolicyForm } from './model-center/Policy.js';
@@ -16,9 +17,10 @@ export default function ModelCenter(props: Props) {
   const refresh = () => setVersion(value => value + 1);
   const { data, error } = useRead('model-center-' + version, async () => {
     const session = await webSession();
-    if (session.user.role !== 'admin') throw new Error('需要组织管理员权限。');
+    if (session.user.role !== 'admin' || session.user.organizations?.length) throw new Error('需要组织管理员权限。');
     return { session, initial: await request<Catalogue>(basePath) };
   });
+  useModelTarget(props.page, undefined, error && '无法读取模型配置，请核对管理权限后重试。');
   if (error) return <Failure error={error} refresh={refresh} />;
   if (!data) return <Loading>正在读取模型配置…</Loading>;
   return <Content {...props} {...data} refresh={refresh} />;

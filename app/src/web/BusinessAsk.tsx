@@ -45,12 +45,17 @@ export function canAskBusiness(w:Workspace,run?:AnalysisRun) {
   if (!w.ask || !w.task?.id || w.readOnly || w.mobile || !canEdit(w.session.user.role) || w.session.user.organizations?.length) return false;
   const analysis = run && w.state?.analyses.find(a=>a.id===run.analysis_id);
   if ((w.page.section==='ops' || themeOf(analysis,run)==='operations') && w.basis?.status!=='confirmed') return false;
-  if (!run) return true;
+  return !run || currentBusinessRun(w,run);
+}
+
+export function currentBusinessRun(w:Workspace,run:AnalysisRun) {
   const stamped = run as AnalysisRun & {basis_outdated?:boolean; finance_basis_id?:string};
-  if (!succeeded(run) || !run.id || (run.task_id && run.task_id!==w.task.id) || stamped.basis_outdated ||
+  if (!succeeded(run) || !run.id || (run.task_id && run.task_id!==w.task?.id) || stamped.basis_outdated ||
       (stamped.finance_basis_id && (w.basis?.status!=='confirmed' || stamped.finance_basis_id!==w.basis.id))) return false;
   const replaced = w.state?.superseded_datasets;
-  return !replaced?.length || !Object.values(run.bindings ?? analysis?.bindings ?? {}).some(id=>replaced.includes(id));
+  if (!replaced?.length) return true;
+  const bindings = run.bindings ?? w.state?.analyses.find(a=>a.id===run.analysis_id)?.bindings;
+  return !Object.values(bindings ?? {}).some(id=>replaced.includes(id));
 }
 
 type Action = {

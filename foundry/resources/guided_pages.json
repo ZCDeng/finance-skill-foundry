@@ -1,0 +1,63 @@
+{
+  "page": [
+    "home",
+    "data",
+    "data/prepare",
+    "data/issues",
+    "data/details",
+    "data/structure",
+    "data/quality",
+    "fin",
+    "fin/basis",
+    "fin/scope",
+    "fin/map",
+    "fin/pnl",
+    "fin/variance",
+    "fin/statements",
+    "fin/ratios",
+    "fin/provision",
+    "ops",
+    "ops/health",
+    "ops/aging",
+    "ops/collection",
+    "ops/gap",
+    "ops/advance",
+    "ops/bills",
+    "ops/cash",
+    "ops/contracts",
+    "ops/projects",
+    "ops/stress",
+    "ops/targets",
+    "ops/resources",
+    "ops/scenarios",
+    "close/controls",
+    "close/exceptions",
+    "reports",
+    "reports/drafts"
+  ],
+  "issue": [
+    "data/issues"
+  ],
+  "governance": [
+    "data/issues"
+  ],
+  "collection": [
+    "ops/gap"
+  ],
+  "variance": [
+    "fin/variance"
+  ],
+  "source": [
+    "fin/variance"
+  ],
+  "brief": [
+    "reports"
+  ],
+  "admin": [
+    "admin",
+    "admin/models",
+    "admin/models/catalogue",
+    "admin/models/policy",
+    "admin/models/usage"
+  ]
+}

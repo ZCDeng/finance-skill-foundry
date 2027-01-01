@@ -12,7 +12,7 @@ from foundry.errors import FoundryError, WindowBusy
 from .sessions import Sessions
 from .maintenance import lifespan
 from .deps import check_origin, open_session, protect
-from .routes import (admin, admin_assistant, admin_explanation, agent, analysis, billing, blobs, bridge,
+from .routes import (admin, admin_assistant, admin_explanation, agent, analysis, billing, blobs, bridge, guidance,
                      collaboration, collection, excel_bridge, files, finance,
                      integrations, legacy_period, passwords, period_results, render, reports, tasks, templates, workbooks)
 
@@ -70,7 +70,7 @@ def create_app(var: Path | None = None, *, accounts=None, local=None):
     admin.oidc(server)
     server.include_router(excel_bridge.assets)
     server.include_router(integrations.machine_router, prefix="/api")
-    for module in (passwords, admin, admin_assistant, admin_explanation, tasks, files, analysis, finance,
+    for module in (passwords, admin, admin_assistant, admin_explanation, guidance, tasks, files, analysis, finance,
                    billing, render, reports, blobs, excel_bridge,
                    period_results, templates, collaboration, collection, integrations, legacy_period, workbooks, agent, bridge):
         server.include_router(module.router, prefix="/api", dependencies=[Depends(protect)])

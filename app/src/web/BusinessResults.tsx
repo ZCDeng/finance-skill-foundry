@@ -19,6 +19,8 @@ import { FinanceCalculations, statementLabels } from './FinanceCalculations.js';
 import type { PageId } from './menu.js';
 import { canAskBusiness, RunAsk } from './BusinessAsk.js';
 
+export { VarianceResults } from './VarianceResults.js';
+
 export const businessPages = new Set<PageId>(['fin/statements','fin/ratios','fin/volume','fin/waterfall',
   'ops/health','ops/drivers','ops/statements','ops/targets','ops/scenarios']);
 

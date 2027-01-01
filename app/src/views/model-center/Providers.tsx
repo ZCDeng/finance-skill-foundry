@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input.js';
 import { NativeSelect } from '@/components/ui/native-select.js';
 import { message, useAction } from '@/web/api.js';
 import { presets, type Center, type Provider } from './catalogue.js';
+import { useModelTarget } from './guidance.js';
 import { Editor, EmptyProviders, EntryActions, Failure, Status } from './Controls.js';
 
 function ProviderEditor({ center, provider, close }: { center: Center; provider?: Provider; close: () => void }) {
@@ -66,8 +67,8 @@ function ProviderEditor({ center, provider, close }: { center: Center; provider?
   </Editor>;
 }
 
-function ProviderRow({ center, provider, showModels, edit }: {
-  center: Center; provider: Provider; showModels: () => void; edit: () => void;
+function ProviderRow({ center, provider, showModels, edit, target }: {
+  center: Center; provider: Provider; showModels: () => void; edit: () => void; target?: string;
 }) {
   const [result, setResult] = useState('');
   const { pending, perform, error } = useAction();
@@ -77,7 +78,7 @@ function ProviderRow({ center, provider, showModels, edit }: {
     setResult('连接成功 · ' + latencyMs + ' ms · 发现 ' + models.length + ' 个模型');
   });
   const type = presets.find(option => option.type === provider.type)?.label ?? provider.type;
-  return <article className="mc-row" aria-label={provider.label}>
+  return <article className="mc-row" aria-label={provider.label} data-guide-target={target}>
     <div className="mc-split">
       <div className="mc-field">
         <div className="mc-heading">
@@ -105,8 +106,10 @@ function ProviderRow({ center, provider, showModels, edit }: {
 
 export function Providers({ center, showModels }: { center: Center; showModels: (id: string) => void }) {
   const [editing, setEditing] = useState<Provider | 'new'>();
-  const { providers, revision, keyStoreReady } = center.config;
+  const { providers, revision, keyStoreReady, selected } = center.config;
+  const target = useModelTarget('providers', center.config, editing ? '请先完成或关闭服务商编辑。' : undefined);
   const add = <Button leadingIcon={RiAddLine} disabled={!keyStoreReady}
+    data-guide-target={!providers.length ? target : undefined}
     onClick={() => setEditing('new')}>新增服务商</Button>;
   return <>
     {!providers.length ? <EmptyProviders>{add}</EmptyProviders> : <>
@@ -116,6 +119,7 @@ export function Providers({ center, showModels }: { center: Center; showModels: 
       </div>
       <section className="wa-card mc-list" aria-label="服务商列表">
         {providers.map(provider => <ProviderRow key={revision + ':' + provider.id} provider={provider}
+          target={!selected || provider.id === selected.provider ? target : undefined}
           center={center} showModels={() => showModels(provider.id)} edit={() => setEditing(provider)} />)}
       </section>
     </>}

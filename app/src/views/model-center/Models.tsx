@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { RiAddLine, RiSearchLine } from '@remixicon/react';
 import { Button } from '@/components/boardui/base/buttons/button.js';
 import { Chip } from '@/components/boardui/base/badges/chip.js';
@@ -6,13 +6,15 @@ import { AlertDialog } from '@/components/boardui/base/modal/modal.js';
 import { Input } from '@/components/ui/input.js';
 import { NativeSelect } from '@/components/ui/native-select.js';
 import { message, useAction } from '@/web/api.js';
+import { useGuidance } from '@/web/guidance/contract.js';
+import { useModelTarget } from './guidance.js';
 import { EmptyProviders, EntryActions, Failure, Status } from './Controls.js';
 import { efforts, ModelEditor } from './ModelEditor.js';
 import { money, number, type Center, type Model, type Provider } from './catalogue.js';
 
-type ListProps = { center: Center; provider: Provider };
+type ListProps = { center: Center; provider: Provider; target?: string };
 
-function ModelRow({ center, provider, model, edit }: ListProps & { model: Model; edit: () => void }) {
+function ModelRow({ center, provider, model, edit, target }: ListProps & { model: Model; edit: () => void }) {
   const [testing, setTesting] = useState(false);
   const [result, setResult] = useState('');
   const [error, setError] = useState('');
@@ -27,7 +29,7 @@ function ModelRow({ center, provider, model, edit }: ListProps & { model: Model;
       throw reason;
     }
   };
-  return <article className="mc-row" aria-label={model.label}>
+  return <article className="mc-row" aria-label={model.label} data-guide-target={target}>
     <div className="mc-split">
       <div className="mc-field">
         <div className="mc-heading">
@@ -60,7 +62,7 @@ function ModelRow({ center, provider, model, edit }: ListProps & { model: Model;
   </article>;
 }
 
-function CatalogueList({ center, provider }: ListProps) {
+function CatalogueList({ center, provider, target }: ListProps) {
   const [entry, setEntry] = useState<Model | string>();
   const [found, setFound] = useState<string[]>();
   const [query, setQuery] = useState('');
@@ -107,6 +109,7 @@ function CatalogueList({ center, provider }: ListProps) {
     </section>}
     {!!provider.models.length ? <section className="wa-card mc-list" aria-label="已配置模型">
       {provider.models.map(model => <ModelRow key={center.config.revision + ':' + model.modelId}
+        target={model.modelId === center.config.selected?.model ? target : undefined}
         center={center} provider={provider} model={model} edit={() => setEntry(model)} />)}
     </section> : !found && <div className="wa-empty">
       <h2>尚未添加模型</h2>
@@ -119,18 +122,28 @@ function CatalogueList({ center, provider }: ListProps) {
 export function Models({ center, provider, onProvider }: {
   center: Center; provider?: Provider; onProvider: (id: string) => void;
 }) {
+  const guidance = useGuidance();
+  const target = useModelTarget('models', center.config);
+  const selected = center.config.selected?.provider;
+  useEffect(() => {
+    if (target && selected) onProvider(selected);
+  }, [target, selected, onProvider]);
   if (!provider) return <EmptyProviders>
     <Button onClick={() => center.onPage('providers')}>前往服务商管理</Button>
   </EmptyProviders>;
   return <>
     <div className="mc-split">
-      <label className="mc-picker">服务商<NativeSelect value={provider.id} onChange={event => onProvider(event.target.value)}>
+      <label className="mc-picker">服务商<NativeSelect value={provider.id} onChange={event => {
+        if (target && event.target.value !== selected) guidance?.reject(target, '已切换服务商，请重新检查默认模型。');
+        onProvider(event.target.value);
+      }}>
         {center.config.providers.map(item => <option key={item.id} value={item.id}>
           {item.label}{item.enabled === false ? '（已停用）' : ''}
         </option>)}
       </NativeSelect></label>
       <Button variant="ghost" size="small" onClick={() => center.onPage('policy')}>设置调用策略</Button>
     </div>
-    <CatalogueList key={provider.id} center={center} provider={provider} />
+    <CatalogueList key={provider.id} center={center} provider={provider}
+      target={provider.id === selected ? target : undefined} />
   </>;
 }

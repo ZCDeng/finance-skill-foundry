@@ -8,6 +8,7 @@ import { periodPath, request, useAction, useRead, type Workspace } from './api.j
 import { openJournal } from './ProvisionJournals.js';
 import { canEdit } from './menu.js';
 import { BusinessAsk, canAskBusiness } from './BusinessAsk.js';
+import { useGuidance } from './guidance/contract.js';
 import type { FinanceRef } from '../types/financeContext.js';
 
 const groups = { owner:'小业主',related:'关联方',institution:'机构客户' };
@@ -53,13 +54,17 @@ export function Rows({rows,drill,ask}:{rows:Row[]; drill?:(row:Row)=>void; ask?:
 }
 
 export function AgingPage({w,engine}:{w:Workspace;engine:React.ReactNode}) {
+  const guide=useGuidance();
+  const practice=guide?.step?.exercise==='reconcile' && w.period?.sample && !w.readOnly;
+  const [revision,refresh]=useState(0);
+  const build=useAction();
   const [group,setGroup] = useState<Group|'reconcile'>('owner');
   const [where,setWhere] = useState<Record<string,string>>({});
   const [depth,setDepth] = useState(0);
   const detail = canEdit(w.session.user.role);
   const params = new URLSearchParams({group:group === 'reconcile' ? 'owner' : group,level:levels[depth],...where});
   const url = periodPath(w.period!,'aging?'+params);
-  const {data,error} = useRead(url,()=>request<Aging>(url));
+  const {data,error} = useRead(url,()=>request<Aging>(url),revision);
   // Only the applied filters identify this result. Property and bill details stay in the drill-down.
   const scope:FinanceRef|undefined = data?.id && depth<2 && data.window_id===w.period?.id &&
     w.basis?.status==='confirmed' && data.finance_basis_id===w.basis.id && canAskBusiness(w)
@@ -86,9 +91,19 @@ export function AgingPage({w,engine}:{w:Workspace;engine:React.ReactNode}) {
     }}>{['city','project','property_type','space_status','fee_item','bucket'].map(k=>
         <Input key={k} aria-label={words[k]} name={k} placeholder={words[k]}/>)}
       <BoardButton type="submit" variant="secondary">筛选</BoardButton></form>}
-    {error ? <div className="wa-card">{error} {detail && !w.readOnly && <Button variant="link" onClick={()=>w.go('data/details')}>导入明细并生成底表</Button>}</div> :
+    {error ? <div className="wa-card">{error}
+      {practice && error.includes('请先生成该统计日的账龄底表') ?
+        <div className="wa-stack"><p>本次只使用示例账套中已确认的收费明细，按 {w.period!.as_of} 生成底表。</p>
+          <BoardButton size="small" variant="secondary" disabled={build.pending} onClick={()=>void build.perform(async()=>{
+            await request(periodPath(w.period!,'aging/build'),w.session,{as_of:w.period!.as_of});
+            refresh(n=>n+1);
+          })}>{build.pending?'正在生成…':'生成示例账龄底表'}</BoardButton>
+          {build.error && <div role="alert">{build.error}</div>}
+        </div> :
+        detail && !w.readOnly && <Button variant="link" onClick={()=>w.go('data/details')}>导入明细并生成底表</Button>}
+      </div> :
       !data ? <p role="status">正在读取账龄…</p> : group === 'reconcile' ?
-        <><Rows rows={[{label:'三类合计',...data.reconciliation.ar_gross},{label:'一年以上',...data.reconciliation.ar_over_1y}]}/>
+        <><div data-guide-reconciled={scope ? 'true' : undefined}><Rows rows={[{label:'三类合计',...data.reconciliation.ar_gross},{label:'一年以上',...data.reconciliation.ar_over_1y}]}/></div>
           {scope && <BusinessAsk w={w} topic="aging" refs={reconciliationRefs}
             question="请核对三类应收合计和一年以上余额与账面基数的差额，分别标出统计日、口径与证据缺口。缺少账面来源或分档不可比时，不给出差额结论。">核对账面差额</BusinessAsk>}</> :
         <>

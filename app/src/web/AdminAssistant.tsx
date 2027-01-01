@@ -8,7 +8,8 @@ import { AssistantWelcome } from '@/components/affectui/layer-stack.js';
 import { ThinkingLoader } from '@/components/affectui/thinking-loader-clean.js';
 import { switchRole } from '@/lib/webBridge.js';
 import { message, request, type Session } from './api.js';
-import { pages, roleName, type Go, type Role } from './menu.js';
+import { useGuidance, type GuidePlan, type GuideTarget } from './guidance/contract.js';
+import { modelPages, pages, roleName, type Go, type Role } from './menu.js';
 import './admin-assistant.css';
 
 const path = '/api/admin/assistant';
@@ -22,6 +23,35 @@ const starters = [
   ['数据治理检查', '工作空间有哪些待处理的数据治理问题？', RiListCheck3],
   ['系统配置', '工作空间的系统配置还需要检查什么？', RiSettings3Line],
 ] as const;
+
+function hasDefault(status: Status) {
+  return !!status.model || status.status === 'configured' || status.status === 'connected';
+}
+
+function modelCheck(status: Status): GuidePlan {
+  const step = (tab: keyof typeof modelPages, label: string, instruction: string): GuideTarget => ({
+    kind: 'admin', page: modelPages[tab], params: { revision: status.revision }, label, instruction,
+  });
+  const configured = hasDefault(status);
+  const steps: GuideTarget[] = [];
+  if (configured) {
+    steps.push(step('models', '核对默认模型', '核对模型 ID 和启用状态。调用测试可能计费，本次检查无需发起测试。'));
+    steps.push(step('providers', '检查服务商', '核对默认模型所属服务商的启用状态、接口地址和密钥配置。'));
+  } else if (!status.enabledModels) {
+    steps.push(step('providers', '检查服务商配置', '检查服务商是否已启用。尚未接入时，可从「新增服务商」开始配置，再到模型目录启用模型。'));
+  }
+  steps.push(step('policy', '检查调用策略', configured
+    ? '核对默认模型，再检查财务分析和文稿生成是否单独指定了模型。'
+    : '检查默认模型选项。若没有可选模型，请先启用服务商和模型。更改需手动保存。'));
+  steps.push(step('usage', '查看本月用量', '对照月度额度和失败次数。如有失败，请在下方「近期调用」核对结果和用途。'));
+  return { title: '模型调用诊断', steps };
+}
+
+const memberCheck: GuidePlan = {
+  title: '本人授权检查',
+  steps: [{ kind: 'admin', page: 'admin', label: '核对本人兼任角色',
+    instruction: '核对本人是否已获财务经理或财务分析师权限。如需调整，请按授权勾选并点击「保存兼任角色」。保存后当前身份不变。' }],
+};
 
 function useStatus(session:Session) {
   const [status, setStatus] = useState<Status>();
@@ -53,6 +83,12 @@ function useStatus(session:Session) {
 }
 
 export function AdminAssistant({session, open}: {session:Session;open:Go}) {
+  if (session.user.role !== 'admin' || session.user.organizations?.length) return null;
+  return <AdminChat session={session} open={open} />;
+}
+
+function AdminChat({session, open}: {session:Session;open:Go}) {
+  const guidance = useGuidance();
   const {status, error, checking, refresh} = useStatus(session);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState('');
@@ -64,6 +100,9 @@ export function AdminAssistant({session, open}: {session:Session;open:Go}) {
   const sending = useRef(false);
   const log = useRef<HTMLDivElement>(null);
   const roles = (session.user.roles ?? []).filter(r => r === 'manager' || r === 'analyst');
+  const modelReply = ['models', 'usage', 'readiness', 'configuration'].includes(turns.at(-1)?.reply?.topic ?? '');
+  const check = guidance && status?.revision && <BoardButton size="xs" variant="secondary"
+    disabled={busy || checking || switching} onClick={() => guidance.start(modelCheck(status))}>带我检查</BoardButton>;
   const change = async (role:Role) => {
     setSwitching(true); setProblem('');
     try { await switchRole(role); } catch (e) {setProblem(message(e)); setSwitching(false);}
@@ -100,7 +139,7 @@ export function AdminAssistant({session, open}: {session:Session;open:Go}) {
     <div className="wa-admin-health">
       <div className="wa-admin-row">
         <div className="wa-admin-model" role="status" data-state={status?.status}>
-          {status ? <><strong>{status.model || (status.enabledModels ? '未指定默认模型' : '尚未启用模型')}</strong>
+          {status ? <><strong>{status.model || (hasDefault(status) ? '默认模型' : status.enabledModels ? '未指定默认模型' : '尚未启用模型')}</strong>
             <span>{labels[status.status]}</span></> : error ? '读取模型配置失败' : '正在读取模型配置…'}
         </div>
         {error ? <BoardButton size="xs" variant="secondary" onClick={() => void refresh()}>重试</BoardButton> :
@@ -109,10 +148,12 @@ export function AdminAssistant({session, open}: {session:Session;open:Go}) {
       </div>
       {error ? <small role="alert">{error}</small> : status && <small>{status.message}</small>}
       <div className="wa-admin-row">
+        {!modelReply && check}
         <BoardButton size="xs" variant="ghost" onClick={() => open('admin/models')}>管理模型服务</BoardButton>
-        {roles.length ? roles.map(role => <BoardButton size="xs" variant="ghost" key={role}
-          disabled={busy || switching} onClick={() => void change(role)}>切换为{roleName[role]}</BoardButton>) :
-          <BoardButton size="xs" variant="ghost" onClick={() => open('admin')}>设置兼任身份</BoardButton>}
+        {(!roles.length || guidance) && <BoardButton size="xs" variant="ghost" disabled={busy || switching}
+          onClick={() => guidance ? guidance.start(memberCheck) : open('admin')}>设置兼任身份</BoardButton>}
+        {roles.map(role => <BoardButton size="xs" variant="ghost" key={role}
+          disabled={busy || switching} onClick={() => void change(role)}>切换为{roleName[role]}</BoardButton>)}
       </div>
       {problem && <small role="alert">{problem}</small>}
     </div>
@@ -132,11 +173,16 @@ export function AdminAssistant({session, open}: {session:Session;open:Go}) {
         {reply && <>
           <p>{reply.answer}</p>
           {!!reply.sources.length && <small>依据 · {reply.sources.join('、')}</small>}
-          <div className="wa-admin-row">{reply.actions.map(({page,label}) => {
+          <div className="wa-admin-row">
+          {modelReply && index === turns.length - 1 && check}
+          {reply.actions.map(({page,label}) => {
             const target = pages.find(p => p.section === 'admin' && p.id === page);
             return target && <BoardButton key={page} size="xs" variant="secondary"
               onClick={() => open(target.id)}>{label}</BoardButton>;
           })}
+          {guidance && (reply.topic === 'members' || reply.topic === 'readiness') &&
+            <BoardButton size="xs" variant="secondary" disabled={busy || switching}
+              onClick={() => guidance.start(memberCheck)}>带我核对本人授权</BoardButton>}
           {status?.model && !extra && reply.topic !== 'restricted' && <BoardButton size="xs" variant="ghost"
             disabled={busy} onClick={() => setConfirm({index, model:status.model!, revision:status.revision})}>模型补充说明</BoardButton>}
           </div>

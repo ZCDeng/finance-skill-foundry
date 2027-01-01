@@ -1,6 +1,8 @@
 import registry from '../../../foundry/resources/tool_contracts/scenes.json';
 import { Button } from '@/components/ui/button.js';
 import { FollowPractice } from '../views/guide/FollowPractice.js';
+import { useGuidance } from './guidance/contract.js';
+import { available, practice } from './guidance/plans.js';
 import { TEMPLATES } from '../views/analysis/dashboardTemplates.js';
 import { pages, sections, type PageId } from './menu.js';
 import { useRead, unwrap, type Workspace } from './api.js';
@@ -22,6 +24,7 @@ export const lessons: {title:string;appliesTo:PageId;body:string}[] = [
   {title:'滚动到下月',appliesTo:'close/roll',body:'选 8 月套表，指定 9 月，逐项核对期末到期初的映射。预览后生成并下载新副本，原套表保留。'},
 ];
 export function Guide({w}:{w:Workspace}) {
+  const guidance=useGuidance();
   const template = w.page.id==='library/projects'?'master-map-template-list':'report-template-list';
   const data = useRead(w.task && ['library/reports','library/projects'].includes(w.page.id) ? template+w.task.id : undefined, async()=>{
     const result = unwrap(await w.api.financeCall!(w.task!.id,template,{}));
@@ -39,7 +42,13 @@ export function Guide({w}:{w:Workspace}) {
     {data.data?.map(t=><p key={t.template_id}>{t.label ?? t.name ?? t.template_id}</p>)}
     <Button variant="link" onClick={()=>w.go(w.page.id==='library/projects'?'ops/projects':'reports/drafts')}>打开模板管理</Button>
   </section>;
-  return <div className="wa-stack"><FollowPractice w={w}/>{lessons.map(({title,body,appliesTo},i)=>{
+  return <div className="wa-stack">
+    {guidance && available(w) && w.period && <section className="wa-card wa-stack">
+      <h2>实操练习 · 回款健康</h2>
+      <p>在当前期间练习核对异常和应收账龄。展开问题、切换账龄对象后，引导会检查结果。不会自动写入资料。</p>
+      <Button variant="outline" onClick={()=>guidance.start(practice())}>开始回款练习</Button>
+    </section>}
+    <FollowPractice w={w}/>{lessons.map(({title,body,appliesTo},i)=>{
     const p = pages.find(row=>row.id===appliesTo)!;
     return <section key={title} className="wa-card">
       <h2>{String(i+1).padStart(2,'0')}　{title}</h2><p>{body}</p>

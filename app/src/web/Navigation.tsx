@@ -11,11 +11,15 @@ import shortcuts from '../../../foundry/resources/tool_contracts/shortcuts.json'
 import { periodTitle, type Workspace } from './api.js';
 import { candidates, modelTab, pages, primaryMenu, roleName, sections, type Candidate, type PageId, type Section } from './menu.js';
 import { targets } from './analysis.js';
+import { GuideProgress } from './guidance/Flow.js';
+import { useGuidance } from './guidance/contract.js';
+import { available } from './guidance/plans.js';
 
 export function Navigation({w,children,stale,assistant,onAssistant}: {
   w: Workspace; children: ReactNode; stale: boolean; assistant:boolean; onAssistant():void;
 }) {
   const {page,period,session:{workspaceId,user},go,periods,task} = w;
+  const guide=useGuidance();
   const [mode,setMode] = useState<Candidate>(() => {
     const name = readCopy<Candidate>('faf.menu');
     return name === 'A' || name === 'B' ? name : 'C';
@@ -108,6 +112,8 @@ export function Navigation({w,children,stale,assistant,onAssistant}: {
           <Button variant="ghost" size="sm" onClick={()=>setSearch(true)} aria-label="快速搜索" aria-haspopup="dialog">
             <RiSearchLine size={17}/><Kbd className="max-[1025px]:hidden">⌘K</Kbd>
           </Button>
+          {guide?.launch && available(w) && !assistant && <Button size="sm" variant="ghost"
+            onClick={()=>guide.launch?.()}>带我核对</Button>}
           <Button id="assistant-trigger" size="sm" variant={assistant?'secondary':'ghost'} aria-label="助手"
             aria-pressed={assistant} aria-expanded={assistant} disabled={inTopic && !task && !assistant} aria-controls={assistant?'assistant-panel':undefined} onClick={onAssistant}>
             <RiChat3Line size={17}/><span>助手</span>
@@ -128,6 +134,7 @@ export function Navigation({w,children,stale,assistant,onAssistant}: {
           {leaves.length > 1 && !modelTab(page.id) && <nav aria-label="三级菜单" className="wa-tabs wa-sub">
             {leaves.map(t => <button key={t.id} aria-current={page.id === t.id ? 'page' : undefined} onClick={() => select(t.id)}>{t.title}</button>)}</nav>}
           {stale && <p className="wa-notice">正在查看历史版本。<Button variant="link" onClick={() => go(page.id,{version:undefined})}>切换到最新版本</Button></p>}
+          <GuideProgress/>
           {Array.isArray(children) ? children[0] : children}
         </div>
         {Array.isArray(children) && children.slice(1)}

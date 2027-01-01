@@ -8,10 +8,11 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { DisclosureSummary } from '../components/Disclosure.js';
 import { useRead, type Ask } from '../web/api.js';
 import { menuPath, parsePath } from '../web/menu.js';
+import { useGuidance } from '../web/guidance/contract.js';
 import { request, type Group } from './dataIssueApi.js';
 import { IssueGovernance, ReviewQuestions } from './IssueGovernance.js';
 
-type Issue = {
+export type Issue = {
   id: string; table: string; rule: string; level: string; change: string; count: number;
   rows: (string | number)[]; impact: string; message: string; amount: string | null; unit: string;
   department?: string; draft?: string; reason?: string; link?: string;
@@ -81,10 +82,14 @@ function IssueWorkspace({taskId, ask}:Props) {
   const base = '/api/tasks/' + encodeURIComponent(taskId);
   const templates = base + '/import-templates';
   const issues = base + '/data-issues';
+  const {step:current, reject} = useGuidance() ?? {};
+  const step = current?.page === 'data/issues' && (current.kind === 'issue' || current.kind === 'governance') ? current : undefined;
+  const [guideId, setGuideId] = useState(step?.id);
   const [session, setSession] = useState<Session>();
   const [report, setReport] = useState<Report>();
   const [items, setItems] = useState<Template[]>([]);
-  const [view, setView] = useState<View>(() => location.pathname.endsWith('/prepare') ? 'prepare' : 'issues');
+  const [view, setView] = useState<View>(() => step?.kind === 'governance' ? 'tracking' :
+    !step && location.pathname.endsWith('/prepare') ? 'prepare' : 'issues');
   const [target, setTarget] = useState<{rule:string; table:string; ids:Set<string>}>();
   const detailSection = useRef<HTMLElement>(null);
   const [kind, setKind] = useState('');
@@ -101,6 +106,21 @@ function IssueWorkspace({taskId, ask}:Props) {
   const manager = session?.user.role === 'manager';
   const canEdit = manager || session?.user.role === 'analyst';
   const tracking = canEdit && view === 'tracking';
+
+  // A new step must check a fresh current-period response, including when
+  // navigation stays on this page. Ending the guide leaves the selection intact.
+  useEffect(() => {
+    if (!step || step.id === guideId) return;
+    setGuideId(step.id);
+    setSession(undefined);
+    setReport(undefined);
+    setError('');
+    setComparison('');
+    setTarget(undefined);
+    setSelected('');
+    setView(step.kind === 'governance' ? 'tracking' : 'issues');
+  }, [step, guideId]);
+
   useEffect(() => {
     const controller = new AbortController();
     const {signal} = controller;
@@ -118,7 +138,30 @@ function IssueWorkspace({taskId, ask}:Props) {
       }
     }).catch(err => { if (!signal.aborted) setError(String(err.message)); });
     return () => controller.abort();
-  }, [templates, issues, revision, comparePeriod]);
+  }, [templates, issues, revision, comparePeriod, guideId]);
+
+  useEffect(() => {
+    if (!step || step.id !== guideId || comparePeriod || target) return;
+    if (!report) {
+      if (error) reject?.(step.id, '未能读取当前数据问题，请刷新后重试。');
+      return;
+    }
+    if (!canEdit) {
+      reject?.(step.id, '当前角色无法核对数据问题或整改组。');
+      return;
+    }
+    if (step.kind !== 'issue') return;
+    const index = report.issues.findIndex(row => row.id === step.params.issueId);
+    const row = report.issues[index];
+    if (!row || !step.params.revision || row.revision == null || String(row.revision) !== step.params.revision) {
+      setSelected('');
+      reject?.(step.id, '这条问题已变化或不再可见，请重新查找。');
+      return;
+    }
+    setFilters({table:row.table, level:row.level, change:row.change, department:row.department ?? ''});
+    setLimit(Math.max(40, index + 1));
+    setSelected(row.id);
+  }, [step, guideId, comparePeriod, target, report, error, canEdit, reject]);
 
   useEffect(() => {
     if (target && report) {
@@ -202,7 +245,7 @@ function IssueWorkspace({taskId, ask}:Props) {
       {comparePeriod && <Button variant="link" onClick={() => setComparison('')}>返回本期</Button>}</div>}
     {notice && <div role="status">{notice}</div>}
     {!report && !error && <p role="status">正在读取资料…</p>}
-    {tracking && session && <IssueGovernance base={issues} csrfToken={session.csrfToken} manager={manager} locate={locate} ask={ask}/>}
+    {tracking && session && (!step || step.id === guideId) && <IssueGovernance key={guideId} base={issues} csrfToken={session.csrfToken} manager={manager} locate={locate} ask={ask}/>}
     {report && canEdit && <section className="wa-card" hidden={tracking}>
       <h2>导入并检查</h2>
       <p>收费明细请删除姓名、电话和证件号列。个人信息检查只覆盖表头，请自行核查备注。</p>
@@ -273,7 +316,9 @@ function IssueWorkspace({taskId, ask}:Props) {
         <div className="wa-actions">{Array.from(focus, ([rule, group]) =>
           <Button key={rule} variant="link" aria-pressed={detail?.rule===rule} onClick={()=>setSelected(group.first)}>{rule}（{group.count} 处）</Button>)}</div>
       </div>}
-      {detail && <aside className="di-review" aria-label="问题处理">
+      {detail && <aside className="di-review" aria-label="问题处理"
+        data-guide-target={canEdit && !comparePeriod && !target && step?.kind === 'issue' && step.id === guideId &&
+          detail.id === step.params.issueId && detail.revision != null && String(detail.revision) === step.params.revision ? step.id : undefined}>
         <div className="wa-split"><b>{detail.table} · {detail.rule}</b>
           <Button variant="link" onClick={() => setSelected('')}>收起</Button></div>
         <p>{detail.change === '已消失' && '上次检查记录：'}{detail.message}　影响{detail.impact}。</p>
@@ -285,7 +330,7 @@ function IssueWorkspace({taskId, ask}:Props) {
           {detail.previous_department && '，负责部门 ' + detail.previous_department}。</p>}
         {detail.reason && <p>经理已接受 · {detail.reason}</p>}
         {detail.draft && <p>说明草稿 · {detail.draft}</p>}
-        {ask && canEdit && !comparePeriod && detail.revision && <ReviewQuestions ask={ask}
+        {ask && canEdit && !comparePeriod && detail.revision != null && detail.revision !== '' && <ReviewQuestions ask={ask}
           selection={{kind:'issue',issueId:detail.id,revision:String(detail.revision)}}
           canDraft={!['已消失','需重查'].includes(detail.change)}/>}
         {detail.link && <a className="wa-link" href={menuPath(detail.link === 'master-map' ? 'ops/projects' : 'close/controls', context)}>
